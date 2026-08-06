@@ -1,0 +1,51 @@
+package info.proteo.cupcakelims.session.data
+
+import androidx.room.Dao
+import androidx.room.Entity
+import androidx.room.ForeignKey
+import androidx.room.Index
+import androidx.room.PrimaryKey
+import androidx.room.Query
+import androidx.room.Upsert
+import kotlinx.coroutines.flow.Flow
+
+@Entity(
+    tableName = "step_annotations",
+    foreignKeys = [
+        ForeignKey(
+            entity = SessionEntity::class,
+            parentColumns = ["clientId"],
+            childColumns = ["sessionClientId"],
+            onDelete = ForeignKey.CASCADE
+        )
+    ],
+    indices = [Index("sessionClientId"), Index("stepClientId")]
+)
+data class StepAnnotationEntity(
+    @PrimaryKey val clientId: String,
+    val serverId: Long? = null,
+    val sessionClientId: String,
+    val stepClientId: String,
+    val annotationText: String,
+    val scratched: Boolean = false,
+    val order: Int = 0,
+    val createdAt: Long
+)
+
+@Dao
+interface StepAnnotationDao {
+    @Query("SELECT * FROM step_annotations WHERE sessionClientId = :sessionClientId ORDER BY stepClientId, `order`, createdAt")
+    fun observeForSession(sessionClientId: String): Flow<List<StepAnnotationEntity>>
+
+    @Query("SELECT * FROM step_annotations WHERE clientId = :clientId")
+    suspend fun getByClientId(clientId: String): StepAnnotationEntity?
+
+    @Query("SELECT * FROM step_annotations WHERE sessionClientId = :sessionClientId AND serverId IS NOT NULL")
+    suspend fun allSyncedForSession(sessionClientId: String): List<StepAnnotationEntity>
+
+    @Upsert
+    suspend fun upsert(entity: StepAnnotationEntity)
+
+    @Query("DELETE FROM step_annotations WHERE clientId IN (:clientIds)")
+    suspend fun deleteByClientIds(clientIds: List<String>)
+}

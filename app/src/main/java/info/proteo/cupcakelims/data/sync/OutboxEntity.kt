@@ -1,0 +1,47 @@
+package info.proteo.cupcakelims.data.sync
+
+import androidx.room.Dao
+import androidx.room.Entity
+import androidx.room.Insert
+import androidx.room.PrimaryKey
+import androidx.room.Query
+
+/**
+ * The offline mutation queue — mirrors iOS's `OutboxEntry` (doc 01/03).
+ * Single global FIFO queue via `sequence`, not per-entity-type queues.
+ */
+@Entity(tableName = "outbox")
+data class OutboxEntity(
+    @PrimaryKey val id: String,
+    val operationType: String,
+    val relatedClientId: String,
+    val status: String = "pending",
+    val retryCount: Int = 0,
+    val lastError: String? = null,
+    val createdAt: Long,
+    val sequence: Long
+)
+
+@Dao
+interface OutboxDao {
+    @Insert
+    suspend fun insert(entry: OutboxEntity)
+
+    @Query("SELECT MAX(sequence) FROM outbox")
+    suspend fun maxSequence(): Long?
+
+    @Query("SELECT * FROM outbox ORDER BY sequence ASC")
+    suspend fun fetchPending(): List<OutboxEntity>
+
+    @Query("UPDATE outbox SET status = 'pending', retryCount = retryCount + 1, lastError = :error WHERE id = :id")
+    suspend fun recordRetry(id: String, error: String?)
+
+    @Query("UPDATE outbox SET status = 'failed', lastError = :error WHERE id = :id")
+    suspend fun markFailed(id: String, error: String?)
+
+    @Query("DELETE FROM outbox WHERE id = :id")
+    suspend fun delete(id: String)
+
+    @Query("DELETE FROM outbox WHERE relatedClientId = :relatedClientId")
+    suspend fun deleteByRelatedClientId(relatedClientId: String)
+}

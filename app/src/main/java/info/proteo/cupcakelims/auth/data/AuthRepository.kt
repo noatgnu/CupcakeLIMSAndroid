@@ -1,0 +1,224 @@
+package info.proteo.cupcakelims.auth.data
+
+import info.proteo.cupcakelims.core.network.ApiClientProvider
+import info.proteo.cupcakelims.core.network.ApiError
+import info.proteo.cupcakelims.core.network.AuthHeaders
+import info.proteo.cupcakelims.core.network.safeApiCall
+import info.proteo.cupcakelims.core.storage.KnownInstanceStore
+import info.proteo.cupcakelims.core.storage.SecureTokenStore
+import info.proteo.cupcakelims.data.db.CupcakeDatabaseProvider
+import info.proteo.cupcakelims.data.db.InstanceMetadataEntity
+import info.proteo.cupcakelims.protocol.data.PaginatedResponse
+import kotlinx.coroutines.flow.first
+import java.io.IOException
+import javax.inject.Inject
+import javax.inject.Singleton
+
+/**
+ * Sign-in/sign-out for a single instance (or standalone, `instanceId = null`).
+ * Mirrors `AuthManager.signIn`/`completeORCIDSignIn` — login (or ORCID code
+ * exchange) immediately followed by device-token creation; only the device
+ * token is ever persisted.
+ */
+@Singleton
+class AuthRepository @Inject constructor(
+    private val apiClientProvider: ApiClientProvider,
+    private val secureTokenStore: SecureTokenStore,
+    private val knownInstanceStore: KnownInstanceStore,
+    private val databaseProvider: CupcakeDatabaseProvider
+) {
+    suspend fun signIn(
+        instanceId: String?,
+        baseUrl: String,
+        username: String,
+        password: String,
+        deviceLabel: String
+    ): Result<Unit> = safeApiCall {
+        val api = apiClientProvider.authApi(baseUrl)
+        val login = api.login(LoginRequest(username = username, password = password))
+        completeSignIn(instanceId, baseUrl, api, login, deviceLabel)
+    }
+
+    suspend fun completeOrcidSignIn(
+        instanceId: String?,
+        baseUrl: String,
+        authCode: String,
+        deviceLabel: String
+    ): Result<Unit> = safeApiCall {
+        val api = apiClientProvider.authApi(baseUrl)
+        val login = api.exchangeAuthCode(ExchangeAuthCodeRequest(authCode = authCode))
+        completeSignIn(instanceId, baseUrl, api, login, deviceLabel)
+    }
+
+    fun orcidLoginUrl(baseUrl: String): String {
+        val normalized = if (baseUrl.endsWith("/")) baseUrl else "$baseUrl/"
+        return "${normalized}auth/orcid/login/?client_type=mobile"
+    }
+
+    suspend fun signOut(instanceId: String?) {
+        secureTokenStore.clear(instanceId)
+        databaseProvider.databaseFor(instanceId).instanceMetadataDao().clear()
+    }
+
+    private suspend fun resolveBaseUrl(instanceId: String?): String? =
+        instanceId?.let { id -> knownInstanceStore.instances.first().firstOrNull { it.id == id }?.baseUrl }
+
+    private fun authHeader(instanceId: String?): String? =
+        secureTokenStore.deviceToken(instanceId)?.let { AuthHeaders.deviceToken(it) }
+
+    suspend fun updateProfile(
+        instanceId: String?,
+        firstName: String?,
+        lastName: String?,
+        email: String?,
+        currentPassword: String?
+    ): Result<Unit> {
+        val baseUrl = resolveBaseUrl(instanceId)
+        val auth = authHeader(instanceId)
+        if (baseUrl == null || auth == null) return Result.failure(ApiError.Transport(IOException("Not signed in")))
+
+        val result = safeApiCall {
+            apiClientProvider.authApi(baseUrl).updateProfile(
+                auth, UpdateProfileRequest(firstName, lastName, email, currentPassword)
+            )
+        }
+        return result.fold(
+            onSuccess = { response ->
+                val dao = databaseProvider.databaseFor(instanceId).instanceMetadataDao()
+                dao.get()?.let { current ->
+                    dao.upsert(
+                        current.copy(
+                            username = response.user.username,
+                            email = response.user.email,
+                            firstName = response.user.firstName,
+                            lastName = response.user.lastName
+                        )
+                    )
+                }
+                Result.success(Unit)
+            },
+            onFailure = { Result.failure(it) }
+        )
+    }
+
+    suspend fun changePassword(
+        instanceId: String?,
+        currentPassword: String,
+        newPassword: String,
+        confirmPassword: String
+    ): Result<Unit> {
+        val baseUrl = resolveBaseUrl(instanceId)
+        val auth = authHeader(instanceId)
+        if (baseUrl == null || auth == null) return Result.failure(ApiError.Transport(IOException("Not signed in")))
+
+        val result = safeApiCall {
+            apiClientProvider.authApi(baseUrl).changePassword(
+                auth, ChangePasswordRequest(currentPassword, newPassword, confirmPassword)
+            )
+        }
+        return result.fold(
+            onSuccess = { Result.success(Unit) },
+            onFailure = { Result.failure(it) }
+        )
+    }
+
+    suspend fun fetchDeviceTokens(instanceId: String?, offset: Int, limit: Int): Result<PaginatedResponse<DeviceTokenDto>> {
+        val baseUrl = resolveBaseUrl(instanceId)
+        val auth = authHeader(instanceId)
+        if (baseUrl == null || auth == null) return Result.failure(ApiError.Transport(IOException("Not signed in")))
+
+        return safeApiCall { apiClientProvider.authApi(baseUrl).listDeviceTokens(auth, limit, offset) }
+    }
+
+    suspend fun createDeviceTokenForAccount(
+        instanceId: String?,
+        label: String,
+        description: String?,
+        permission: String
+    ): Result<DeviceTokenDto> {
+        val baseUrl = resolveBaseUrl(instanceId)
+        val auth = authHeader(instanceId)
+        if (baseUrl == null || auth == null) return Result.failure(ApiError.Transport(IOException("Not signed in")))
+
+        return safeApiCall {
+            apiClientProvider.authApi(baseUrl).createDeviceToken(auth, DeviceTokenCreateRequest(label, description, permission))
+        }
+    }
+
+    suspend fun rotateDeviceToken(instanceId: String?, tokenId: Long): Result<String> {
+        val baseUrl = resolveBaseUrl(instanceId)
+        val auth = authHeader(instanceId)
+        if (baseUrl == null || auth == null) return Result.failure(ApiError.Transport(IOException("Not signed in")))
+
+        return safeApiCall { apiClientProvider.authApi(baseUrl).rotateDeviceToken(auth, tokenId).token }
+    }
+
+    suspend fun toggleDeviceToken(instanceId: String?, tokenId: Long): Result<Boolean> {
+        val baseUrl = resolveBaseUrl(instanceId)
+        val auth = authHeader(instanceId)
+        if (baseUrl == null || auth == null) return Result.failure(ApiError.Transport(IOException("Not signed in")))
+
+        return safeApiCall { apiClientProvider.authApi(baseUrl).toggleDeviceToken(auth, tokenId).enabled }
+    }
+
+    /**
+     * Returns whether the deleted token was this device's own — if so, local
+     * secure storage/metadata are cleared too (same steps as [signOut]),
+     * since the very next authenticated call would 401 otherwise.
+     */
+    suspend fun deleteDeviceToken(instanceId: String?, tokenId: Long, tokenValue: String): Result<Boolean> {
+        val baseUrl = resolveBaseUrl(instanceId)
+        val auth = authHeader(instanceId)
+        if (baseUrl == null || auth == null) return Result.failure(ApiError.Transport(IOException("Not signed in")))
+
+        val result = safeApiCall { apiClientProvider.authApi(baseUrl).deleteDeviceToken(auth, tokenId) }
+        return result.fold(
+            onSuccess = {
+                val isCurrentDevice = tokenValue == secureTokenStore.deviceToken(instanceId)
+                if (isCurrentDevice) {
+                    secureTokenStore.clear(instanceId)
+                    databaseProvider.databaseFor(instanceId).instanceMetadataDao().clear()
+                }
+                Result.success(isCurrentDevice)
+            },
+            onFailure = { Result.failure(it) }
+        )
+    }
+
+    private suspend fun completeSignIn(
+        instanceId: String?,
+        baseUrl: String,
+        api: AuthApi,
+        login: LoginResponse,
+        deviceLabel: String
+    ) {
+        val deviceToken = api.createDeviceToken(
+            authorization = AuthHeaders.bearer(login.accessToken),
+            body = DeviceTokenCreateRequest(label = deviceLabel)
+        )
+        secureTokenStore.save(instanceId, deviceToken.token)
+
+        databaseProvider.databaseFor(instanceId).instanceMetadataDao().upsert(
+            InstanceMetadataEntity(
+                currentUserId = login.user.id,
+                isStaff = login.user.isStaff,
+                baseUrlString = baseUrl,
+                username = login.user.username,
+                email = login.user.email,
+                firstName = login.user.firstName,
+                lastName = login.user.lastName
+            )
+        )
+
+        if (instanceId != null) {
+            knownInstanceStore.instances.first().firstOrNull { it.id == instanceId }?.let { current ->
+                knownInstanceStore.addOrUpdate(
+                    current.copy(
+                        lastUsername = login.user.username,
+                        lastSignedInAtEpochMillis = System.currentTimeMillis()
+                    )
+                )
+            }
+        }
+    }
+}

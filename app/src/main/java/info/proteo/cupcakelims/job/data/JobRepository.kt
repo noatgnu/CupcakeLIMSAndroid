@@ -1,0 +1,351 @@
+package info.proteo.cupcakelims.job.data
+
+import info.proteo.cupcakelims.core.network.ApiClientProvider
+import info.proteo.cupcakelims.core.network.ApiError
+import info.proteo.cupcakelims.core.network.AuthHeaders
+import info.proteo.cupcakelims.core.network.safeApiCall
+import info.proteo.cupcakelims.core.storage.KnownInstanceStore
+import info.proteo.cupcakelims.core.storage.SecureTokenStore
+import info.proteo.cupcakelims.data.db.CupcakeDatabaseProvider
+import info.proteo.cupcakelims.data.sync.OutboxOperationType
+import info.proteo.cupcakelims.data.sync.OutboxRepository
+import info.proteo.cupcakelims.data.sync.SyncDependencyException
+import info.proteo.cupcakelims.metadata.data.CreateMetadataColumnRequest
+import info.proteo.cupcakelims.metadata.data.CreateMetadataTableTemplateRequest
+import info.proteo.cupcakelims.metadata.data.MetadataColumnDto
+import info.proteo.cupcakelims.metadata.data.MetadataColumnTemplateDto
+import info.proteo.cupcakelims.metadata.data.MetadataTableDto
+import info.proteo.cupcakelims.metadata.data.MetadataTableTemplateDto
+import info.proteo.cupcakelims.metadata.data.PatchMetadataColumnValueRequest
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
+import java.io.IOException
+import java.util.UUID
+import javax.inject.Inject
+import javax.inject.Singleton
+
+@Singleton
+class JobRepository @Inject constructor(
+    private val apiClientProvider: ApiClientProvider,
+    private val databaseProvider: CupcakeDatabaseProvider,
+    private val secureTokenStore: SecureTokenStore,
+    private val knownInstanceStore: KnownInstanceStore,
+    private val outboxRepository: OutboxRepository
+) {
+    private fun jobDao(instanceId: String?) = databaseProvider.databaseFor(instanceId).jobDao()
+
+    fun observeJobs(instanceId: String?): Flow<List<JobEntity>> = jobDao(instanceId).observeAll()
+
+    fun observeJob(instanceId: String?, clientId: String): Flow<JobEntity?> =
+        jobDao(instanceId).observeByClientId(clientId)
+
+    suspend fun getJob(instanceId: String?, clientId: String): JobEntity? =
+        jobDao(instanceId).getByClientId(clientId)
+
+    private suspend fun resolveBaseUrl(instanceId: String?): String? =
+        instanceId?.let { id -> knownInstanceStore.instances.first().firstOrNull { it.id == id }?.baseUrl }
+
+    private fun authHeader(instanceId: String?): String? =
+        secureTokenStore.deviceToken(instanceId)?.let { AuthHeaders.deviceToken(it) }
+
+    suspend fun createJob(instanceId: String?, jobName: String, jobType: String): Result<Unit> {
+        val now = System.currentTimeMillis()
+        val entity = JobEntity(
+            clientId = UUID.randomUUID().toString(),
+            jobName = jobName,
+            jobType = jobType,
+            isLocallyAuthored = true,
+            createdAt = now,
+            updatedAt = now
+        )
+        jobDao(instanceId).upsert(entity)
+
+        val baseUrl = resolveBaseUrl(instanceId)
+        val auth = authHeader(instanceId)
+        if (baseUrl == null || auth == null) return Result.success(Unit)
+
+        val result = safeApiCall {
+            apiClientProvider.jobApi(baseUrl).createJob(auth, CreateJobRequest(jobName, jobType))
+        }
+        return result.fold(
+            onSuccess = { dto ->
+                jobDao(instanceId).upsert(entity.copy(serverId = dto.id, status = dto.status))
+                Result.success(Unit)
+            },
+            onFailure = { error ->
+                if (error is ApiError.Transport) {
+                    outboxRepository.enqueue(instanceId, OutboxOperationType.CREATE_JOB, entity.clientId)
+                    Result.success(Unit)
+                } else {
+                    Result.failure(error)
+                }
+            }
+        )
+    }
+
+    suspend fun syncLocallyCreatedJob(instanceId: String?, clientId: String) {
+        val entity = jobDao(instanceId).getByClientId(clientId) ?: return
+        if (entity.serverId != null) return
+        val baseUrl = resolveBaseUrl(instanceId) ?: throw SyncDependencyException("No server configured")
+        val auth = authHeader(instanceId) ?: throw SyncDependencyException("Not signed in")
+        val dto = apiClientProvider.jobApi(baseUrl).createJob(auth, CreateJobRequest(entity.jobName, entity.jobType))
+        jobDao(instanceId).upsert(entity.copy(serverId = dto.id, status = dto.status))
+    }
+
+    suspend fun submitJob(instanceId: String?, clientId: String): Result<Unit> {
+        val entity = jobDao(instanceId).getByClientId(clientId)
+            ?: return Result.failure(IllegalStateException("Job not found"))
+        val serverId = entity.serverId ?: return Result.failure(IllegalStateException("Job not synced yet"))
+        val baseUrl = resolveBaseUrl(instanceId)
+        val auth = authHeader(instanceId)
+        if (baseUrl == null || auth == null) return Result.failure(ApiError.Transport(IOException("Not signed in")))
+
+        val result = safeApiCall { apiClientProvider.jobApi(baseUrl).submitJob(auth, serverId) }
+        return result.fold(
+            onSuccess = { response ->
+                jobDao(instanceId).upsert(
+                    entity.copy(status = response.job.status, submittedAt = response.job.submittedAt)
+                )
+                Result.success(Unit)
+            },
+            onFailure = { Result.failure(it) }
+        )
+    }
+
+    suspend fun cancelJob(instanceId: String?, clientId: String): Result<Unit> {
+        val entity = jobDao(instanceId).getByClientId(clientId)
+            ?: return Result.failure(IllegalStateException("Job not found"))
+        val serverId = entity.serverId ?: return Result.failure(IllegalStateException("Job not synced yet"))
+        val baseUrl = resolveBaseUrl(instanceId)
+        val auth = authHeader(instanceId)
+        if (baseUrl == null || auth == null) return Result.failure(ApiError.Transport(IOException("Not signed in")))
+
+        val result = safeApiCall { apiClientProvider.jobApi(baseUrl).cancelJob(auth, serverId) }
+        return result.fold(
+            onSuccess = { response ->
+                jobDao(instanceId).upsert(entity.copy(status = response.job.status))
+                Result.success(Unit)
+            },
+            onFailure = { Result.failure(it) }
+        )
+    }
+
+    suspend fun updateFunderCostCenter(instanceId: String?, clientId: String, funder: String?, costCenter: String?): Result<Unit> {
+        val entity = jobDao(instanceId).getByClientId(clientId)
+            ?: return Result.failure(IllegalStateException("Job not found"))
+        val serverId = entity.serverId ?: return Result.failure(IllegalStateException("Job not synced yet"))
+        val baseUrl = resolveBaseUrl(instanceId)
+        val auth = authHeader(instanceId)
+        if (baseUrl == null || auth == null) return Result.failure(ApiError.Transport(IOException("Not signed in")))
+
+        val result = safeApiCall {
+            apiClientProvider.jobApi(baseUrl).updateFunderCostCenter(auth, serverId, UpdateFunderCostCenterRequest(funder, costCenter))
+        }
+        return result.fold(
+            onSuccess = { dto ->
+                jobDao(instanceId).upsert(entity.copy(funder = dto.funder, costCenter = dto.costCenter))
+                Result.success(Unit)
+            },
+            onFailure = { Result.failure(it) }
+        )
+    }
+
+    suspend fun updateJobLabGroup(instanceId: String?, clientId: String, labGroupServerId: Long?): Result<Unit> {
+        val entity = jobDao(instanceId).getByClientId(clientId)
+            ?: return Result.failure(IllegalStateException("Job not found"))
+        val serverId = entity.serverId ?: return Result.failure(IllegalStateException("Job not synced yet"))
+        val baseUrl = resolveBaseUrl(instanceId)
+        val auth = authHeader(instanceId)
+        if (baseUrl == null || auth == null) return Result.failure(ApiError.Transport(IOException("Not signed in")))
+
+        val result = safeApiCall {
+            apiClientProvider.jobApi(baseUrl).updateLabGroup(auth, serverId, UpdateLabGroupRequest(labGroupServerId))
+        }
+        return result.fold(
+            onSuccess = { dto ->
+                jobDao(instanceId).upsert(
+                    entity.copy(labGroupId = dto.labGroup, labGroupName = dto.labGroupName, staffUsernames = dto.staffUsernames)
+                )
+                Result.success(Unit)
+            },
+            onFailure = { Result.failure(it) }
+        )
+    }
+
+    suspend fun updateJobStaff(instanceId: String?, clientId: String, staffUserIds: List<Long>): Result<Unit> {
+        val entity = jobDao(instanceId).getByClientId(clientId)
+            ?: return Result.failure(IllegalStateException("Job not found"))
+        val serverId = entity.serverId ?: return Result.failure(IllegalStateException("Job not synced yet"))
+        val baseUrl = resolveBaseUrl(instanceId)
+        val auth = authHeader(instanceId)
+        if (baseUrl == null || auth == null) return Result.failure(ApiError.Transport(IOException("Not signed in")))
+
+        val result = safeApiCall {
+            apiClientProvider.jobApi(baseUrl).updateStaff(auth, serverId, UpdateStaffRequest(staffUserIds))
+        }
+        return result.fold(
+            onSuccess = { dto -> jobDao(instanceId).upsert(entity.copy(staffUsernames = dto.staffUsernames)); Result.success(Unit) },
+            onFailure = { Result.failure(it) }
+        )
+    }
+
+    suspend fun refetchAll(instanceId: String?) {
+        val baseUrl = resolveBaseUrl(instanceId) ?: return
+        val auth = authHeader(instanceId) ?: return
+        val api = apiClientProvider.jobApi(baseUrl)
+
+        val allJobs = mutableListOf<JobDto>()
+        var page = api.listJobs(auth)
+        allJobs += page.results
+        while (true) {
+            val nextUrl = page.next ?: break
+            page = api.listJobsPage(nextUrl, auth)
+            allJobs += page.results
+        }
+
+        val jobs = jobDao(instanceId)
+        val seenServerIds = mutableSetOf<Long>()
+        for (dto in allJobs) {
+            seenServerIds += dto.id
+            val existing = jobs.getByServerId(dto.id)
+            jobs.upsert(
+                JobEntity(
+                    clientId = existing?.clientId ?: UUID.randomUUID().toString(),
+                    serverId = dto.id,
+                    jobName = dto.jobName,
+                    jobType = dto.jobType,
+                    status = dto.status,
+                    submittedAt = dto.submittedAt,
+                    completedAt = dto.completedAt,
+                    funder = dto.funder,
+                    costCenter = dto.costCenter,
+                    labGroupId = dto.labGroup,
+                    labGroupName = dto.labGroupName,
+                    staffUsernames = dto.staffUsernames,
+                    metadataTableId = dto.metadataTable,
+                    metadataTableName = dto.metadataTableName,
+                    isLocallyAuthored = existing?.isLocallyAuthored ?: false,
+                    createdAt = existing?.createdAt ?: System.currentTimeMillis(),
+                    updatedAt = System.currentTimeMillis()
+                )
+            )
+        }
+        val stale = jobs.allSynced().filter { it.serverId !in seenServerIds }
+        if (stale.isNotEmpty()) jobs.deleteByClientIds(stale.map { it.clientId })
+    }
+
+    suspend fun createMetadataTable(instanceId: String?, clientId: String, name: String, sampleCount: Int): Result<Unit> {
+        val entity = jobDao(instanceId).getByClientId(clientId)
+            ?: return Result.failure(IllegalStateException("Job not found"))
+        val serverId = entity.serverId ?: return Result.failure(IllegalStateException("Job not synced yet"))
+        val baseUrl = resolveBaseUrl(instanceId)
+        val auth = authHeader(instanceId)
+        if (baseUrl == null || auth == null) return Result.failure(ApiError.Transport(IOException("Not signed in")))
+
+        val templateResult = safeApiCall {
+            apiClientProvider.metadataApi(baseUrl).createMetadataTableTemplate(auth, CreateMetadataTableTemplateRequest("$name Template"))
+        }
+        val template = templateResult.getOrElse { return Result.failure(it) }
+
+        val result = safeApiCall {
+            apiClientProvider.jobApi(baseUrl).createMetadataFromTemplate(
+                auth, serverId, CreateMetadataFromTemplateRequest(template.id, sampleCount)
+            )
+        }
+        return result.fold(
+            onSuccess = { response ->
+                jobDao(instanceId).upsert(
+                    entity.copy(metadataTableId = response.metadataTable.id, metadataTableName = response.metadataTable.name)
+                )
+                Result.success(Unit)
+            },
+            onFailure = { Result.failure(it) }
+        )
+    }
+
+    suspend fun createMetadataTableFromExistingTemplate(
+        instanceId: String?,
+        clientId: String,
+        templateId: Long,
+        sampleCount: Int
+    ): Result<Unit> {
+        val entity = jobDao(instanceId).getByClientId(clientId)
+            ?: return Result.failure(IllegalStateException("Job not found"))
+        val serverId = entity.serverId ?: return Result.failure(IllegalStateException("Job not synced yet"))
+        val baseUrl = resolveBaseUrl(instanceId)
+        val auth = authHeader(instanceId)
+        if (baseUrl == null || auth == null) return Result.failure(ApiError.Transport(IOException("Not signed in")))
+
+        val result = safeApiCall {
+            apiClientProvider.jobApi(baseUrl).createMetadataFromTemplate(
+                auth, serverId, CreateMetadataFromTemplateRequest(templateId, sampleCount)
+            )
+        }
+        return result.fold(
+            onSuccess = { response ->
+                jobDao(instanceId).upsert(
+                    entity.copy(metadataTableId = response.metadataTable.id, metadataTableName = response.metadataTable.name)
+                )
+                Result.success(Unit)
+            },
+            onFailure = { Result.failure(it) }
+        )
+    }
+
+    suspend fun listMetadataTableTemplates(instanceId: String?, search: String?): Result<List<MetadataTableTemplateDto>> {
+        val baseUrl = resolveBaseUrl(instanceId)
+        val auth = authHeader(instanceId)
+        if (baseUrl == null || auth == null) return Result.failure(ApiError.Transport(IOException("Not signed in")))
+
+        return safeApiCall {
+            apiClientProvider.metadataApi(baseUrl).listMetadataTableTemplates(auth, search?.ifBlank { null }).results
+        }
+    }
+
+    suspend fun listColumnTemplates(instanceId: String?, search: String?): Result<List<MetadataColumnTemplateDto>> {
+        val baseUrl = resolveBaseUrl(instanceId)
+        val auth = authHeader(instanceId)
+        if (baseUrl == null || auth == null) return Result.failure(ApiError.Transport(IOException("Not signed in")))
+
+        return safeApiCall {
+            apiClientProvider.metadataApi(baseUrl).listColumnTemplates(auth, search?.ifBlank { null }).results
+        }
+    }
+
+    suspend fun fetchMetadataTable(instanceId: String?, tableId: Long): Result<MetadataTableDto> {
+        val baseUrl = resolveBaseUrl(instanceId)
+        val auth = authHeader(instanceId)
+        if (baseUrl == null || auth == null) return Result.failure(ApiError.Transport(IOException("Not signed in")))
+
+        return safeApiCall { apiClientProvider.metadataApi(baseUrl).getMetadataTable(auth, tableId) }
+    }
+
+    suspend fun addMetadataColumn(instanceId: String?, tableId: Long, name: String, type: String, value: String?): Result<MetadataColumnDto> {
+        val baseUrl = resolveBaseUrl(instanceId)
+        val auth = authHeader(instanceId)
+        if (baseUrl == null || auth == null) return Result.failure(ApiError.Transport(IOException("Not signed in")))
+
+        return safeApiCall {
+            apiClientProvider.metadataApi(baseUrl).createMetadataColumn(auth, CreateMetadataColumnRequest(tableId, name, type, value))
+        }
+    }
+
+    suspend fun updateMetadataColumnValue(instanceId: String?, columnId: Long, value: String): Result<Unit> {
+        val baseUrl = resolveBaseUrl(instanceId)
+        val auth = authHeader(instanceId)
+        if (baseUrl == null || auth == null) return Result.failure(ApiError.Transport(IOException("Not signed in")))
+
+        val result = safeApiCall {
+            apiClientProvider.metadataApi(baseUrl).updateMetadataColumn(auth, columnId, PatchMetadataColumnValueRequest(value))
+        }
+        return result.map { }
+    }
+
+    suspend fun removeMetadataColumn(instanceId: String?, columnId: Long): Result<Unit> {
+        val baseUrl = resolveBaseUrl(instanceId)
+        val auth = authHeader(instanceId)
+        if (baseUrl == null || auth == null) return Result.failure(ApiError.Transport(IOException("Not signed in")))
+
+        return safeApiCall { apiClientProvider.metadataApi(baseUrl).deleteMetadataColumn(auth, columnId) }
+    }
+}

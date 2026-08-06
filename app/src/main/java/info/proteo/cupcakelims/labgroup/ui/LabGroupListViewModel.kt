@@ -1,0 +1,37 @@
+package info.proteo.cupcakelims.labgroup.ui
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import dagger.hilt.android.lifecycle.HiltViewModel
+import info.proteo.cupcakelims.auth.data.InstanceRepository
+import info.proteo.cupcakelims.core.storage.ActiveContext
+import info.proteo.cupcakelims.core.storage.instanceIdOrNull
+import info.proteo.cupcakelims.data.sync.SyncTrigger
+import info.proteo.cupcakelims.labgroup.data.LabGroupEntity
+import info.proteo.cupcakelims.labgroup.data.LabGroupRepository
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.stateIn
+import javax.inject.Inject
+
+@OptIn(ExperimentalCoroutinesApi::class)
+@HiltViewModel
+class LabGroupListViewModel @Inject constructor(
+    instanceRepository: InstanceRepository,
+    private val labGroupRepository: LabGroupRepository,
+    private val syncTrigger: SyncTrigger
+) : ViewModel() {
+
+    private val activeContext = instanceRepository.activeContext
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), ActiveContext.None)
+
+    val labGroups: StateFlow<List<LabGroupEntity>> = activeContext
+        .flatMapLatest { ctx -> labGroupRepository.observeLabGroups(ctx.instanceIdOrNull()) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    fun syncNow() {
+        syncTrigger.enqueue(pullAll = true)
+    }
+}

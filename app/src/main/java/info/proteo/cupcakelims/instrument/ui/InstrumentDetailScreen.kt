@@ -1,0 +1,334 @@
+package info.proteo.cupcakelims.instrument.ui
+
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import androidx.hilt.navigation.compose.hiltViewModel
+import info.proteo.cupcakelims.instrument.data.BookingEntity
+import info.proteo.cupcakelims.instrument.data.MaintenanceLogDto
+import info.proteo.cupcakelims.metadata.ui.AddMetadataFieldDialog
+import info.proteo.cupcakelims.metadata.ui.EditMetadataValueDialog
+import info.proteo.cupcakelims.metadata.ui.MetadataFieldsSection
+import java.text.SimpleDateFormat
+import java.util.Locale
+import java.util.TimeZone
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun InstrumentDetailScreen(
+    onBack: () -> Unit,
+    onEdit: (Long) -> Unit,
+    viewModel: InstrumentDetailViewModel = hiltViewModel()
+) {
+    val instrument by viewModel.instrument.collectAsState()
+    val bookings by viewModel.bookings.collectAsState()
+    val dateFormat = remember { SimpleDateFormat("MMM d, yyyy HH:mm", Locale.getDefault()) }
+    val isoParseFormat = remember {
+        SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", Locale.US).apply { timeZone = TimeZone.getTimeZone("UTC") }
+    }
+
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = { Text(instrument?.name ?: "Instrument") },
+                navigationIcon = { TextButton(onClick = onBack) { Text("Back") } },
+                actions = {
+                    TextButton(onClick = { onEdit(viewModel.serverId) }) { Text("Edit") }
+                }
+            )
+        }
+    ) { padding ->
+        val current = instrument ?: return@Scaffold
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(padding)
+                .padding(16.dp)
+                .verticalScroll(rememberScrollState())
+        ) {
+            current.description?.takeIf { it.isNotBlank() }?.let {
+                Text(it, modifier = Modifier.padding(bottom = 8.dp))
+            }
+            Text(
+                if (current.enabled) "Enabled" else "Disabled",
+                modifier = Modifier.padding(bottom = 4.dp)
+            )
+            Text(
+                if (current.acceptsBookings) "Accepts Bookings" else "Does not accept bookings",
+                modifier = Modifier.padding(bottom = 4.dp)
+            )
+            if (current.maintenanceOverdue) {
+                Text(
+                    "Maintenance overdue",
+                    color = MaterialTheme.colorScheme.error,
+                    modifier = Modifier.padding(top = 8.dp, bottom = 8.dp)
+                )
+            }
+
+            HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
+            Text("Bookings", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(bottom = 8.dp))
+            if (bookings.isEmpty()) {
+                Text("No existing bookings.", color = MaterialTheme.colorScheme.secondary, modifier = Modifier.padding(bottom = 8.dp))
+            }
+            bookings.forEach { booking ->
+                BookingRow(booking, dateFormat)
+                HorizontalDivider()
+            }
+            Button(
+                onClick = viewModel::openBookingDialog,
+                enabled = current.acceptsBookings,
+                modifier = Modifier.fillMaxWidth().padding(top = 8.dp)
+            ) {
+                Text("Book")
+            }
+
+            HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
+            Text("Maintenance", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(bottom = 8.dp))
+            viewModel.maintenanceListErrorMessage?.let { message ->
+                Text(message, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(bottom = 8.dp))
+            }
+            if (!viewModel.isLoadingMaintenanceLogs && viewModel.maintenanceLogs.isEmpty()) {
+                Text("No maintenance logs.", color = MaterialTheme.colorScheme.secondary, modifier = Modifier.padding(bottom = 8.dp))
+            }
+            viewModel.maintenanceLogs.forEach { log ->
+                MaintenanceLogRow(log, dateFormat, isoParseFormat, onComplete = { viewModel.completeLog(log.id) })
+                HorizontalDivider()
+            }
+            Button(
+                onClick = viewModel::openLogDialog,
+                modifier = Modifier.fillMaxWidth().padding(top = 8.dp)
+            ) {
+                Text("Log Maintenance")
+            }
+
+            HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
+            MetadataFieldsSection(
+                metadataTableId = current.metadataTableId,
+                columns = viewModel.metadataColumns,
+                canEdit = viewModel.canEditMetadata,
+                isLoading = viewModel.isLoadingMetadata,
+                errorMessage = viewModel.metadataErrorMessage,
+                onAddField = viewModel::openAddFieldDialog,
+                onEditField = viewModel::openEditFieldDialog,
+                onDeleteField = viewModel::deleteMetadataField
+            )
+        }
+    }
+
+    if (viewModel.showAddFieldDialog) {
+        AddMetadataFieldDialog(
+            name = viewModel.newFieldName,
+            onNameChange = viewModel::onNewFieldNameChange,
+            type = viewModel.newFieldType,
+            onTypeChange = viewModel::onNewFieldTypeChange,
+            value = viewModel.newFieldValue,
+            onValueChange = viewModel::onNewFieldValueChange,
+            isSaving = viewModel.isSavingField,
+            errorMessage = viewModel.fieldDialogErrorMessage,
+            onSave = viewModel::saveNewField,
+            onDismiss = viewModel::dismissAddFieldDialog
+        )
+    }
+
+    viewModel.editingColumn?.let { column ->
+        EditMetadataValueDialog(
+            column = column,
+            value = viewModel.editFieldValue,
+            onValueChange = viewModel::onEditFieldValueChange,
+            isSaving = viewModel.isSavingField,
+            errorMessage = viewModel.fieldDialogErrorMessage,
+            onSave = viewModel::saveEditedFieldValue,
+            onDismiss = viewModel::dismissEditFieldDialog
+        )
+    }
+
+    if (viewModel.showBookingDialog) {
+        AlertDialog(
+            onDismissRequest = viewModel::dismissBookingDialog,
+            title = { Text("Book Instrument") },
+            text = {
+                Column(modifier = Modifier.heightIn(max = 500.dp).verticalScroll(rememberScrollState())) {
+                    DateTimePickerButton(
+                        label = "Start Time",
+                        valueMillis = viewModel.bookingStartTime,
+                        onValueChange = viewModel::onBookingStartTimeChange
+                    )
+                    Row(modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) {
+                        Text("In Progress (no end time yet)", modifier = Modifier.padding(top = 12.dp))
+                        Switch(checked = viewModel.bookingIsInProgress, onCheckedChange = viewModel::onBookingIsInProgressChange)
+                    }
+                    if (!viewModel.bookingIsInProgress) {
+                        DateTimePickerButton(
+                            label = "End Time",
+                            valueMillis = viewModel.bookingEndTime,
+                            onValueChange = viewModel::onBookingEndTimeChange
+                        )
+                    }
+                    OutlinedTextField(
+                        value = viewModel.bookingDescription,
+                        onValueChange = viewModel::onBookingDescriptionChange,
+                        label = { Text("Description") },
+                        modifier = Modifier.fillMaxWidth().padding(top = 8.dp)
+                    )
+                    Row(modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) {
+                        Text("Maintenance", modifier = Modifier.padding(top = 12.dp))
+                        Switch(checked = viewModel.bookingMaintenance, onCheckedChange = viewModel::onBookingMaintenanceChange)
+                    }
+                    viewModel.bookingErrorMessage?.let { message ->
+                        Text(message, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(top = 8.dp))
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = viewModel::saveBooking,
+                    enabled = viewModel.canSaveBooking && !viewModel.isSavingBooking
+                ) { Text("Save") }
+            },
+            dismissButton = {
+                TextButton(onClick = viewModel::dismissBookingDialog) { Text("Cancel") }
+            }
+        )
+    }
+
+    if (viewModel.showLogDialog) {
+        var typeMenuExpanded by remember { mutableStateOf(false) }
+        var statusMenuExpanded by remember { mutableStateOf(false) }
+        AlertDialog(
+            onDismissRequest = viewModel::dismissLogDialog,
+            title = { Text("Log Maintenance") },
+            text = {
+                Column(modifier = Modifier.heightIn(max = 500.dp).verticalScroll(rememberScrollState())) {
+                    DateTimePickerButton(
+                        label = "Date",
+                        valueMillis = viewModel.logDate,
+                        onValueChange = viewModel::onLogDateChange
+                    )
+                    Column(modifier = Modifier.padding(top = 8.dp)) {
+                        Text("Type", style = MaterialTheme.typography.labelMedium)
+                        TextButton(onClick = { typeMenuExpanded = true }) {
+                            Text(viewModel.logType.replaceFirstChar { it.uppercase() })
+                        }
+                        DropdownMenu(expanded = typeMenuExpanded, onDismissRequest = { typeMenuExpanded = false }) {
+                            MAINTENANCE_TYPE_OPTIONS.forEach { type ->
+                                DropdownMenuItem(
+                                    text = { Text(type.replaceFirstChar { it.uppercase() }) },
+                                    onClick = { viewModel.onLogTypeChange(type); typeMenuExpanded = false }
+                                )
+                            }
+                        }
+                    }
+                    Column(modifier = Modifier.padding(top = 8.dp)) {
+                        Text("Status", style = MaterialTheme.typography.labelMedium)
+                        TextButton(onClick = { statusMenuExpanded = true }) {
+                            Text(viewModel.logStatus.replace('_', ' ').replaceFirstChar { it.uppercase() })
+                        }
+                        DropdownMenu(expanded = statusMenuExpanded, onDismissRequest = { statusMenuExpanded = false }) {
+                            MAINTENANCE_STATUS_OPTIONS.forEach { status ->
+                                DropdownMenuItem(
+                                    text = { Text(status.replace('_', ' ').replaceFirstChar { it.uppercase() }) },
+                                    onClick = { viewModel.onLogStatusChange(status); statusMenuExpanded = false }
+                                )
+                            }
+                        }
+                    }
+                    OutlinedTextField(
+                        value = viewModel.logDescription,
+                        onValueChange = viewModel::onLogDescriptionChange,
+                        label = { Text("Description") },
+                        modifier = Modifier.fillMaxWidth().padding(top = 8.dp)
+                    )
+                    OutlinedTextField(
+                        value = viewModel.logNotes,
+                        onValueChange = viewModel::onLogNotesChange,
+                        label = { Text("Notes") },
+                        modifier = Modifier.fillMaxWidth().padding(top = 8.dp)
+                    )
+                    viewModel.logErrorMessage?.let { message ->
+                        Text(message, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(top = 8.dp))
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = viewModel::saveMaintenanceLog,
+                    enabled = !viewModel.isSavingLog
+                ) { Text("Save") }
+            },
+            dismissButton = {
+                TextButton(onClick = viewModel::dismissLogDialog) { Text("Cancel") }
+            }
+        )
+    }
+}
+
+@Composable
+private fun BookingRow(booking: BookingEntity, dateFormat: SimpleDateFormat) {
+    val timeRange = if (booking.timeEnded != null) {
+        "${dateFormat.format(booking.timeStarted)} – ${dateFormat.format(booking.timeEnded)}"
+    } else {
+        "${dateFormat.format(booking.timeStarted)} – In Progress"
+    }
+    val tags = buildString {
+        if (booking.maintenance) append(" · Maintenance")
+        append(if (booking.approved) " · Approved" else " · Pending")
+    }
+    Column(modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
+        Text(booking.description)
+        Text("$timeRange$tags", color = MaterialTheme.colorScheme.secondary)
+    }
+}
+
+@Composable
+private fun MaintenanceLogRow(
+    log: MaintenanceLogDto,
+    dateFormat: SimpleDateFormat,
+    isoParseFormat: SimpleDateFormat,
+    onComplete: () -> Unit
+) {
+    val title = log.maintenanceDescription?.takeIf { it.isNotBlank() } ?: log.maintenanceType.replaceFirstChar { it.uppercase() }
+    val dateLabel = log.maintenanceDate?.let {
+        try {
+            dateFormat.format(isoParseFormat.parse(it)!!)
+        } catch (e: Exception) {
+            it
+        }
+    } ?: "No date"
+    val statusLabel = log.status.replace('_', ' ').replaceFirstChar { it.uppercase() }
+
+    Row(modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(title)
+            Text("$dateLabel · $statusLabel", color = MaterialTheme.colorScheme.secondary)
+        }
+        if (log.status != "completed") {
+            TextButton(onClick = onComplete) { Text("Complete") }
+        }
+    }
+}

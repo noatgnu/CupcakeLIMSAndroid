@@ -1,0 +1,306 @@
+package info.proteo.cupcakelims.storage.data
+
+import info.proteo.cupcakelims.core.network.ApiClientProvider
+import info.proteo.cupcakelims.core.network.ApiError
+import info.proteo.cupcakelims.core.network.AuthHeaders
+import info.proteo.cupcakelims.core.network.safeApiCall
+import info.proteo.cupcakelims.core.storage.KnownInstanceStore
+import info.proteo.cupcakelims.core.storage.SecureTokenStore
+import info.proteo.cupcakelims.data.db.CupcakeDatabaseProvider
+import info.proteo.cupcakelims.data.sync.OutboxOperationType
+import info.proteo.cupcakelims.data.sync.OutboxRepository
+import info.proteo.cupcakelims.data.sync.SyncDependencyException
+import info.proteo.cupcakelims.metadata.data.AddMetadataColumnRequest
+import info.proteo.cupcakelims.metadata.data.MetadataColumnDto
+import info.proteo.cupcakelims.metadata.data.MetadataTableDto
+import info.proteo.cupcakelims.metadata.data.UpdateMetadataValueRequest
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
+import java.io.IOException
+import java.util.UUID
+import javax.inject.Inject
+import javax.inject.Singleton
+
+@Singleton
+class ReagentRepository @Inject constructor(
+    private val apiClientProvider: ApiClientProvider,
+    private val databaseProvider: CupcakeDatabaseProvider,
+    private val secureTokenStore: SecureTokenStore,
+    private val knownInstanceStore: KnownInstanceStore,
+    private val outboxRepository: OutboxRepository
+) {
+    private fun storedReagentDao(instanceId: String?) = databaseProvider.databaseFor(instanceId).storedReagentDao()
+    private fun reagentActionDao(instanceId: String?) = databaseProvider.databaseFor(instanceId).reagentActionDao()
+
+    fun observeStoredReagents(instanceId: String?, locationServerId: Long): Flow<List<StoredReagentEntity>> =
+        storedReagentDao(instanceId).observeForLocation(locationServerId)
+
+    fun observeReagentActions(instanceId: String?, storedReagentClientId: String): Flow<List<ReagentActionEntity>> =
+        reagentActionDao(instanceId).observeForReagent(storedReagentClientId)
+
+    fun observeStoredReagent(instanceId: String?, clientId: String): Flow<StoredReagentEntity?> =
+        storedReagentDao(instanceId).observeByClientId(clientId)
+
+    suspend fun getStoredReagent(instanceId: String?, clientId: String): StoredReagentEntity? =
+        storedReagentDao(instanceId).getByClientId(clientId)
+
+    private suspend fun resolveBaseUrl(instanceId: String?): String? =
+        instanceId?.let { id -> knownInstanceStore.instances.first().firstOrNull { it.id == id }?.baseUrl }
+
+    private fun authHeader(instanceId: String?): String? =
+        secureTokenStore.deviceToken(instanceId)?.let { AuthHeaders.deviceToken(it) }
+
+    private suspend fun resolveReagent(baseUrl: String, auth: String, name: String, unit: String): Result<Long> {
+        val api = apiClientProvider.reagentApi(baseUrl)
+        val findResult = safeApiCall { api.findReagent(auth, name, unit) }
+        return findResult.fold(
+            onSuccess = { page ->
+                val exact = page.results.firstOrNull { it.name.equals(name, ignoreCase = true) && it.unit.equals(unit, ignoreCase = true) }
+                if (exact != null) {
+                    Result.success(exact.id)
+                } else {
+                    safeApiCall { api.createReagent(auth, CreateReagentRequest(name, unit)) }.fold(
+                        onSuccess = { dto -> Result.success(dto.id) },
+                        onFailure = { Result.failure(it) }
+                    )
+                }
+            },
+            onFailure = { Result.failure(it) }
+        )
+    }
+
+    suspend fun createStoredReagent(
+        instanceId: String?,
+        locationServerId: Long,
+        name: String,
+        unit: String,
+        quantity: Double,
+        molecularWeight: Double?,
+        notes: String?,
+        barcode: String?,
+        shareable: Boolean,
+        expirationDate: String?,
+        lowStockThreshold: Double?,
+        notifyOnLowStock: Boolean
+    ): Result<Unit> {
+        val baseUrl = resolveBaseUrl(instanceId)
+        val auth = authHeader(instanceId)
+        if (baseUrl == null || auth == null) return Result.failure(ApiError.Transport(IOException("Not signed in")))
+
+        val reagentId = resolveReagent(baseUrl, auth, name, unit).getOrElse { return Result.failure(it) }
+
+        val entity = StoredReagentEntity(
+            clientId = UUID.randomUUID().toString(),
+            storageLocationServerId = locationServerId,
+            reagentServerId = reagentId,
+            reagentName = name,
+            reagentUnit = unit,
+            quantity = quantity,
+            currentQuantity = quantity,
+            molecularWeight = molecularWeight,
+            notes = notes,
+            barcode = barcode,
+            shareable = shareable,
+            expirationDate = expirationDate,
+            lowStockThreshold = lowStockThreshold,
+            notifyOnLowStock = notifyOnLowStock,
+            createdAt = System.currentTimeMillis()
+        )
+        storedReagentDao(instanceId).upsert(entity)
+
+        val result = safeApiCall {
+            apiClientProvider.reagentApi(baseUrl).createStoredReagent(
+                auth,
+                CreateStoredReagentRequest(
+                    reagentId, locationServerId, quantity, molecularWeight, notes, barcode, shareable, expirationDate, lowStockThreshold, notifyOnLowStock
+                )
+            )
+        }
+        return result.fold(
+            onSuccess = { dto ->
+                storedReagentDao(instanceId).upsert(
+                    entity.copy(
+                        serverId = dto.id,
+                        currentQuantity = dto.currentQuantity ?: entity.currentQuantity,
+                        metadataTableId = dto.metadataTableId
+                    )
+                )
+                Result.success(Unit)
+            },
+            onFailure = { error ->
+                if (error is ApiError.Transport) {
+                    outboxRepository.enqueue(instanceId, OutboxOperationType.CREATE_STORED_REAGENT, entity.clientId)
+                    Result.success(Unit)
+                } else {
+                    Result.failure(error)
+                }
+            }
+        )
+    }
+
+    suspend fun syncLocallyCreatedStoredReagent(instanceId: String?, clientId: String) {
+        val entity = storedReagentDao(instanceId).getByClientId(clientId) ?: return
+        if (entity.serverId != null) return
+        val baseUrl = resolveBaseUrl(instanceId) ?: throw SyncDependencyException("No server configured")
+        val auth = authHeader(instanceId) ?: throw SyncDependencyException("Not signed in")
+        val reagentId = entity.reagentServerId ?: throw SyncDependencyException("Reagent not resolved")
+
+        val dto = apiClientProvider.reagentApi(baseUrl).createStoredReagent(
+            auth,
+            CreateStoredReagentRequest(
+                reagentId, entity.storageLocationServerId, entity.quantity, entity.molecularWeight, entity.notes,
+                entity.barcode, entity.shareable, entity.expirationDate, entity.lowStockThreshold, entity.notifyOnLowStock
+            )
+        )
+        storedReagentDao(instanceId).upsert(
+            entity.copy(serverId = dto.id, currentQuantity = dto.currentQuantity ?: entity.currentQuantity, metadataTableId = dto.metadataTableId)
+        )
+    }
+
+    suspend fun refetchStoredReagents(instanceId: String?, locationServerId: Long) {
+        val baseUrl = resolveBaseUrl(instanceId) ?: return
+        val auth = authHeader(instanceId) ?: return
+        val api = apiClientProvider.reagentApi(baseUrl)
+
+        val allReagents = mutableListOf<StoredReagentDto>()
+        var page = api.listStoredReagents(auth, locationServerId)
+        allReagents += page.results
+        while (true) {
+            val nextUrl = page.next ?: break
+            page = api.listStoredReagentsPage(nextUrl, auth)
+            allReagents += page.results
+        }
+
+        val dao = storedReagentDao(instanceId)
+        val seenServerIds = mutableSetOf<Long>()
+        for (dto in allReagents) {
+            seenServerIds += dto.id
+            val existing = dao.getByServerId(dto.id)
+            dao.upsert(
+                StoredReagentEntity(
+                    clientId = existing?.clientId ?: UUID.randomUUID().toString(),
+                    serverId = dto.id,
+                    storageLocationServerId = locationServerId,
+                    reagentServerId = dto.reagent,
+                    reagentName = dto.reagentName.orEmpty(),
+                    reagentUnit = dto.reagentUnit.orEmpty(),
+                    quantity = dto.quantity,
+                    currentQuantity = dto.currentQuantity,
+                    molecularWeight = dto.molecularWeight,
+                    notes = dto.notes,
+                    barcode = dto.barcode,
+                    shareable = dto.shareable,
+                    expirationDate = dto.expirationDate,
+                    lowStockThreshold = dto.lowStockThreshold,
+                    notifyOnLowStock = dto.notifyOnLowStock,
+                    metadataTableId = dto.metadataTableId,
+                    createdAt = existing?.createdAt ?: System.currentTimeMillis()
+                )
+            )
+        }
+        val stale = dao.allSyncedForLocation(locationServerId).filter { it.serverId !in seenServerIds }
+        if (stale.isNotEmpty()) dao.deleteByClientIds(stale.map { it.clientId })
+    }
+
+    suspend fun recordAction(
+        instanceId: String?,
+        storedReagentClientId: String,
+        actionType: String,
+        quantity: Double,
+        notes: String?
+    ): Result<Unit> {
+        val reagent = storedReagentDao(instanceId).getByClientId(storedReagentClientId)
+            ?: return Result.failure(IllegalStateException("Reagent not found"))
+
+        val delta = if (actionType == "add") quantity else -quantity
+        val updatedCurrentQuantity = (reagent.currentQuantity ?: reagent.quantity) + delta
+        storedReagentDao(instanceId).upsert(reagent.copy(currentQuantity = updatedCurrentQuantity))
+
+        val entity = ReagentActionEntity(
+            clientId = UUID.randomUUID().toString(),
+            storedReagentClientId = storedReagentClientId,
+            actionType = actionType,
+            quantity = quantity,
+            notes = notes,
+            createdAt = System.currentTimeMillis()
+        )
+        reagentActionDao(instanceId).upsert(entity)
+
+        val reagentServerId = reagent.serverId
+        if (reagentServerId == null) {
+            outboxRepository.enqueue(instanceId, OutboxOperationType.CREATE_REAGENT_ACTION, entity.clientId)
+            return Result.success(Unit)
+        }
+
+        val baseUrl = resolveBaseUrl(instanceId)
+        val auth = authHeader(instanceId)
+        if (baseUrl == null || auth == null) return Result.failure(ApiError.Transport(IOException("Not signed in")))
+
+        val result = safeApiCall {
+            apiClientProvider.reagentApi(baseUrl).createReagentAction(
+                auth, CreateReagentActionRequest(reagentServerId, actionType, quantity, notes)
+            )
+        }
+        return result.fold(
+            onSuccess = { dto -> reagentActionDao(instanceId).upsert(entity.copy(serverId = dto.id)); Result.success(Unit) },
+            onFailure = { error ->
+                if (error is ApiError.Transport) {
+                    outboxRepository.enqueue(instanceId, OutboxOperationType.CREATE_REAGENT_ACTION, entity.clientId)
+                    Result.success(Unit)
+                } else {
+                    Result.failure(error)
+                }
+            }
+        )
+    }
+
+    suspend fun syncLocallyCreatedReagentAction(instanceId: String?, clientId: String) {
+        val entity = reagentActionDao(instanceId).getByClientId(clientId) ?: return
+        if (entity.serverId != null) return
+        val reagent = storedReagentDao(instanceId).getByClientId(entity.storedReagentClientId) ?: throw SyncDependencyException()
+        val reagentServerId = reagent.serverId ?: throw SyncDependencyException()
+        val baseUrl = resolveBaseUrl(instanceId) ?: throw SyncDependencyException("No server configured")
+        val auth = authHeader(instanceId) ?: throw SyncDependencyException("Not signed in")
+
+        val dto = apiClientProvider.reagentApi(baseUrl).createReagentAction(
+            auth, CreateReagentActionRequest(reagentServerId, entity.actionType, entity.quantity, entity.notes)
+        )
+        reagentActionDao(instanceId).upsert(entity.copy(serverId = dto.id))
+    }
+
+    suspend fun fetchMetadataTable(instanceId: String?, serverId: Long): Result<MetadataTableDto> {
+        val baseUrl = resolveBaseUrl(instanceId)
+        val auth = authHeader(instanceId)
+        if (baseUrl == null || auth == null) return Result.failure(ApiError.Transport(IOException("Not signed in")))
+
+        return safeApiCall { apiClientProvider.reagentApi(baseUrl).getStoredReagentMetadata(auth, serverId) }
+    }
+
+    suspend fun addMetadataColumn(instanceId: String?, serverId: Long, name: String, type: String, value: String?): Result<MetadataColumnDto> {
+        val baseUrl = resolveBaseUrl(instanceId)
+        val auth = authHeader(instanceId)
+        if (baseUrl == null || auth == null) return Result.failure(ApiError.Transport(IOException("Not signed in")))
+
+        return safeApiCall {
+            apiClientProvider.reagentApi(baseUrl).addStoredReagentMetadataColumn(auth, serverId, AddMetadataColumnRequest(name, type, value))
+        }.map { it.column }
+    }
+
+    suspend fun removeMetadataColumn(instanceId: String?, serverId: Long, columnId: Long): Result<Unit> {
+        val baseUrl = resolveBaseUrl(instanceId)
+        val auth = authHeader(instanceId)
+        if (baseUrl == null || auth == null) return Result.failure(ApiError.Transport(IOException("Not signed in")))
+
+        return safeApiCall { apiClientProvider.reagentApi(baseUrl).removeStoredReagentMetadataColumn(auth, serverId, columnId) }
+    }
+
+    suspend fun updateMetadataValue(instanceId: String?, serverId: Long, columnId: Long, value: String): Result<Unit> {
+        val baseUrl = resolveBaseUrl(instanceId)
+        val auth = authHeader(instanceId)
+        if (baseUrl == null || auth == null) return Result.failure(ApiError.Transport(IOException("Not signed in")))
+
+        return safeApiCall {
+            apiClientProvider.reagentApi(baseUrl).updateStoredReagentMetadataValue(auth, serverId, UpdateMetadataValueRequest(columnId, value))
+        }
+    }
+}

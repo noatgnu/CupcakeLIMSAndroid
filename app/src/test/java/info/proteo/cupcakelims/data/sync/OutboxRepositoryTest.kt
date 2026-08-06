@@ -1,0 +1,110 @@
+package info.proteo.cupcakelims.data.sync
+
+import info.proteo.cupcakelims.data.db.CupcakeDatabase
+import info.proteo.cupcakelims.data.db.CupcakeDatabaseProvider
+import io.mockk.coEvery
+import io.mockk.coVerify
+import io.mockk.every
+import io.mockk.mockk
+import kotlinx.coroutines.test.runTest
+import org.junit.Before
+import org.junit.Test
+import java.io.IOException
+
+class OutboxRepositoryTest {
+
+    private val dao = mockk<OutboxDao>(relaxed = true)
+    private lateinit var repository: OutboxRepository
+
+    @Before
+    fun setUp() {
+        val database = mockk<CupcakeDatabase> { every { outboxDao() } returns dao }
+        val provider = mockk<CupcakeDatabaseProvider> { every { databaseFor(any()) } returns database }
+        repository = OutboxRepository(provider)
+    }
+
+    private fun pendingEntry(id: String = "entry-1") = OutboxEntity(
+        id = id,
+        operationType = OutboxOperationType.CREATE_PROTOCOL.wireValue,
+        relatedClientId = "client-1",
+        createdAt = 0L,
+        sequence = 1L
+    )
+
+    @Test
+    fun successfulReplayDeletesTheEntry() = runTest {
+        val entry = pendingEntry()
+        coEvery { dao.fetchPending() } returns listOf(entry)
+
+        repository.replayPending(instanceId = null) { }
+
+        coVerify { dao.delete(entry.id) }
+    }
+
+    @Test
+    fun syncDependencyExceptionRecordsRetryNotFailure() = runTest {
+        val entry = pendingEntry()
+        coEvery { dao.fetchPending() } returns listOf(entry)
+
+        repository.replayPending(instanceId = null) { throw SyncDependencyException("parent not synced") }
+
+        coVerify { dao.recordRetry(entry.id, "parent not synced") }
+        coVerify(exactly = 0) { dao.markFailed(any(), any()) }
+        coVerify(exactly = 0) { dao.delete(any()) }
+    }
+
+    @Test
+    fun ioExceptionRecordsRetryNotFailure() = runTest {
+        val entry = pendingEntry()
+        coEvery { dao.fetchPending() } returns listOf(entry)
+
+        repository.replayPending(instanceId = null) { throw IOException("no network") }
+
+        coVerify { dao.recordRetry(entry.id, "no network") }
+        coVerify(exactly = 0) { dao.markFailed(any(), any()) }
+    }
+
+    @Test
+    fun otherExceptionMarksFailedNotRetry() = runTest {
+        val entry = pendingEntry()
+        coEvery { dao.fetchPending() } returns listOf(entry)
+
+        repository.replayPending(instanceId = null) { throw IllegalStateException("bad response") }
+
+        coVerify { dao.markFailed(entry.id, "bad response") }
+        coVerify(exactly = 0) { dao.recordRetry(any(), any()) }
+    }
+
+    @Test
+    fun enqueueUsesNextSequenceNumber() = runTest {
+        coEvery { dao.maxSequence() } returns 5L
+
+        repository.enqueue(instanceId = null, OutboxOperationType.CREATE_SESSION, "client-9")
+
+        coVerify {
+            dao.insert(
+                match {
+                    it.sequence == 6L &&
+                        it.relatedClientId == "client-9" &&
+                        it.operationType == OutboxOperationType.CREATE_SESSION.wireValue
+                }
+            )
+        }
+    }
+
+    @Test
+    fun enqueueStartsAtOneWhenQueueIsEmpty() = runTest {
+        coEvery { dao.maxSequence() } returns null
+
+        repository.enqueue(instanceId = null, OutboxOperationType.CREATE_JOB, "client-2")
+
+        coVerify { dao.insert(match { it.sequence == 1L }) }
+    }
+
+    @Test
+    fun cancelPendingForDelegatesToDao() = runTest {
+        repository.cancelPendingFor(instanceId = null, relatedClientId = "client-5")
+
+        coVerify { dao.deleteByRelatedClientId("client-5") }
+    }
+}
