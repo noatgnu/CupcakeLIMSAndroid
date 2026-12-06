@@ -12,6 +12,7 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import dagger.hilt.android.AndroidEntryPoint
 import info.proteo.cupcakelims.auth.data.OrcidRedirectDispatcher
 import info.proteo.cupcakelims.navigation.CupcakeNavHost
+import info.proteo.cupcakelims.ui.keyboard.SuppressInitialKeyboard
 import info.proteo.cupcakelims.ui.theme.AppThemeViewModel
 import info.proteo.cupcakelims.ui.theme.CupcakeLIMSTheme
 import javax.inject.Inject
@@ -35,7 +36,9 @@ class MainActivity : ComponentActivity() {
                 else -> isSystemInDarkTheme()
             }
             CupcakeLIMSTheme(darkTheme = darkTheme) {
-                CupcakeNavHost()
+                SuppressInitialKeyboard {
+                    CupcakeNavHost()
+                }
             }
         }
     }

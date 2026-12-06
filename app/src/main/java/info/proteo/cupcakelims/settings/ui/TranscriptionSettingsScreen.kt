@@ -1,0 +1,254 @@
+package info.proteo.cupcakelims.settings.ui
+
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Switch
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.collectAsState
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import androidx.hilt.navigation.compose.hiltViewModel
+import info.proteo.cupcakelims.transcription.data.SpokenLanguages
+import info.proteo.cupcakelims.transcription.data.TranscriptionEngineKind
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun TranscriptionSettingsScreen(
+    onBack: () -> Unit,
+    viewModel: TranscriptionSettingsViewModel = hiltViewModel()
+) {
+    val engineKind by viewModel.engineKind.collectAsState()
+    val spokenLanguage by viewModel.spokenLanguage.collectAsState()
+    val vocabulary by viewModel.customVocabulary.collectAsState()
+    val activeInstanceId by viewModel.activeInstanceId.collectAsState()
+    val instanceOverrideEnabled by viewModel.instanceOverrideEnabled.collectAsState()
+    val instanceEngineKind by viewModel.instanceEngineKind.collectAsState()
+
+    LaunchedEffect(Unit) {
+        viewModel.refreshModels()
+        viewModel.refreshAvailability()
+    }
+
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = { Text("Transcription") },
+                navigationIcon = { IconButton(onClick = onBack) {
+                        Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Back")
+                    } }
+            )
+        }
+    ) { padding ->
+        Box(
+            modifier = Modifier.fillMaxSize().padding(padding),
+            contentAlignment = Alignment.TopCenter
+        ) {
+        Column(
+            modifier = Modifier.widthIn(max = 480.dp).fillMaxWidth().padding(16.dp).verticalScroll(rememberScrollState())
+        ) {
+            Text("Engine", style = MaterialTheme.typography.titleSmall)
+            TranscriptionEngineKind.entries.forEach { kind ->
+                Row(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+                    FilterChip(
+                        selected = engineKind == kind,
+                        onClick = { viewModel.setEngineKind(kind) },
+                        label = { Text(kind.label) }
+                    )
+                }
+            }
+            Text(
+                when (engineKind) {
+                    TranscriptionEngineKind.DEVICE ->
+                        "Recordings are transcribed on this device when possible, and on the server otherwise."
+                    TranscriptionEngineKind.WHISPER ->
+                        "Recordings are transcribed with a downloaded Whisper model, and on the server if none is usable."
+                    TranscriptionEngineKind.SERVER ->
+                        "Recordings are always transcribed on the server after upload."
+                },
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.secondary,
+                modifier = Modifier.padding(top = 4.dp, bottom = 12.dp)
+            )
+
+            if (activeInstanceId != null) {
+                HorizontalDivider()
+                Text("This Instance", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 12.dp))
+                Row(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+                    Text(
+                        "Use a different engine here",
+                        modifier = Modifier.weight(1f),
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                    Switch(
+                        checked = instanceOverrideEnabled,
+                        onCheckedChange = viewModel::setInstanceOverrideEnabled
+                    )
+                }
+                if (instanceOverrideEnabled) {
+                    TranscriptionEngineKind.entries.forEach { kind ->
+                        Row(modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp)) {
+                            FilterChip(
+                                selected = instanceEngineKind == kind,
+                                onClick = { viewModel.setInstanceEngineKind(kind) },
+                                label = { Text(kind.label) }
+                            )
+                        }
+                    }
+                }
+                Text(
+                    "Custom vocabulary and spoken language are shared across all instances; only which engine is active can differ per instance.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.secondary,
+                    modifier = Modifier.padding(top = 4.dp)
+                )
+            }
+
+            HorizontalDivider(modifier = Modifier.padding(top = 12.dp))
+
+            Text("Spoken Language", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 12.dp))
+            LanguagePicker(spokenLanguage) { viewModel.setSpokenLanguage(it) }
+            if (engineKind != TranscriptionEngineKind.SERVER) {
+                when (viewModel.onDeviceAvailable) {
+                    true -> Text(
+                        "On-device transcription is available for this language.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.secondary
+                    )
+                    false -> Text(
+                        if (engineKind == TranscriptionEngineKind.WHISPER) {
+                            "No downloaded Whisper model can handle this language — recordings will be transcribed on the server after upload."
+                        } else {
+                            "No on-device recognizer for this language — recordings will be transcribed on the server after upload."
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error
+                    )
+                    null -> Text(
+                        "Checking on-device availability…",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.secondary
+                    )
+                }
+            }
+
+            HorizontalDivider(modifier = Modifier.padding(vertical = 12.dp))
+
+            Text("Whisper Models", style = MaterialTheme.typography.titleSmall)
+            Text(
+                "Models are downloaded on demand and stored on this device. Larger models are more accurate and slower.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.secondary,
+                modifier = Modifier.padding(bottom = 8.dp)
+            )
+            viewModel.modelError?.let { message ->
+                Text(message, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+            }
+            viewModel.modelRows.forEach { row ->
+                Row(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(row.variant.label, style = MaterialTheme.typography.bodyMedium)
+                        Text(
+                            when {
+                                row.progress != null -> "Downloading… ${(row.progress!! * 100).toInt()}%"
+                                row.downloaded -> "Downloaded"
+                                else -> "~${row.variant.approximateBytes / 1_000_000} MB"
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.secondary
+                        )
+                    }
+                    if (row.downloaded) {
+                        TextButton(onClick = { viewModel.deleteModel(row.variant) }) { Text("Delete") }
+                    } else {
+                        TextButton(
+                            onClick = { viewModel.downloadModel(row.variant) },
+                            enabled = row.progress == null
+                        ) { Text("Download") }
+                    }
+                }
+            }
+
+            HorizontalDivider(modifier = Modifier.padding(vertical = 12.dp))
+
+            Text("Custom Vocabulary", style = MaterialTheme.typography.titleSmall)
+            Text(
+                "Terms here bias the recognizer toward lab jargon. Protocol titles, section text and reagent names are added automatically.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.secondary,
+                modifier = Modifier.padding(bottom = 8.dp)
+            )
+            Row(modifier = Modifier.fillMaxWidth()) {
+                OutlinedTextField(
+                    value = viewModel.newTerm,
+                    onValueChange = viewModel::onNewTermChange,
+                    label = { Text("Add term") },
+                    singleLine = true,
+                    modifier = Modifier.weight(1f)
+                )
+                TextButton(onClick = viewModel::addTerm, enabled = viewModel.newTerm.isNotBlank()) { Text("Add") }
+            }
+            if (vocabulary.isEmpty()) {
+                Text(
+                    "No custom terms yet.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.secondary,
+                    modifier = Modifier.padding(top = 8.dp)
+                )
+            } else {
+                vocabulary.forEach { term ->
+                    Row(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+                        Text(term, modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+                        TextButton(onClick = { viewModel.removeTerm(term) }) { Text("Remove") }
+                    }
+                }
+            }
+        }
+        }
+    }
+}
+
+@Composable
+private fun LanguagePicker(selected: String, onSelect: (String) -> Unit) {
+    var expanded by remember { mutableStateOf(false) }
+    val label = SpokenLanguages.supported.firstOrNull { it.code == selected }?.label ?: selected
+    Column(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+        OutlinedButton(onClick = { expanded = true }, modifier = Modifier.fillMaxWidth()) { Text(label) }
+        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+            SpokenLanguages.supported.forEach { language ->
+                DropdownMenuItem(
+                    text = { Text(language.label) },
+                    onClick = { onSelect(language.code); expanded = false }
+                )
+            }
+        }
+    }
+}

@@ -2,10 +2,6 @@ package info.proteo.cupcakelims.labgroup.data
 
 import kotlinx.serialization.Serializable
 
-/**
- * Wire shape verified against the Django source (`ccc/models.py`,
- * `ccc/serializers.py`) — fields are already camelCase on the wire.
- */
 @Serializable
 data class FullPathSegment(
     val id: Long,
@@ -76,4 +72,14 @@ data class InviteUserRequest(
 @Serializable
 data class RemoveMemberRequest(
     val userId: Long
+)
+
+@Serializable
+data class AddMemberRequest(
+    val userId: Long
+)
+
+@Serializable
+data class AddMemberResponse(
+    val message: String
 )

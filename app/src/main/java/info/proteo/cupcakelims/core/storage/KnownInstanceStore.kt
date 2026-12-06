@@ -17,7 +17,6 @@ import javax.inject.Singleton
 
 private val Context.instanceDataStore by preferencesDataStore(name = "cupcake_known_instances")
 
-/** Mirrors iOS's `KnownInstanceRegistry` — a UserDefaults-backed JSON array of known servers. */
 @Singleton
 class KnownInstanceStore @Inject constructor(
     @ApplicationContext private val context: Context,

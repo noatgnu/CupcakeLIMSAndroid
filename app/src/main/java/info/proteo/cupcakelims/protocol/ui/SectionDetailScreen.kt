@@ -16,13 +16,36 @@ import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.foundation.layout.Box
+import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.MoreVert
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.getValue
+import androidx.compose.material.icons.outlined.Science
+import androidx.compose.material.icons.outlined.Close
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.Modifier
+import info.proteo.cupcakelims.ui.text.HtmlText
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import info.proteo.cupcakelims.protocol.data.ProtocolStepEntity
@@ -45,7 +68,9 @@ fun SectionDetailScreen(
                             ?: "Section"
                     )
                 },
-                navigationIcon = { TextButton(onClick = onBack) { Text("Back") } }
+                navigationIcon = { IconButton(onClick = onBack) {
+                        Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Back")
+                    } }
             )
         }
     ) { padding ->
@@ -57,10 +82,48 @@ fun SectionDetailScreen(
                         step,
                         isSignedIn,
                         onEdit = { viewModel.openEditStepDialog(step) },
-                        onDelete = { viewModel.deleteStep(step.clientId) }
+                        onDelete = { viewModel.deleteStep(step.clientId) },
+                        onAttachReagent = { viewModel.openAttachReagentDialog(step.clientId) }
                     )
+                    val reagents by viewModel.stepReagents(step.clientId)
+                        .collectAsState(initial = emptyList())
+                    reagents.forEach { reagent ->
+                        ListItem(
+                            headlineContent = {
+                                Text(reagent.reagentName, style = MaterialTheme.typography.bodyMedium)
+                            },
+                            supportingContent = {
+                                Text(
+                                    buildString {
+                                        append(formatReagentQuantity(reagent.quantity))
+                                        if (reagent.reagentUnit.isNotBlank()) append(" ${reagent.reagentUnit}")
+                                        if (reagent.serverId == null) append(" · Not synced")
+                                    },
+                                    style = MaterialTheme.typography.labelSmall
+                                )
+                            },
+                            leadingContent = {
+                                Icon(Icons.Outlined.Science, contentDescription = null)
+                            },
+                            trailingContent = {
+                                IconButton(onClick = { viewModel.detachReagent(reagent.clientId) }) {
+                                    Icon(
+                                        Icons.Outlined.Close,
+                                        contentDescription = "Remove reagent",
+                                        tint = MaterialTheme.colorScheme.error
+                                    )
+                                }
+                            },
+                            modifier = Modifier
+                                .padding(start = 24.dp)
+                                .semantics { contentDescription = "stepReagent_${reagent.reagentName}" }
+                        )
+                    }
                     HorizontalDivider()
                 }
+            }
+            if (viewModel.reagentStepClientId != null) {
+                AttachReagentDialog(viewModel)
             }
             viewModel.errorMessage?.let { message ->
                 Text(message, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(horizontal = 16.dp))
@@ -110,7 +173,75 @@ fun SectionDetailScreen(
 }
 
 @Composable
-private fun StepRow(step: ProtocolStepEntity, isSignedIn: Boolean, onEdit: () -> Unit, onDelete: () -> Unit) {
+private fun AttachReagentDialog(viewModel: SectionDetailViewModel) {
+    AlertDialog(
+        onDismissRequest = viewModel::dismissAttachReagentDialog,
+        title = { Text("Attach Reagent") },
+        text = {
+            Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
+                OutlinedTextField(
+                    value = viewModel.reagentName,
+                    onValueChange = viewModel::onReagentNameChange,
+                    label = { Text("Reagent name") },
+                    singleLine = true,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .semantics { contentDescription = "reagentNameField" }
+                )
+                viewModel.reagentSuggestions.forEach { suggestion ->
+                    ListItem(
+                        headlineContent = { Text(suggestion.name) },
+                        supportingContent = { Text(suggestion.unit) },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { viewModel.pickReagentSuggestion(suggestion) }
+                            .semantics { contentDescription = "reagentSuggestion_${suggestion.name}" }
+                    )
+                }
+                OutlinedTextField(
+                    value = viewModel.reagentUnit,
+                    onValueChange = viewModel::onReagentUnitChange,
+                    label = { Text("Unit") },
+                    isError = viewModel.reagentName.isNotBlank() && viewModel.reagentUnit.isBlank(),
+                    supportingText = {
+                        if (viewModel.reagentName.isNotBlank() && viewModel.reagentUnit.isBlank()) {
+                            Text("A unit is required.")
+                        }
+                    },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth().padding(top = 8.dp)
+                )
+                OutlinedTextField(
+                    value = viewModel.reagentQuantity,
+                    onValueChange = viewModel::onReagentQuantityChange,
+                    label = { Text("Quantity") },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    modifier = Modifier.fillMaxWidth().padding(top = 8.dp)
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(
+                onClick = viewModel::attachReagent,
+                enabled = viewModel.canAttachReagent,
+                modifier = Modifier.semantics { contentDescription = "attachReagentButton" }
+            ) { Text("Attach") }
+        },
+        dismissButton = {
+            TextButton(onClick = viewModel::dismissAttachReagentDialog) { Text("Cancel") }
+        }
+    )
+}
+
+@Composable
+private fun StepRow(
+    step: ProtocolStepEntity,
+    isSignedIn: Boolean,
+    onEdit: () -> Unit,
+    onDelete: () -> Unit,
+    onAttachReagent: () -> Unit
+) {
     val subtitle = buildString {
         append(
             when {
@@ -122,13 +253,43 @@ private fun StepRow(step: ProtocolStepEntity, isSignedIn: Boolean, onEdit: () ->
         step.stepDuration?.let { append(" · ${it / 60} min") }
     }
     ListItem(
-        headlineContent = { Text(step.stepDescription) },
+        headlineContent = { HtmlText(step.stepDescription) },
         supportingContent = { Text(subtitle) },
         trailingContent = {
             Row {
-                TextButton(onClick = onEdit) { Text("Edit") }
-                TextButton(onClick = onDelete) { Text("Delete") }
+                var menuOpen by remember { mutableStateOf(false) }
+                Box {
+                    IconButton(onClick = { menuOpen = true }) {
+                        Icon(Icons.Outlined.MoreVert, contentDescription = "Step actions")
+                    }
+                    DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                        DropdownMenuItem(
+                            text = { Text("Attach reagent") },
+                            leadingIcon = { Icon(Icons.Outlined.Science, contentDescription = null) },
+                            onClick = { menuOpen = false; onAttachReagent() }
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Edit step") },
+                            leadingIcon = { Icon(Icons.Outlined.Edit, contentDescription = null) },
+                            onClick = { menuOpen = false; onEdit() }
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Delete step", color = MaterialTheme.colorScheme.error) },
+                            leadingIcon = {
+                                Icon(
+                                    Icons.Outlined.Delete,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.error
+                                )
+                            },
+                            onClick = { menuOpen = false; onDelete() }
+                        )
+                    }
+                }
             }
         }
     )
 }
+
+private fun formatReagentQuantity(value: Double): String =
+    if (value % 1.0 == 0.0) value.toLong().toString() else value.toString()

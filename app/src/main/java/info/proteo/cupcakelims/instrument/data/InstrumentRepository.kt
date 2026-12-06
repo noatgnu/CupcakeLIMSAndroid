@@ -149,7 +149,6 @@ class InstrumentRepository @Inject constructor(
                 sdf.timeZone = TimeZone.getTimeZone("UTC")
                 return sdf.parse(value)?.time ?: continue
             } catch (e: Exception) {
-                // try next pattern
             }
         }
         return System.currentTimeMillis()
@@ -303,13 +302,21 @@ class InstrumentRepository @Inject constructor(
         return safeApiCall { apiClientProvider.instrumentApi(baseUrl).getInstrumentMetadata(auth, serverId) }
     }
 
-    suspend fun addMetadataColumn(instanceId: String?, serverId: Long, name: String, type: String, value: String?): Result<MetadataColumnDto> {
+    suspend fun addMetadataColumn(
+        instanceId: String?,
+        serverId: Long,
+        name: String,
+        type: String,
+        value: String?,
+        ontologyType: String? = null
+    ): Result<MetadataColumnDto> {
         val baseUrl = resolveBaseUrl(instanceId)
         val auth = authHeader(instanceId)
         if (baseUrl == null || auth == null) return Result.failure(ApiError.Transport(IOException("Not signed in")))
 
         return safeApiCall {
-            apiClientProvider.instrumentApi(baseUrl).addInstrumentMetadataColumn(auth, serverId, AddMetadataColumnRequest(name, type, value))
+            apiClientProvider.instrumentApi(baseUrl)
+                .addInstrumentMetadataColumn(auth, serverId, AddMetadataColumnRequest(name, type, value, ontologyType))
         }.map { it.column }
     }
 

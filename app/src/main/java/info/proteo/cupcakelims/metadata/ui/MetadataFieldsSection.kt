@@ -14,21 +14,46 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.FindReplace
+import androidx.compose.material.icons.outlined.MoreVert
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.foundation.layout.Box
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import info.proteo.cupcakelims.metadata.data.METADATA_COLUMN_TYPE_OPTIONS
 import info.proteo.cupcakelims.metadata.data.MetadataColumnDto
+import info.proteo.cupcakelims.metadata.data.COLUMN_TEMPLATE_MIN_QUERY_LENGTH
+import info.proteo.cupcakelims.metadata.data.FavouriteMetadataOptionDto
+import info.proteo.cupcakelims.metadata.data.FavouriteScope
+import info.proteo.cupcakelims.metadata.data.GroupedColumnTemplateDto
 import info.proteo.cupcakelims.metadata.data.MetadataColumnTemplateDto
+import info.proteo.cupcakelims.metadata.data.MetadataValueSuggestion
+import info.proteo.cupcakelims.metadata.data.StaffOnlyFilter
+import info.proteo.cupcakelims.metadata.data.canEditMetadataColumn
+import info.proteo.cupcakelims.metadata.data.filterByStaffOnly
+import info.proteo.cupcakelims.metadata.data.groupSubtitle
+import info.proteo.cupcakelims.ontology.data.OntologyMatchType
+import androidx.hilt.navigation.compose.hiltViewModel
 
 enum class AddFieldMode { MANUAL, TEMPLATE }
 
@@ -41,7 +66,10 @@ fun MetadataFieldsSection(
     errorMessage: String?,
     onAddField: () -> Unit,
     onEditField: (MetadataColumnDto) -> Unit,
-    onDeleteField: (MetadataColumnDto) -> Unit
+    onDeleteField: (MetadataColumnDto) -> Unit,
+    onColumnsChanged: () -> Unit = {},
+    canEditStaffOnly: Boolean = true,
+    findReplaceViewModel: FindReplaceViewModel = hiltViewModel()
 ) {
     Column(modifier = Modifier.fillMaxWidth()) {
         Text("Metadata", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(bottom = 8.dp))
@@ -53,16 +81,38 @@ fun MetadataFieldsSection(
                 Text(message, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(bottom = 8.dp))
             }
 
-            val visibleColumns = columns.filter { !it.hidden }.sortedBy { it.columnPosition }
+            val allColumns = columns.filter { !it.hidden }.sortedBy { it.columnPosition }
+            var staffOnlyFilter by remember { mutableStateOf(StaffOnlyFilter.ALL) }
+            if (allColumns.any { it.staffOnly }) {
+                SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp)) {
+                    StaffOnlyFilter.entries.forEachIndexed { index, option ->
+                        SegmentedButton(
+                            selected = staffOnlyFilter == option,
+                            onClick = { staffOnlyFilter = option },
+                            shape = SegmentedButtonDefaults.itemShape(index, StaffOnlyFilter.entries.size)
+                        ) {
+                            Text(
+                                when (option) {
+                                    StaffOnlyFilter.ALL -> "All"
+                                    StaffOnlyFilter.USER -> "User"
+                                    StaffOnlyFilter.STAFF -> "Staff"
+                                }
+                            )
+                        }
+                    }
+                }
+            }
+            val visibleColumns = filterByStaffOnly(allColumns, staffOnlyFilter)
             if (!isLoading && visibleColumns.isEmpty() && errorMessage == null) {
                 Text("No metadata fields.", color = MaterialTheme.colorScheme.secondary, modifier = Modifier.padding(bottom = 8.dp))
             }
             visibleColumns.forEach { column ->
                 MetadataColumnRow(
                     column,
-                    canEdit = canEdit,
+                    canEdit = canEditMetadataColumn(canEdit, column.readonly, column.staffOnly, canEditStaffOnly),
                     onClick = { onEditField(column) },
-                    onDelete = { onDeleteField(column) }
+                    onDelete = { onDeleteField(column) },
+                    onFindReplace = { findReplaceViewModel.open(column) }
                 )
                 HorizontalDivider()
             }
@@ -77,21 +127,88 @@ fun MetadataFieldsSection(
             }
         }
     }
+
+    val findReplaceResult = findReplaceViewModel.resultMessage
+    val findReplaceTarget = findReplaceViewModel.targetColumn
+    if (findReplaceResult != null) {
+        ReplaceCompleteDialog(
+            message = findReplaceResult,
+            onDismiss = findReplaceViewModel::dismissResult
+        )
+    } else if (findReplaceTarget != null) {
+        FindReplaceDialog(
+            columnLabel = findReplaceTarget.displayName ?: findReplaceTarget.name,
+            oldValue = findReplaceViewModel.oldValue,
+            newValue = findReplaceViewModel.newValue,
+            updatePools = findReplaceViewModel.updatePools,
+            canApply = findReplaceViewModel.canApply,
+            isApplying = findReplaceViewModel.isApplying,
+            errorMessage = findReplaceViewModel.errorMessage,
+            onOldValueChange = findReplaceViewModel::onOldValueChange,
+            onNewValueChange = findReplaceViewModel::onNewValueChange,
+            onUpdatePoolsChange = findReplaceViewModel::onUpdatePoolsChange,
+            onDismiss = findReplaceViewModel::dismiss,
+            onApply = { findReplaceViewModel.apply(onColumnsChanged) }
+        )
+    }
 }
 
 @Composable
-private fun MetadataColumnRow(column: MetadataColumnDto, canEdit: Boolean, onClick: () -> Unit, onDelete: () -> Unit) {
+private fun MetadataColumnRow(
+    column: MetadataColumnDto,
+    canEdit: Boolean,
+    onClick: () -> Unit,
+    onDelete: () -> Unit,
+    onFindReplace: () -> Unit
+) {
     Row(
-        modifier = Modifier.fillMaxWidth().clickable(onClick = onClick).padding(vertical = 8.dp)
+        modifier = Modifier
+            .fillMaxWidth()
+            .then(if (canEdit) Modifier.clickable(onClick = onClick) else Modifier)
+            .padding(vertical = 8.dp)
     ) {
         Column(modifier = Modifier.weight(1f)) {
             Text(column.displayName ?: column.name)
             column.value?.takeIf { it.isNotBlank() }?.let {
                 Text(it, color = MaterialTheme.colorScheme.secondary)
             }
+            if (column.staffOnly) {
+                Text(
+                    "Staff only",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.tertiary,
+                    modifier = Modifier.semantics { contentDescription = "staffOnlyBadge_${column.name}" }
+                )
+            }
         }
         if (canEdit) {
-            TextButton(onClick = onDelete) { Text("Delete") }
+            var menuOpen by remember { mutableStateOf(false) }
+            Box {
+                IconButton(
+                    onClick = { menuOpen = true },
+                    modifier = Modifier.semantics { contentDescription = "metadataColumnMenu_${column.name}" }
+                ) {
+                    Icon(Icons.Outlined.MoreVert, contentDescription = null)
+                }
+                DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                    DropdownMenuItem(
+                        text = { Text("Find & Replace") },
+                        leadingIcon = { Icon(Icons.Outlined.FindReplace, contentDescription = null) },
+                        onClick = { menuOpen = false; onFindReplace() }
+                    )
+                    DropdownMenuItem(
+                        text = { Text("Delete", color = MaterialTheme.colorScheme.error) },
+                        leadingIcon = {
+                            Icon(
+                                Icons.Outlined.Delete,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.error
+                            )
+                        },
+                        onClick = { menuOpen = false; onDelete() }
+                    )
+                }
+            }
         }
     }
 }
@@ -115,14 +232,20 @@ fun AddMetadataFieldDialog(
     columnTemplateSearch: String = "",
     onColumnTemplateSearchChange: (String) -> Unit = {},
     selectedColumnTemplateId: Long? = null,
-    onSelectColumnTemplate: (Long) -> Unit = {}
+    onSelectColumnTemplate: (Long) -> Unit = {},
+    groupedColumnTemplates: List<GroupedColumnTemplateDto> = emptyList(),
+    isOfflineTemplateResults: Boolean = false,
+    onSelectColumnTemplateGroup: (GroupedColumnTemplateDto) -> Unit = {},
+    valueSuggestions: List<MetadataValueSuggestion> = emptyList(),
+    isLoadingValueSuggestions: Boolean = false,
+    onSelectValueSuggestion: (MetadataValueSuggestion) -> Unit = {}
 ) {
     var typeMenuExpanded by remember { mutableStateOf(false) }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Add Metadata Field") },
         text = {
-            Column {
+            Column(modifier = Modifier.heightIn(max = 500.dp).verticalScroll(rememberScrollState())) {
                 Row(modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp)) {
                     TextButton(onClick = { onModeChange(AddFieldMode.MANUAL) }) {
                         Text(
@@ -163,6 +286,11 @@ fun AddMetadataFieldDialog(
                         label = { Text("Value (optional)") },
                         modifier = Modifier.fillMaxWidth()
                     )
+                    OntologyValueSuggestionsList(
+                        suggestions = valueSuggestions,
+                        isLoading = isLoadingValueSuggestions,
+                        onSelect = onSelectValueSuggestion
+                    )
                 } else {
                     OutlinedTextField(
                         value = columnTemplateSearch,
@@ -174,9 +302,37 @@ fun AddMetadataFieldDialog(
                     if (isLoadingColumnTemplates) {
                         CircularProgressIndicator(modifier = Modifier.padding(bottom = 8.dp))
                     }
+                    if (isOfflineTemplateResults) {
+                        Text(
+                            "Offline results",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.secondary,
+                            modifier = Modifier.padding(bottom = 4.dp)
+                        )
+                    }
                     Column(modifier = Modifier.heightIn(max = 300.dp).verticalScroll(rememberScrollState())) {
-                        if (!isLoadingColumnTemplates && columnTemplates.isEmpty()) {
-                            Text("No column templates found.", color = MaterialTheme.colorScheme.secondary)
+                        if (!isLoadingColumnTemplates && columnTemplates.isEmpty() && groupedColumnTemplates.isEmpty()) {
+                            Text(
+                                if (columnTemplateSearch.length < COLUMN_TEMPLATE_MIN_QUERY_LENGTH) {
+                                    "Type at least 3 characters to search."
+                                } else {
+                                    "No column templates found."
+                                },
+                                color = MaterialTheme.colorScheme.secondary
+                            )
+                        }
+                        groupedColumnTemplates.forEach { group ->
+                            ListItem(
+                                headlineContent = { Text(group.columnName) },
+                                supportingContent = { Text(groupSubtitle(group)) },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable { onSelectColumnTemplateGroup(group) }
+                                    .semantics {
+                                        contentDescription = "columnTemplateGroup_${group.columnName}"
+                                    }
+                            )
+                            HorizontalDivider()
                         }
                         columnTemplates.forEach { template ->
                             ColumnTemplateRow(
@@ -227,13 +383,21 @@ fun EditMetadataValueDialog(
     isSaving: Boolean,
     errorMessage: String?,
     onSave: () -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    suggestions: List<MetadataValueSuggestion> = emptyList(),
+    isLoadingSuggestions: Boolean = false,
+    showMatchTypePicker: Boolean = false,
+    matchType: OntologyMatchType = OntologyMatchType.CONTAINS,
+    onMatchTypeChange: (OntologyMatchType) -> Unit = {},
+    onSelectSuggestion: (MetadataValueSuggestion) -> Unit = {},
+    favouritesViewModel: FavouritesViewModel = hiltViewModel()
 ) {
+    LaunchedEffect(column.id) { favouritesViewModel.open(column) }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(column.displayName ?: column.name) },
         text = {
-            Column {
+            Column(modifier = Modifier.heightIn(max = 500.dp).verticalScroll(rememberScrollState())) {
                 Text(column.type, color = MaterialTheme.colorScheme.secondary, modifier = Modifier.padding(bottom = 8.dp))
                 OutlinedTextField(
                     value = value,
@@ -242,6 +406,31 @@ fun EditMetadataValueDialog(
                     enabled = !column.readonly,
                     modifier = Modifier.fillMaxWidth()
                 )
+                if (showMatchTypePicker && !column.readonly) {
+                    SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) {
+                        OntologyMatchType.entries.forEachIndexed { index, option ->
+                            SegmentedButton(
+                                selected = matchType == option,
+                                onClick = { onMatchTypeChange(option) },
+                                shape = SegmentedButtonDefaults.itemShape(index, OntologyMatchType.entries.size)
+                            ) {
+                                Text(if (option == OntologyMatchType.CONTAINS) "Contains" else "Starts With")
+                            }
+                        }
+                    }
+                }
+                OntologyValueSuggestionsList(
+                    suggestions = suggestions,
+                    isLoading = isLoadingSuggestions,
+                    onSelect = onSelectSuggestion
+                )
+                if (!column.readonly) {
+                    FavouritesSection(
+                        viewModel = favouritesViewModel,
+                        currentValue = value,
+                        onSelectFavourite = onValueChange
+                    )
+                }
                 errorMessage?.let { message ->
                     Text(message, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(top = 8.dp))
                 }
@@ -254,4 +443,153 @@ fun EditMetadataValueDialog(
             TextButton(onClick = onDismiss) { Text("Cancel") }
         }
     )
+}
+
+@Composable
+private fun FavouritesSection(
+    viewModel: FavouritesViewModel,
+    currentValue: String,
+    onSelectFavourite: (String) -> Unit
+) {
+    Column(modifier = Modifier.fillMaxWidth().padding(top = 16.dp)) {
+        HorizontalDivider(modifier = Modifier.padding(bottom = 8.dp))
+        Text("Favourites", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(bottom = 8.dp))
+        SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp)) {
+            FavouriteScope.entries.forEachIndexed { index, scope ->
+                SegmentedButton(
+                    selected = viewModel.selectedScope == scope,
+                    onClick = { viewModel.onScopeChange(scope) },
+                    shape = SegmentedButtonDefaults.itemShape(index, FavouriteScope.entries.size),
+                    modifier = Modifier.semantics { contentDescription = "favouriteScope_${scope.name}" }
+                ) {
+                    Text(
+                        when (scope) {
+                            FavouriteScope.PERSONAL -> "Personal"
+                            FavouriteScope.LAB_GROUP -> "Lab Group"
+                            FavouriteScope.GLOBAL -> "Global"
+                        }
+                    )
+                }
+            }
+        }
+        if (viewModel.selectedScope == FavouriteScope.LAB_GROUP && viewModel.labGroups.size > 1) {
+            var labGroupMenuOpen by remember { mutableStateOf(false) }
+            val selectedLabGroupName = viewModel.labGroups.firstOrNull { it.serverId == viewModel.selectedLabGroupId }?.name
+                ?: "Choose a lab group"
+            Box(modifier = Modifier.padding(bottom = 8.dp)) {
+                TextButton(
+                    onClick = { labGroupMenuOpen = true },
+                    modifier = Modifier.semantics { contentDescription = "favouriteLabGroupPicker" }
+                ) {
+                    Text(selectedLabGroupName)
+                }
+                DropdownMenu(expanded = labGroupMenuOpen, onDismissRequest = { labGroupMenuOpen = false }) {
+                    viewModel.labGroups.forEach { labGroup ->
+                        DropdownMenuItem(
+                            text = { Text(labGroup.name) },
+                            onClick = { labGroupMenuOpen = false; viewModel.onLabGroupChange(labGroup.serverId) }
+                        )
+                    }
+                }
+            }
+        }
+        val favourites = viewModel.favouritesFor(viewModel.selectedScope)
+        if (favourites.size > 5) {
+            OutlinedTextField(
+                value = viewModel.searchText,
+                onValueChange = viewModel::onSearchTextChange,
+                label = { Text("Filter") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp)
+            )
+        }
+        val filtered = if (viewModel.searchText.isBlank()) {
+            favourites
+        } else {
+            favourites.filter {
+                (it.displayValue ?: it.value ?: "").contains(viewModel.searchText, ignoreCase = true)
+            }
+        }
+        if (favourites.isEmpty()) {
+            Text("None yet", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.secondary)
+        } else if (filtered.isEmpty()) {
+            Text(
+                "No matches for \"${viewModel.searchText}\"",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.secondary
+            )
+        } else {
+            Column(modifier = Modifier.heightIn(max = 160.dp).verticalScroll(rememberScrollState())) {
+                filtered.forEach { favourite ->
+                    FavouriteRow(favourite, onClick = { onSelectFavourite(favourite.displayValue ?: favourite.value ?: "") })
+                }
+            }
+        }
+        OutlinedTextField(
+            value = viewModel.displayNameOverride,
+            onValueChange = viewModel::onDisplayNameChange,
+            label = { Text("Display Name (optional)") },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth().padding(top = 8.dp).semantics { contentDescription = "favouriteDisplayNameField" }
+        )
+        val canAdd = currentValue.isNotBlank() &&
+            !viewModel.isSaving &&
+            (viewModel.selectedScope != FavouriteScope.LAB_GROUP || viewModel.selectedLabGroupId != null)
+        TextButton(
+            onClick = { viewModel.addToFavourites(currentValue) {} },
+            enabled = canAdd,
+            modifier = Modifier.semantics { contentDescription = "addFavourite_${viewModel.selectedScope.name}" }
+        ) {
+            Text("Add Current Value")
+        }
+        viewModel.errorMessage?.let { message ->
+            Text(message, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+        }
+    }
+}
+
+@Composable
+private fun FavouriteRow(favourite: FavouriteMetadataOptionDto, onClick: () -> Unit) {
+    ListItem(
+        headlineContent = { Text(favourite.displayValue ?: favourite.value ?: "") },
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .semantics { contentDescription = "favouriteRow_${favourite.id}" }
+    )
+}
+
+@Composable
+private fun OntologyValueSuggestionsList(
+    suggestions: List<MetadataValueSuggestion>,
+    isLoading: Boolean,
+    onSelect: (MetadataValueSuggestion) -> Unit
+) {
+    if (isLoading) {
+        CircularProgressIndicator(modifier = Modifier.padding(top = 8.dp))
+    }
+    if (suggestions.isNotEmpty()) {
+        Text(
+            "Suggestions",
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.padding(top = 8.dp, bottom = 4.dp)
+        )
+        Column(modifier = Modifier.heightIn(max = 220.dp).verticalScroll(rememberScrollState())) {
+            suggestions.forEach { suggestion ->
+                val subtitle = listOfNotNull(suggestion.accession, suggestion.description).joinToString(" · ")
+                ListItem(
+                    headlineContent = { Text(suggestion.displayName) },
+                    supportingContent = if (subtitle.isNotEmpty()) {
+                        { Text(subtitle, color = MaterialTheme.colorScheme.secondary) }
+                    } else null,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { onSelect(suggestion) }
+                        .semantics { contentDescription = "ontologySuggestionRow_${suggestion.displayName}" }
+                )
+                HorizontalDivider()
+            }
+        }
+    }
 }

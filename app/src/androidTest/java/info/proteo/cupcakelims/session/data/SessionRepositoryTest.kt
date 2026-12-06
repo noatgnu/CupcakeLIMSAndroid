@@ -63,11 +63,16 @@ class SessionRepositoryTest {
             explicitNulls = false
             namingStrategy = JsonNamingStrategy.SnakeCase
         }
-        val apiClientProvider = ApiClientProvider(OkHttpClient(), json)
+        val okHttpClient = OkHttpClient()
+        val apiClientProvider = ApiClientProvider(okHttpClient, json)
         val outboxRepository = OutboxRepository(databaseProvider)
         val protocolRepository = ProtocolRepository(apiClientProvider, databaseProvider, secureTokenStore, knownInstanceStore, outboxRepository)
+        val pendingAnnotationFileStorage = PendingAnnotationFileStorage(ApplicationProvider.getApplicationContext())
 
-        repository = SessionRepository(apiClientProvider, databaseProvider, secureTokenStore, knownInstanceStore, outboxRepository, protocolRepository)
+        repository = SessionRepository(
+            apiClientProvider, databaseProvider, secureTokenStore, knownInstanceStore, outboxRepository, protocolRepository,
+            pendingAnnotationFileStorage, okHttpClient
+        )
     }
 
     @After

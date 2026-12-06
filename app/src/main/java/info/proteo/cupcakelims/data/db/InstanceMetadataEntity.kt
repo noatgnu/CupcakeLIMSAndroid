@@ -7,10 +7,6 @@ import androidx.room.Query
 import androidx.room.Upsert
 import kotlinx.coroutines.flow.Flow
 
-/**
- * Device-local, per-instance singleton state for the signed-in user —
- * mirrors iOS's `InstanceMetadata` (doc 01). Always a single row (id = 0).
- */
 @Entity(tableName = "instance_metadata")
 data class InstanceMetadataEntity(
     @PrimaryKey val id: Int = 0,

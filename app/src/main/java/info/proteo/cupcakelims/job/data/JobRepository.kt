@@ -13,10 +13,16 @@ import info.proteo.cupcakelims.data.sync.SyncDependencyException
 import info.proteo.cupcakelims.metadata.data.CreateMetadataColumnRequest
 import info.proteo.cupcakelims.metadata.data.CreateMetadataTableTemplateRequest
 import info.proteo.cupcakelims.metadata.data.MetadataColumnDto
+import info.proteo.cupcakelims.metadata.data.GroupedColumnTemplateDto
 import info.proteo.cupcakelims.metadata.data.MetadataColumnTemplateDto
 import info.proteo.cupcakelims.metadata.data.MetadataTableDto
 import info.proteo.cupcakelims.metadata.data.MetadataTableTemplateDto
+import info.proteo.cupcakelims.metadata.data.CreateSamplePoolRequest
 import info.proteo.cupcakelims.metadata.data.PatchMetadataColumnValueRequest
+import info.proteo.cupcakelims.metadata.data.RemoveSamplesRequestDto
+import info.proteo.cupcakelims.metadata.data.SamplePoolDto
+import info.proteo.cupcakelims.metadata.data.SamplesRemovedResponseDto
+import info.proteo.cupcakelims.metadata.data.UpdateSamplePoolRequest
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import java.io.IOException
@@ -224,6 +230,7 @@ class JobRepository @Inject constructor(
                     staffUsernames = dto.staffUsernames,
                     metadataTableId = dto.metadataTable,
                     metadataTableName = dto.metadataTableName,
+                    canEditStaffOnlyColumns = dto.canEditStaffOnlyColumns,
                     isLocallyAuthored = existing?.isLocallyAuthored ?: false,
                     createdAt = existing?.createdAt ?: System.currentTimeMillis(),
                     updatedAt = System.currentTimeMillis()
@@ -312,12 +319,65 @@ class JobRepository @Inject constructor(
         }
     }
 
+    suspend fun groupedColumnTemplates(instanceId: String?, search: String?): Result<List<GroupedColumnTemplateDto>> {
+        val baseUrl = resolveBaseUrl(instanceId)
+        val auth = authHeader(instanceId)
+        if (baseUrl == null || auth == null) return Result.failure(ApiError.Transport(IOException("Not signed in")))
+
+        return safeApiCall {
+            apiClientProvider.metadataApi(baseUrl).groupedColumnTemplates(auth, search?.ifBlank { null }).results
+        }
+    }
+
+    suspend fun columnTemplateInSchema(
+        instanceId: String?,
+        columnName: String,
+        sourceSchema: String
+    ): Result<MetadataColumnTemplateDto?> {
+        val baseUrl = resolveBaseUrl(instanceId)
+        val auth = authHeader(instanceId)
+        if (baseUrl == null || auth == null) return Result.failure(ApiError.Transport(IOException("Not signed in")))
+
+        return safeApiCall {
+            apiClientProvider.metadataApi(baseUrl)
+                .searchColumnTemplatesInSchema(auth, columnName, sourceSchema)
+                .results
+                .firstOrNull()
+        }
+    }
+
     suspend fun fetchMetadataTable(instanceId: String?, tableId: Long): Result<MetadataTableDto> {
         val baseUrl = resolveBaseUrl(instanceId)
         val auth = authHeader(instanceId)
         if (baseUrl == null || auth == null) return Result.failure(ApiError.Transport(IOException("Not signed in")))
 
         return safeApiCall { apiClientProvider.metadataApi(baseUrl).getMetadataTable(auth, tableId) }
+    }
+
+    suspend fun generateMetadataTableShareToken(instanceId: String?, tableId: Long): Result<String> {
+        val baseUrl = resolveBaseUrl(instanceId)
+        val auth = authHeader(instanceId)
+        if (baseUrl == null || auth == null) return Result.failure(ApiError.Transport(IOException("Not signed in")))
+
+        return safeApiCall { apiClientProvider.metadataApi(baseUrl).generateShareToken(auth, tableId).shareToken }
+    }
+
+    suspend fun revokeMetadataTableShareToken(instanceId: String?, tableId: Long): Result<Unit> {
+        val baseUrl = resolveBaseUrl(instanceId)
+        val auth = authHeader(instanceId)
+        if (baseUrl == null || auth == null) return Result.failure(ApiError.Transport(IOException("Not signed in")))
+
+        return safeApiCall { apiClientProvider.metadataApi(baseUrl).revokeShareToken(auth, tableId) }
+    }
+
+    suspend fun removeSamples(instanceId: String?, tableId: Long, sampleIndices: List<Int>): Result<SamplesRemovedResponseDto> {
+        val baseUrl = resolveBaseUrl(instanceId)
+        val auth = authHeader(instanceId)
+        if (baseUrl == null || auth == null) return Result.failure(ApiError.Transport(IOException("Not signed in")))
+
+        return safeApiCall {
+            apiClientProvider.metadataApi(baseUrl).removeSamples(auth, tableId, RemoveSamplesRequestDto(sampleIndices))
+        }
     }
 
     suspend fun addMetadataColumn(instanceId: String?, tableId: Long, name: String, type: String, value: String?): Result<MetadataColumnDto> {
@@ -347,5 +407,65 @@ class JobRepository @Inject constructor(
         if (baseUrl == null || auth == null) return Result.failure(ApiError.Transport(IOException("Not signed in")))
 
         return safeApiCall { apiClientProvider.metadataApi(baseUrl).deleteMetadataColumn(auth, columnId) }
+    }
+
+    suspend fun listSamplePools(instanceId: String?, metadataTableId: Long): Result<List<SamplePoolDto>> {
+        val baseUrl = resolveBaseUrl(instanceId)
+        val auth = authHeader(instanceId)
+        if (baseUrl == null || auth == null) return Result.failure(ApiError.Transport(IOException("Not signed in")))
+
+        return safeApiCall {
+            apiClientProvider.metadataApi(baseUrl).listSamplePools(auth, metadataTableId).results
+        }
+    }
+
+    suspend fun createSamplePool(
+        instanceId: String?,
+        metadataTableId: Long,
+        poolName: String,
+        poolDescription: String?,
+        pooledOnlySamples: List<Int>,
+        pooledAndIndependentSamples: List<Int>,
+        isReference: Boolean
+    ): Result<SamplePoolDto> {
+        val baseUrl = resolveBaseUrl(instanceId)
+        val auth = authHeader(instanceId)
+        if (baseUrl == null || auth == null) return Result.failure(ApiError.Transport(IOException("Not signed in")))
+
+        return safeApiCall {
+            apiClientProvider.metadataApi(baseUrl).createSamplePool(
+                auth,
+                CreateSamplePoolRequest(metadataTableId, poolName, poolDescription, pooledOnlySamples, pooledAndIndependentSamples, isReference)
+            )
+        }
+    }
+
+    suspend fun updateSamplePool(
+        instanceId: String?,
+        poolId: Long,
+        poolName: String,
+        poolDescription: String?,
+        pooledOnlySamples: List<Int>,
+        pooledAndIndependentSamples: List<Int>,
+        isReference: Boolean
+    ): Result<SamplePoolDto> {
+        val baseUrl = resolveBaseUrl(instanceId)
+        val auth = authHeader(instanceId)
+        if (baseUrl == null || auth == null) return Result.failure(ApiError.Transport(IOException("Not signed in")))
+
+        return safeApiCall {
+            apiClientProvider.metadataApi(baseUrl).updateSamplePool(
+                auth, poolId,
+                UpdateSamplePoolRequest(poolName, poolDescription, pooledOnlySamples, pooledAndIndependentSamples, isReference)
+            )
+        }
+    }
+
+    suspend fun deleteSamplePool(instanceId: String?, poolId: Long): Result<Unit> {
+        val baseUrl = resolveBaseUrl(instanceId)
+        val auth = authHeader(instanceId)
+        if (baseUrl == null || auth == null) return Result.failure(ApiError.Transport(IOException("Not signed in")))
+
+        return safeApiCall { apiClientProvider.metadataApi(baseUrl).deleteSamplePool(auth, poolId) }
     }
 }

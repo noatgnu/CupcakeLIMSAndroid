@@ -14,12 +14,6 @@ import java.io.IOException
 import javax.inject.Inject
 import javax.inject.Singleton
 
-/**
- * Sign-in/sign-out for a single instance (or standalone, `instanceId = null`).
- * Mirrors `AuthManager.signIn`/`completeORCIDSignIn` — login (or ORCID code
- * exchange) immediately followed by device-token creation; only the device
- * token is ever persisted.
- */
 @Singleton
 class AuthRepository @Inject constructor(
     private val apiClientProvider: ApiClientProvider,
@@ -161,11 +155,6 @@ class AuthRepository @Inject constructor(
         return safeApiCall { apiClientProvider.authApi(baseUrl).toggleDeviceToken(auth, tokenId).enabled }
     }
 
-    /**
-     * Returns whether the deleted token was this device's own — if so, local
-     * secure storage/metadata are cleared too (same steps as [signOut]),
-     * since the very next authenticated call would 401 otherwise.
-     */
     suspend fun deleteDeviceToken(instanceId: String?, tokenId: Long, tokenValue: String): Result<Boolean> {
         val baseUrl = resolveBaseUrl(instanceId)
         val auth = authHeader(instanceId)

@@ -7,7 +7,6 @@ import androidx.room.Query
 import androidx.room.Upsert
 import kotlinx.coroutines.flow.Flow
 
-/** Dual-ID pattern (doc 01) — mirrors `CachedSession`. */
 @Entity(tableName = "sessions")
 data class SessionEntity(
     @PrimaryKey val clientId: String,
@@ -15,11 +14,7 @@ data class SessionEntity(
     val name: String? = null,
     val enabled: Boolean = false,
     val status: String = "draft",
-    /** Server IDs of protocols attached to this session — may be a subset of
-     *  [protocolClientIds] if some haven't synced yet. */
     val protocolServerIds: List<Long> = emptyList(),
-    /** Source of truth for "which protocols are attached" — local IDs,
-     *  resolved to server IDs at sync time (doc 01's dual-array pattern). */
     val protocolClientIds: List<String> = emptyList(),
     val isLocallyAuthored: Boolean = false,
     val createdAt: Long

@@ -3,38 +3,50 @@ package info.proteo.cupcakelims.labgroup.ui
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import androidx.navigation.toRoute
+import dagger.assisted.Assisted
+import dagger.assisted.AssistedFactory
+import dagger.assisted.AssistedInject
 import dagger.hilt.android.lifecycle.HiltViewModel
+import info.proteo.cupcakelims.access.data.AccessRepository
+import info.proteo.cupcakelims.access.data.UserDto
 import info.proteo.cupcakelims.auth.data.InstanceRepository
 import info.proteo.cupcakelims.core.network.ApiError
 import info.proteo.cupcakelims.core.network.userFacingMessage
 import info.proteo.cupcakelims.core.storage.ActiveContext
 import info.proteo.cupcakelims.core.storage.instanceIdOrNull
+import info.proteo.cupcakelims.data.db.CupcakeDatabaseProvider
+import info.proteo.cupcakelims.data.db.InstanceMetadataEntity
 import info.proteo.cupcakelims.labgroup.data.LabGroupEntity
 import info.proteo.cupcakelims.labgroup.data.LabGroupRepository
 import info.proteo.cupcakelims.labgroup.data.MemberDto
-import info.proteo.cupcakelims.navigation.LabGroupDetailRoute
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
 @OptIn(ExperimentalCoroutinesApi::class)
-@HiltViewModel
-class LabGroupDetailViewModel @Inject constructor(
-    savedStateHandle: SavedStateHandle,
+@HiltViewModel(assistedFactory = LabGroupDetailViewModel.Factory::class)
+class LabGroupDetailViewModel @AssistedInject constructor(
+    @Assisted val serverId: Long,
     instanceRepository: InstanceRepository,
-    private val labGroupRepository: LabGroupRepository
+    private val labGroupRepository: LabGroupRepository,
+    private val accessRepository: AccessRepository,
+    private val databaseProvider: CupcakeDatabaseProvider
 ) : ViewModel() {
 
-    val serverId: Long = savedStateHandle.toRoute<LabGroupDetailRoute>().serverId
+    @AssistedFactory
+    interface Factory {
+        fun create(serverId: Long): LabGroupDetailViewModel
+    }
 
     private val activeContext = instanceRepository.activeContext
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), ActiveContext.None)
@@ -42,6 +54,14 @@ class LabGroupDetailViewModel @Inject constructor(
     val labGroup: StateFlow<LabGroupEntity?> = activeContext
         .flatMapLatest { ctx -> labGroupRepository.observeLabGroup(ctx.instanceIdOrNull(), serverId) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
+    private val metadata: StateFlow<InstanceMetadataEntity?> = activeContext
+        .flatMapLatest { ctx -> databaseProvider.databaseFor(ctx.instanceIdOrNull()).instanceMetadataDao().observe() }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
+    val isStaff: StateFlow<Boolean> = metadata
+        .map { it?.isStaff == true }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
 
     var members by mutableStateOf<List<MemberDto>>(emptyList())
         private set
@@ -73,6 +93,18 @@ class LabGroupDetailViewModel @Inject constructor(
         private set
     var isLeaving by mutableStateOf(false)
         private set
+
+    var addMemberSearchText by mutableStateOf("")
+        private set
+    var addMemberSearchResults by mutableStateOf<List<UserDto>>(emptyList())
+        private set
+    var isSearchingUsersToAdd by mutableStateOf(false)
+        private set
+    var isAddingMember by mutableStateOf(false)
+        private set
+    var addMemberErrorMessage by mutableStateOf<String?>(null)
+        private set
+    private var addMemberSearchJob: Job? = null
 
     init {
         reloadMembers()
@@ -146,6 +178,40 @@ class LabGroupDetailViewModel @Inject constructor(
             result.fold(
                 onSuccess = { reloadMembers() },
                 onFailure = { error -> errorMessage = (error as? ApiError)?.userFacingMessage ?: error.message }
+            )
+        }
+    }
+
+    fun onAddMemberSearchTextChange(value: String) {
+        addMemberSearchText = value
+        addMemberSearchJob?.cancel()
+        if (value.isBlank()) {
+            addMemberSearchResults = emptyList()
+            return
+        }
+        addMemberSearchJob = viewModelScope.launch {
+            delay(300)
+            isSearchingUsersToAdd = true
+            val instanceId = activeContext.value.instanceIdOrNull()
+            addMemberSearchResults = accessRepository.searchUsers(instanceId, value)
+            isSearchingUsersToAdd = false
+        }
+    }
+
+    fun addMember(user: UserDto) {
+        viewModelScope.launch {
+            isAddingMember = true
+            addMemberErrorMessage = null
+            val instanceId = activeContext.value.instanceIdOrNull()
+            val result = labGroupRepository.addMember(instanceId, serverId, user.id)
+            isAddingMember = false
+            result.fold(
+                onSuccess = {
+                    addMemberSearchText = ""
+                    addMemberSearchResults = emptyList()
+                    reloadMembers()
+                },
+                onFailure = { error -> addMemberErrorMessage = (error as? ApiError)?.userFacingMessage ?: error.message }
             )
         }
     }

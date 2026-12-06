@@ -1,0 +1,170 @@
+package info.proteo.cupcakelims.navigation
+
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Assignment
+import androidx.compose.material.icons.outlined.Inventory2
+import androidx.compose.material.icons.outlined.ListAlt
+import androidx.compose.material.icons.outlined.MoreHoriz
+import androidx.compose.material.icons.outlined.Schedule
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
+import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteScaffold
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.runtime.collectAsState
+import androidx.hilt.navigation.compose.hiltViewModel
+import info.proteo.cupcakelims.auth.ui.HomeScreen
+import info.proteo.cupcakelims.auth.ui.HomeViewModel
+import info.proteo.cupcakelims.core.storage.ActiveContext
+import info.proteo.cupcakelims.job.ui.JobsTwoPane
+import info.proteo.cupcakelims.ui.keyboard.LocalKeyboardSuppression
+import info.proteo.cupcakelims.protocol.ui.ProtocolsTwoPane
+import info.proteo.cupcakelims.session.ui.SessionsTwoPane
+import info.proteo.cupcakelims.storage.ui.StorageTwoPane
+
+private enum class MainTab(val label: String, val icon: ImageVector) {
+    PROTOCOLS("Protocols", Icons.Outlined.ListAlt),
+    SESSIONS("Sessions", Icons.Outlined.Schedule),
+    JOBS("Jobs", Icons.Outlined.Assignment),
+    STORAGE("Storage", Icons.Outlined.Inventory2),
+    MORE("More", Icons.Outlined.MoreHoriz)
+}
+
+@Composable
+fun MainTabsScreen(
+    onSwitchInstance: () -> Unit,
+    onSignedOut: () -> Unit,
+    onCreateProtocol: () -> Unit,
+    onImportProtocol: () -> Unit,
+    onBrowseProtocolsIO: () -> Unit,
+    onOpenSection: (String) -> Unit,
+    onEditProtocol: (String) -> Unit,
+    onManageProtocolAccess: (Long) -> Unit,
+    onCreateSession: () -> Unit,
+    onEditSession: (String) -> Unit,
+    onOpenSessionFolders: (String) -> Unit,
+    onManageSessionAccess: (Long) -> Unit,
+    onExportSessionToProtocolsIO: (Long) -> Unit,
+    onCreateJob: () -> Unit,
+    onOpenStorageLocation: (Long) -> Unit,
+    onCreateStorageLocation: (Long?) -> Unit,
+    onEditStorageLocation: (Long?, Long) -> Unit,
+    onOpenReagent: (String) -> Unit,
+    onCreateReagent: (Long) -> Unit,
+    onOpenProjects: () -> Unit,
+    onOpenSyncIssues: () -> Unit,
+    onOpenAsyncTasks: () -> Unit,
+    onOpenOntologyBrowser: () -> Unit,
+    onOpenVocabularyBrowser: () -> Unit,
+    onOpenMetadataSettings: () -> Unit,
+    onOpenFavouritesManagement: () -> Unit,
+    onOpenLabGroups: () -> Unit,
+    onOpenInstruments: () -> Unit,
+    onOpenAccountSettings: () -> Unit,
+    onOpenApiTokens: () -> Unit,
+    onOpenProtocolsIOAccount: () -> Unit,
+    onOpenAppearance: () -> Unit,
+    onOpenTranscription: () -> Unit,
+    viewModel: HomeViewModel = hiltViewModel()
+) {
+    val activeContext by viewModel.activeContext.collectAsState()
+    val isSignedIn = activeContext is ActiveContext.Instance
+    var selectedTab by rememberSaveable { mutableStateOf(MainTab.PROTOCOLS) }
+    val tabs = MainTab.entries.filter { it != MainTab.STORAGE || isSignedIn }
+    if (selectedTab !in tabs) selectedTab = MainTab.PROTOCOLS
+
+    val focusManager = LocalFocusManager.current
+    val keyboardController = LocalSoftwareKeyboardController.current
+    val keyboardSuppression = LocalKeyboardSuppression.current
+    var previousTab by remember { mutableStateOf(selectedTab) }
+    LaunchedEffect(selectedTab) {
+        if (selectedTab != previousTab) {
+            previousTab = selectedTab
+            focusManager.clearFocus(force = true)
+            keyboardController?.hide()
+            keyboardSuppression.suppressUntilNextTouch()
+        }
+    }
+
+    NavigationSuiteScaffold(
+        modifier = Modifier.imePadding(),
+        navigationSuiteItems = {
+            tabs.forEach { tab ->
+                item(
+                    selected = selectedTab == tab,
+                    onClick = { selectedTab = tab },
+                    icon = { Icon(tab.icon, contentDescription = null) },
+                    label = { Text(tab.label) }
+                )
+            }
+        }
+    ) {
+        androidx.compose.foundation.layout.Box(
+            modifier = Modifier.fillMaxSize()
+        ) {
+            when (selectedTab) {
+                MainTab.PROTOCOLS -> ProtocolsTwoPane(
+                    onBack = null,
+                    onCreateProtocol = onCreateProtocol,
+                    onImportProtocol = onImportProtocol,
+                    onBrowseProtocolsIO = onBrowseProtocolsIO,
+                    onOpenSection = onOpenSection,
+                    onEditProtocol = onEditProtocol,
+                    onManageAccess = onManageProtocolAccess
+                )
+                MainTab.SESSIONS -> SessionsTwoPane(
+                    onBack = null,
+                    onCreateSession = onCreateSession,
+                    onEditSession = onEditSession,
+                    onOpenFolders = onOpenSessionFolders,
+                    onManageAccess = onManageSessionAccess,
+                    onExportToProtocolsIO = onExportSessionToProtocolsIO
+                )
+                MainTab.JOBS -> JobsTwoPane(
+                    onBack = null,
+                    onCreateJob = onCreateJob
+                )
+                MainTab.STORAGE -> StorageTwoPane(
+                    onBack = null,
+                    onCreateLocation = onCreateStorageLocation,
+                    onEditLocation = onEditStorageLocation,
+                    onCreateReagent = onCreateReagent
+                )
+                MainTab.MORE -> HomeScreen(
+                    showWorkspaceShortcuts = false,
+                    onSwitchInstance = onSwitchInstance,
+                    onSignedOut = onSignedOut,
+                    onOpenProtocols = {},
+                    onOpenSessions = {},
+                    onOpenJobs = {},
+                    onOpenProjects = onOpenProjects,
+                    onOpenSyncIssues = onOpenSyncIssues,
+                    onOpenAsyncTasks = onOpenAsyncTasks,
+                    onOpenOntologyBrowser = onOpenOntologyBrowser,
+                    onOpenVocabularyBrowser = onOpenVocabularyBrowser,
+                    onOpenMetadataSettings = onOpenMetadataSettings,
+                    onOpenFavouritesManagement = onOpenFavouritesManagement,
+                    onOpenLabGroups = onOpenLabGroups,
+                    onOpenInstruments = onOpenInstruments,
+                    onOpenAccountSettings = onOpenAccountSettings,
+                    onOpenApiTokens = onOpenApiTokens,
+                    onOpenProtocolsIOAccount = onOpenProtocolsIOAccount,
+                    onOpenStorage = {},
+                    onOpenAppearance = onOpenAppearance,
+                    onOpenTranscription = onOpenTranscription
+                )
+            }
+        }
+    }
+}

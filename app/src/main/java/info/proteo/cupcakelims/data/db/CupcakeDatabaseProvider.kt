@@ -6,12 +6,6 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
 import javax.inject.Singleton
 
-/**
- * Each known server instance (plus "standalone") gets its own isolated Room
- * database file — mirrors `KnownInstance.storeFileName` (doc 01, doc 07 §1).
- * Callers always ask for "the current DB" rather than holding a fixed DAO,
- * since the active instance can change at runtime.
- */
 @Singleton
 class CupcakeDatabaseProvider @Inject constructor(
     @ApplicationContext private val context: Context

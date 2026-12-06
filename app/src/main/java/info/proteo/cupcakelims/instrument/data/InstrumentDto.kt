@@ -2,10 +2,6 @@ package info.proteo.cupcakelims.instrument.data
 
 import kotlinx.serialization.Serializable
 
-/**
- * Wire shape verified against the Django source (`ccm/models.py`,
- * `ccm/serializers.py`) — fields are already camelCase on the wire.
- */
 @Serializable
 data class InstrumentDto(
     val id: Long,

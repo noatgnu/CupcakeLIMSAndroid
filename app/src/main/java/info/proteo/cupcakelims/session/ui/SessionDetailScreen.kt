@@ -1,13 +1,58 @@
 package info.proteo.cupcakelims.session.ui
 
+import android.content.Intent
+import android.net.Uri
+import android.webkit.MimeTypeMap
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.Folder
+import androidx.compose.material.icons.outlined.Brush
+import androidx.compose.material.icons.outlined.Build
+import androidx.compose.material.icons.outlined.Calculate
+import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.Link
+import androidx.compose.material.icons.outlined.Mic
+import androidx.compose.material.icons.outlined.MoreVert
+import androidx.compose.material.icons.outlined.Notes
+import androidx.compose.material.icons.outlined.Photo
+import androidx.compose.material.icons.outlined.PlayArrow
+import androidx.compose.material.icons.outlined.Refresh
+import androidx.compose.material.icons.outlined.Science
+import androidx.compose.material.icons.outlined.StrikethroughS
+import androidx.compose.material.icons.outlined.Subtitles
+import androidx.compose.material.icons.outlined.Videocam
+import androidx.compose.material.icons.outlined.Visibility
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material.icons.outlined.People
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.ListItem
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
@@ -18,36 +63,122 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import info.proteo.cupcakelims.ui.text.HtmlText
+import info.proteo.cupcakelims.ui.text.htmlToPlainText
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
+import coil.compose.AsyncImage
+import info.proteo.cupcakelims.session.data.CalculatorHistoryEntry
+import info.proteo.cupcakelims.session.data.MolarityHistoryEntry
 import info.proteo.cupcakelims.session.data.StepAnnotationEntity
+import info.proteo.cupcakelims.session.data.WebVTTFormatter
+import kotlinx.serialization.decodeFromString
+import kotlinx.serialization.json.Json
+
+private val calculatorHistoryDecoder = Json { ignoreUnknownKeys = true }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SessionDetailScreen(
+    clientId: String,
     onBack: () -> Unit,
     onEdit: () -> Unit,
     onDeleted: () -> Unit,
-    viewModel: SessionDetailViewModel = hiltViewModel()
+    onOpenFolders: () -> Unit,
+    onManageAccess: (Long) -> Unit,
+    onExportToProtocolsIO: (Long) -> Unit,
+    viewModel: SessionDetailViewModel = hiltViewModel<SessionDetailViewModel, SessionDetailViewModel.Factory>(
+        key = clientId,
+        creationCallback = { factory -> factory.create(clientId) }
+    )
 ) {
     val session by viewModel.session.collectAsState()
     val protocolsWithSections by viewModel.protocolsWithSections.collectAsState()
     val stepAnnotations by viewModel.stepAnnotations.collectAsState()
+    val keepScreenOnEnabled by viewModel.keepScreenOnEnabled.collectAsState()
+    val spokenLanguage by viewModel.spokenLanguage.collectAsState()
+    val transcribingServerIds by viewModel.transcribingServerIds.collectAsState()
+    val timeKeepers by viewModel.timeKeepers.collectAsState()
+
+    LaunchedEffect(session?.serverId) { viewModel.refreshTimeKeepers() }
+
+    val view = LocalView.current
+    DisposableEffect(keepScreenOnEnabled, view) {
+        view.keepScreenOn = keepScreenOnEnabled
+        onDispose { view.keepScreenOn = false }
+    }
 
     Scaffold(
         topBar = {
             TopAppBar(
                 title = { Text(session?.name?.takeIf { it.isNotBlank() } ?: "Session") },
-                navigationIcon = { TextButton(onClick = onBack) { Text("Back") } },
-                actions = {
-                    TextButton(onClick = viewModel::toggleHideScratched) {
-                        Text(if (viewModel.hideScratched) "Show Scratched" else "Hide Scratched")
+                navigationIcon = {
+                    IconButton(onClick = onBack) {
+                        Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Back")
                     }
-                    TextButton(onClick = onEdit) { Text("Edit") }
+                },
+                actions = {
+                    IconButton(onClick = onOpenFolders) {
+                        Icon(Icons.Outlined.Folder, contentDescription = "Folders")
+                    }
+                    IconButton(onClick = onEdit) {
+                        Icon(Icons.Outlined.Edit, contentDescription = "Edit session")
+                    }
+                    var overflowOpen by remember { mutableStateOf(false) }
+                    Box {
+                        IconButton(onClick = { overflowOpen = true }) {
+                            Icon(Icons.Outlined.MoreVert, contentDescription = "More options")
+                        }
+                        DropdownMenu(expanded = overflowOpen, onDismissRequest = { overflowOpen = false }) {
+                            DropdownMenuItem(
+                                text = {
+                                    Text(if (viewModel.hideScratched) "Show scratched" else "Hide scratched")
+                                },
+                                leadingIcon = {
+                                    Icon(Icons.Outlined.StrikethroughS, contentDescription = null)
+                                },
+                                onClick = { overflowOpen = false; viewModel.toggleHideScratched() }
+                            )
+                            val sessionServerId = session?.serverId
+                            if (sessionServerId != null) {
+                                DropdownMenuItem(
+                                    text = { Text("Manage access") },
+                                    leadingIcon = {
+                                        Icon(Icons.Outlined.People, contentDescription = null)
+                                    },
+                                    onClick = { overflowOpen = false; onManageAccess(sessionServerId) }
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("Export to protocols.io…") },
+                                    leadingIcon = {
+                                        Icon(Icons.Outlined.Link, contentDescription = null)
+                                    },
+                                    onClick = { overflowOpen = false; onExportToProtocolsIO(sessionServerId) }
+                                )
+                            }
+                            DropdownMenuItem(
+                                text = { Text("Delete session", color = MaterialTheme.colorScheme.error) },
+                                leadingIcon = {
+                                    Icon(
+                                        Icons.Outlined.Delete,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.error
+                                    )
+                                },
+                                onClick = { overflowOpen = false; viewModel.openDeleteDialog() }
+                            )
+                        }
+                    }
                 }
             )
         }
@@ -86,22 +217,60 @@ fun SessionDetailScreen(
                         )
                         sectionWithSteps.steps.sortedBy { it.order }.forEach { step ->
                             val duration = step.stepDuration?.let { " (${it / 60} min)" } ?: ""
-                            Text(
-                                "• ${step.stepDescription}$duration",
+                            HtmlText(
+                                html = "• ${htmlToPlainText(step.stepDescription)}$duration",
                                 modifier = Modifier.padding(top = 4.dp, start = 8.dp),
                                 style = MaterialTheme.typography.bodyMedium
                             )
+                            step.stepDuration?.takeIf { it > 0 }?.let { duration ->
+                                StepTimerRow(
+                                    stepDurationSeconds = duration,
+                                    timeKeeper = timeKeepers[step.clientId],
+                                    onStart = { viewModel.startStepTimer(step.clientId, duration) },
+                                    onStop = { serverId -> viewModel.stopStepTimer(serverId) },
+                                    onReset = { serverId -> viewModel.resetStepTimer(serverId) }
+                                )
+                            }
                             val annotations = stepAnnotations[step.clientId].orEmpty()
                                 .let { if (viewModel.hideScratched) it.filterNot { a -> a.scratched } else it }
                             annotations.forEach { annotation ->
                                 StepAnnotationRow(
                                     annotation,
                                     onToggleScratch = { viewModel.toggleScratched(annotation) },
-                                    onDelete = { viewModel.requestDeleteAnnotation(annotation) }
+                                    onDelete = { viewModel.requestDeleteAnnotation(annotation) },
+                                    onViewSketch = { fileUrl -> viewModel.viewSketch(fileUrl) },
+                                    onEditCaptions = { viewModel.openCaptionEditor(annotation) },
+                                    onRetranscribe = { viewModel.retranscribe(annotation) },
+                                    isRetranscribing = viewModel.retranscribingClientId == annotation.clientId,
+                                    isServerTranscribing = annotation.serverId != null &&
+                                        transcribingServerIds.contains(annotation.serverId)
                                 )
                             }
-                            TextButton(onClick = { viewModel.openAddNoteDialog(step.clientId) }) {
-                                Text("Add Note")
+                            var addSheetStep by remember { mutableStateOf<String?>(null) }
+                            TextButton(onClick = { addSheetStep = step.clientId }) {
+                                Icon(Icons.Outlined.Add, contentDescription = null)
+                                Text(" Add annotation")
+                            }
+                            if (addSheetStep != null) {
+                                AddAnnotationSheet(
+                                    onDismiss = { addSheetStep = null },
+                                    onPick = { kind ->
+                                        val target = addSheetStep
+                                        addSheetStep = null
+                                        if (target != null) onPickAnnotationKind(viewModel, target, kind)
+                                    },
+                                    photoPicker = { bytes ->
+                                        addSheetStep = null
+                                        viewModel.addPhotoAnnotation(step.clientId, bytes)
+                                    },
+                                    videoPicker = { bytes, ext ->
+                                        addSheetStep = null
+                                        viewModel.addVideoAnnotation(step.clientId, bytes, ext)
+                                    }
+                                )
+                            }
+                            viewModel.photoErrorMessage?.let { message ->
+                                Text(message, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
                             }
                         }
                     }
@@ -111,12 +280,6 @@ fun SessionDetailScreen(
             item {
                 viewModel.errorMessage?.let { message ->
                     Text(message, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(16.dp))
-                }
-                OutlinedButton(
-                    onClick = viewModel::openDeleteDialog,
-                    modifier = Modifier.fillMaxWidth().padding(16.dp)
-                ) {
-                    Text("Delete Session", color = MaterialTheme.colorScheme.error)
                 }
             }
         }
@@ -182,19 +345,302 @@ fun SessionDetailScreen(
             }
         )
     }
+
+    viewModel.calculatorDialogStepClientId?.let { stepClientId ->
+        CalculatorAnnotationDialog(
+            onSave = { historyJson -> viewModel.saveCalculatorAnnotation(stepClientId, historyJson) },
+            onDismiss = viewModel::dismissCalculatorDialog
+        )
+    }
+
+    viewModel.molarityDialogStepClientId?.let { stepClientId ->
+        MolarityCalculatorAnnotationDialog(
+            onSave = { historyJson -> viewModel.saveMolarityAnnotation(stepClientId, historyJson) },
+            onDismiss = viewModel::dismissMolarityDialog,
+            onSearchReagents = { query -> viewModel.searchReagentsWithMolecularWeight(query) }
+        )
+    }
+
+    viewModel.sketchDialogStepClientId?.let { stepClientId ->
+        SketchCanvasDialog(
+            onSave = { bytes -> viewModel.saveSketchAnnotation(stepClientId, bytes) },
+            onDismiss = viewModel::dismissSketchDialog
+        )
+    }
+
+    if (viewModel.sketchPreview != null || viewModel.sketchPreviewErrorMessage != null) {
+        SketchPreviewDialog(
+            sketchJson = viewModel.sketchPreview,
+            errorMessage = viewModel.sketchPreviewErrorMessage,
+            onDismiss = viewModel::dismissSketchPreview
+        )
+    }
+
+    viewModel.audioDialogStepClientId?.let { stepClientId ->
+        AudioRecorderDialog(
+            onSave = { bytes, webVtt, language, translation ->
+                viewModel.saveAudioAnnotation(stepClientId, bytes, webVtt, language, translation)
+            },
+            onTranscribe = { file, duration -> viewModel.transcribeRecording(file, duration) },
+            onTranslate = { text, language -> viewModel.translateToEnglish(text, language) },
+            spokenLanguageCode = spokenLanguage,
+            onDismiss = viewModel::dismissAudioDialog
+        )
+    }
+
+    viewModel.bookingDialogStepClientId?.let { stepClientId ->
+        val bookableInstruments by viewModel.bookableInstruments.collectAsState()
+        BookInstrumentAnnotationDialog(
+            instruments = bookableInstruments,
+            onSave = { instrumentServerId, instrumentName, timeStarted, timeEnded, description ->
+                viewModel.saveBookingAnnotation(stepClientId, instrumentServerId, instrumentName, timeStarted, timeEnded, description)
+            },
+            onDismiss = viewModel::dismissBookingDialog
+        )
+    }
+
+    viewModel.videoRecorderStepClientId?.let { stepClientId ->
+        VideoRecorderDialog(
+            onSave = { bytes -> viewModel.saveRecordedVideo(stepClientId, bytes) },
+            onDismiss = viewModel::dismissVideoRecorder
+        )
+    }
+
+    viewModel.retranscribeNotice?.let { notice ->
+        AlertDialog(
+            onDismissRequest = viewModel::dismissRetranscribeNotice,
+            title = { Text("Transcription") },
+            text = { Text(notice) },
+            confirmButton = {
+                TextButton(onClick = viewModel::dismissRetranscribeNotice) { Text("OK") }
+            }
+        )
+    }
+
+    viewModel.captionEditorAnnotation?.let { annotation ->
+        CaptionEditorDialog(
+            transcription = annotation.transcription,
+            onSave = { vtt -> viewModel.saveCaptions(annotation.clientId, vtt) },
+            onDismiss = viewModel::dismissCaptionEditor
+        )
+    }
+}
+
+private data class AnnotationPresentation(val icon: ImageVector, val label: String)
+
+@Composable
+private fun presentationFor(annotation: StepAnnotationEntity): AnnotationPresentation =
+    when (annotation.annotationType) {
+        "image" -> AnnotationPresentation(Icons.Outlined.Photo, "Photo")
+        "video" -> AnnotationPresentation(Icons.Outlined.Videocam, "Video")
+        "audio" -> AnnotationPresentation(Icons.Outlined.Mic, "Audio note")
+        "sketch" -> AnnotationPresentation(Icons.Outlined.Brush, "Sketch")
+        "calculator" -> AnnotationPresentation(Icons.Outlined.Calculate, "Calculator")
+        "mcalculator" -> AnnotationPresentation(Icons.Outlined.Science, "Molarity calculator")
+        "booking" -> AnnotationPresentation(Icons.Outlined.Build, "Instrument booking")
+        else -> AnnotationPresentation(Icons.Outlined.Notes, "Note")
+    }
+
+@Composable
+private fun StepAnnotationRow(
+    annotation: StepAnnotationEntity,
+    onToggleScratch: () -> Unit,
+    onDelete: () -> Unit,
+    onViewSketch: (String) -> Unit,
+    onEditCaptions: (StepAnnotationEntity) -> Unit,
+    onRetranscribe: (StepAnnotationEntity) -> Unit,
+    isRetranscribing: Boolean,
+    isServerTranscribing: Boolean = false
+) {
+    val context = LocalContext.current
+    val presentation = presentationFor(annotation)
+    val isUploading = annotation.fileUrl == null &&
+        annotation.annotationType in setOf("image", "video", "audio", "sketch")
+
+    fun openExternally(mime: String) {
+        val url = annotation.fileUrl ?: return
+        context.startActivity(
+            Intent(Intent.ACTION_VIEW).apply {
+                setDataAndType(Uri.parse(url), mime)
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+        )
+    }
+
+    val headline: String = when {
+        isUploading -> "Uploading ${presentation.label.lowercase()}…"
+        annotation.annotationType == "calculator" -> {
+            val count = remember(annotation.annotationText) {
+                runCatching {
+                    calculatorHistoryDecoder.decodeFromString<List<CalculatorHistoryEntry>>(annotation.annotationText).size
+                }.getOrDefault(0)
+            }
+            "Calculator · $count calculation(s)"
+        }
+        annotation.annotationType == "mcalculator" -> {
+            val count = remember(annotation.annotationText) {
+                runCatching {
+                    calculatorHistoryDecoder.decodeFromString<List<MolarityHistoryEntry>>(annotation.annotationText).size
+                }.getOrDefault(0)
+            }
+            "Molarity calculator · $count calculation(s)"
+        }
+        annotation.annotationType in setOf("image", "video", "audio", "sketch") -> presentation.label
+        else -> annotation.annotationText.ifBlank { presentation.label }
+    }
+
+    ListItem(
+        modifier = Modifier.fillMaxWidth().alpha(if (annotation.scratched) 0.5f else 1f),
+        leadingContent = { Icon(presentation.icon, contentDescription = null) },
+        headlineContent = { Text(headline) },
+        supportingContent = {
+            Column {
+                when {
+                    annotation.annotationType == "image" && annotation.fileUrl != null -> {
+                        AsyncImage(
+                            model = annotation.fileUrl,
+                            contentDescription = "Photo annotation",
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxWidth().height(160.dp).padding(top = 6.dp)
+                        )
+                    }
+                    annotation.annotationType == "video" && annotation.fileUrl != null -> {
+                        TextButton(
+                            onClick = { openExternally("video/*") },
+                            contentPadding = PaddingValues(0.dp)
+                        ) {
+                            Icon(Icons.Outlined.PlayArrow, contentDescription = null)
+                            Text(" Play video")
+                        }
+                    }
+                    annotation.annotationType == "sketch" && annotation.fileUrl != null -> {
+                        TextButton(
+                            onClick = { onViewSketch(annotation.fileUrl) },
+                            contentPadding = PaddingValues(0.dp)
+                        ) {
+                            Icon(Icons.Outlined.Visibility, contentDescription = null)
+                            Text(" View sketch")
+                        }
+                    }
+                    annotation.annotationType == "audio" && annotation.fileUrl != null -> {
+                        TextButton(
+                            onClick = { openExternally("audio/*") },
+                            contentPadding = PaddingValues(0.dp)
+                        ) {
+                            Icon(Icons.Outlined.PlayArrow, contentDescription = null)
+                            Text(" Play audio")
+                        }
+                        if (isServerTranscribing || isRetranscribing) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.height(14.dp).width(14.dp),
+                                    strokeWidth = 2.dp
+                                )
+                                Text("  Transcribing…", style = MaterialTheme.typography.bodySmall)
+                            }
+                        } else {
+                            Text(
+                                annotation.transcription
+                                    ?.let { WebVTTFormatter.extractPlainText(it).ifBlank { "No captions yet" } }
+                                    ?: "Not transcribed yet",
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                        }
+                    }
+                }
+            }
+        },
+        trailingContent = {
+            var menuOpen by remember { mutableStateOf(false) }
+            Box {
+                IconButton(onClick = { menuOpen = true }) {
+                    Icon(Icons.Outlined.MoreVert, contentDescription = "Annotation actions")
+                }
+                DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                    if (annotation.annotationType == "audio" && annotation.fileUrl != null) {
+                        DropdownMenuItem(
+                            text = { Text("Edit captions") },
+                            leadingIcon = { Icon(Icons.Outlined.Subtitles, contentDescription = null) },
+                            onClick = { menuOpen = false; onEditCaptions(annotation) }
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Retranscribe") },
+                            leadingIcon = { Icon(Icons.Outlined.Refresh, contentDescription = null) },
+                            enabled = !isRetranscribing,
+                            onClick = { menuOpen = false; onRetranscribe(annotation) }
+                        )
+                    }
+                    DropdownMenuItem(
+                        text = { Text(if (annotation.scratched) "Unscratch" else "Scratch") },
+                        leadingIcon = { Icon(Icons.Outlined.StrikethroughS, contentDescription = null) },
+                        onClick = { menuOpen = false; onToggleScratch() }
+                    )
+                    DropdownMenuItem(
+                        text = { Text("Delete", color = MaterialTheme.colorScheme.error) },
+                        leadingIcon = {
+                            Icon(
+                                Icons.Outlined.Delete,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.error
+                            )
+                        },
+                        onClick = { menuOpen = false; onDelete() }
+                    )
+                }
+            }
+        }
+    )
 }
 
 @Composable
-private fun StepAnnotationRow(annotation: StepAnnotationEntity, onToggleScratch: () -> Unit, onDelete: () -> Unit) {
-    Row(
-        modifier = Modifier.fillMaxWidth().padding(start = 16.dp, top = 4.dp).alpha(if (annotation.scratched) 0.5f else 1f)
+private fun AddPhotoButton(enabled: Boolean, onPhotoPicked: (ByteArray) -> Unit) {
+    val context = LocalContext.current
+    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        if (uri != null) {
+            val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+            if (bytes != null) onPhotoPicked(bytes)
+        }
+    }
+    TextButton(
+        onClick = { launcher.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
+        enabled = enabled
     ) {
-        Text(
-            annotation.annotationText,
-            style = MaterialTheme.typography.bodySmall,
-            modifier = Modifier.weight(1f).padding(top = 8.dp)
-        )
-        TextButton(onClick = onToggleScratch) { Text(if (annotation.scratched) "Unscratch" else "Scratch") }
-        TextButton(onClick = onDelete) { Text("Delete") }
+        Text("Add Photo")
+    }
+}
+
+@Composable
+private fun AddVideoButton(enabled: Boolean, onVideoPicked: (ByteArray, String) -> Unit) {
+    val context = LocalContext.current
+    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        if (uri != null) {
+            val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+            val mimeType = context.contentResolver.getType(uri)
+            val extension = mimeType?.let { MimeTypeMap.getSingleton().getExtensionFromMimeType(it) } ?: "mp4"
+            if (bytes != null) onVideoPicked(bytes, extension)
+        }
+    }
+    TextButton(
+        onClick = { launcher.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly)) },
+        enabled = enabled
+    ) {
+        Text("Add Video")
+    }
+}
+
+private fun onPickAnnotationKind(
+    viewModel: SessionDetailViewModel,
+    stepClientId: String,
+    kind: AnnotationKind
+) {
+    when (kind) {
+        AnnotationKind.TEXT -> viewModel.openAddNoteDialog(stepClientId)
+        AnnotationKind.RECORD_VIDEO -> viewModel.openVideoRecorder(stepClientId)
+        AnnotationKind.AUDIO -> viewModel.openAudioDialog(stepClientId)
+        AnnotationKind.SKETCH -> viewModel.openSketchDialog(stepClientId)
+        AnnotationKind.CALCULATOR -> viewModel.openCalculatorDialog(stepClientId)
+        AnnotationKind.MOLARITY -> viewModel.openMolarityDialog(stepClientId)
+        AnnotationKind.BOOKING -> viewModel.openBookingDialog(stepClientId)
+        AnnotationKind.PHOTO, AnnotationKind.VIDEO -> Unit
     }
 }

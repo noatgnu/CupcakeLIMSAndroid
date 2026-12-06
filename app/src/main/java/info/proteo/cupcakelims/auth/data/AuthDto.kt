@@ -2,12 +2,6 @@ package info.proteo.cupcakelims.auth.data
 
 import kotlinx.serialization.Serializable
 
-/**
- * Wire shapes verified directly against the Django source
- * (`ccc/authentication.py`, `ccc/view_modules/auth_views.py`,
- * `ccc/device_token/serializer.py`) rather than trusting the iOS reference
- * doc's field list blind.
- */
 @Serializable
 data class LoginRequest(
     val username: String,

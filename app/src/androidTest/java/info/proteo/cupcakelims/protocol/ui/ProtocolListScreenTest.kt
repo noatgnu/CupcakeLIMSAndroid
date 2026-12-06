@@ -47,6 +47,8 @@ class ProtocolListScreenTest {
             ProtocolListScreen(
                 onBack = {},
                 onCreateProtocol = {},
+                onImportProtocol = {},
+                onBrowseProtocolsIO = {},
                 onOpenProtocol = {},
                 viewModel = viewModelWithProtocols(listOf(protocol))
             )
@@ -64,6 +66,8 @@ class ProtocolListScreenTest {
             ProtocolListScreen(
                 onBack = {},
                 onCreateProtocol = {},
+                onImportProtocol = {},
+                onBrowseProtocolsIO = {},
                 onOpenProtocol = { navigatedTo = it },
                 viewModel = viewModelWithProtocols(listOf(protocol))
             )
@@ -81,6 +85,8 @@ class ProtocolListScreenTest {
             ProtocolListScreen(
                 onBack = {},
                 onCreateProtocol = { createTapped = true },
+                onImportProtocol = {},
+                onBrowseProtocolsIO = {},
                 onOpenProtocol = {},
                 viewModel = viewModelWithProtocols(emptyList())
             )

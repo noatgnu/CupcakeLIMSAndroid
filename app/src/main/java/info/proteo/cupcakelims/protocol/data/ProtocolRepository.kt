@@ -10,6 +10,7 @@ import info.proteo.cupcakelims.data.db.CupcakeDatabaseProvider
 import info.proteo.cupcakelims.data.sync.OutboxOperationType
 import info.proteo.cupcakelims.data.sync.OutboxRepository
 import info.proteo.cupcakelims.data.sync.SyncDependencyException
+import info.proteo.cupcakelims.protocolsio.data.ImportProtocolFromAccountRequest
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import java.io.IOException
@@ -17,12 +18,6 @@ import java.util.UUID
 import javax.inject.Inject
 import javax.inject.Singleton
 
-/**
- * Offline-first CRUD + sync for Protocols/Sections/Steps (doc 03/04 Part 1).
- * Create: write to Room immediately, then attempt a live call if signed in;
- * a transport failure enqueues an outbox entry silently, any other error is
- * surfaced while the local row stays intact (doc 04 Part 3 point 1).
- */
 @Singleton
 class ProtocolRepository @Inject constructor(
     private val apiClientProvider: ApiClientProvider,
@@ -34,6 +29,8 @@ class ProtocolRepository @Inject constructor(
     private fun protocolDao(instanceId: String?) = databaseProvider.databaseFor(instanceId).protocolDao()
     private fun sectionDao(instanceId: String?) = databaseProvider.databaseFor(instanceId).protocolSectionDao()
     private fun stepDao(instanceId: String?) = databaseProvider.databaseFor(instanceId).protocolStepDao()
+    private fun stepReagentDao(instanceId: String?) = databaseProvider.databaseFor(instanceId).stepReagentDao()
+    private fun ratingDao(instanceId: String?) = databaseProvider.databaseFor(instanceId).protocolRatingDao()
 
     fun observeProtocols(instanceId: String?): Flow<List<ProtocolEntity>> = protocolDao(instanceId).observeAll()
 
@@ -63,8 +60,6 @@ class ProtocolRepository @Inject constructor(
 
     private fun authHeader(instanceId: String?): String? =
         secureTokenStore.deviceToken(instanceId)?.let { AuthHeaders.deviceToken(it) }
-
-    // ---- Creates (UI-facing, return Result so the UI can show a message) ----
 
     suspend fun createProtocol(instanceId: String?, title: String, description: String?, enabled: Boolean): Result<Unit> {
         val now = System.currentTimeMillis()
@@ -178,8 +173,6 @@ class ProtocolRepository @Inject constructor(
         Result.failure(error)
     }
 
-    // ---- Outbox replay targets: re-read current local state, not a frozen snapshot ----
-
     suspend fun syncLocallyCreatedProtocol(instanceId: String?, clientId: String) {
         val entity = protocolDao(instanceId).getByClientId(clientId) ?: return
         if (entity.serverId != null) return
@@ -216,14 +209,268 @@ class ProtocolRepository @Inject constructor(
         stepDao(instanceId).upsert(entity.copy(serverId = dto.id))
     }
 
-    // ---- Pull sync ----
+    private suspend fun upsertProtocolGraph(
+        protocolDto: ProtocolDto,
+        protocols: ProtocolDao,
+        sections: ProtocolSectionDao,
+        steps: ProtocolStepDao
+    ): String {
+        val existingProtocol = protocols.getByServerId(protocolDto.id)
+        val protocolClientId = existingProtocol?.clientId ?: UUID.randomUUID().toString()
+        protocols.upsert(
+            ProtocolEntity(
+                clientId = protocolClientId,
+                serverId = protocolDto.id,
+                protocolTitle = protocolDto.protocolTitle,
+                protocolDescription = protocolDto.protocolDescription,
+                enabled = protocolDto.enabled,
+                isLocallyAuthored = existingProtocol?.isLocallyAuthored ?: false,
+                createdAt = existingProtocol?.createdAt ?: System.currentTimeMillis(),
+                updatedAt = System.currentTimeMillis()
+            )
+        )
 
-    /**
-     * Full re-page-through-everything pull, server-always-wins (doc 03 §3).
-     * Also diffs returned server-ID sets against the local cache and removes
-     * rows no longer present — a deliberate fix for doc 08 gap #2 (iOS never
-     * does this), safe because it's purely additive correctness.
-     */
+        val seenSectionServerIds = mutableSetOf<Long>()
+        for (sectionDto in protocolDto.sections) {
+            seenSectionServerIds += sectionDto.id
+            val existingSection = sections.getByServerId(sectionDto.id)
+            val sectionClientId = existingSection?.clientId ?: UUID.randomUUID().toString()
+            sections.upsert(
+                ProtocolSectionEntity(
+                    clientId = sectionClientId,
+                    serverId = sectionDto.id,
+                    protocolClientId = protocolClientId,
+                    sectionDescription = sectionDto.sectionDescription,
+                    order = sectionDto.order,
+                    sectionDuration = sectionDto.sectionDuration
+                )
+            )
+
+            val seenStepServerIds = mutableSetOf<Long>()
+            for (stepDto in sectionDto.steps) {
+                seenStepServerIds += stepDto.id
+                val existingStep = steps.getByServerId(stepDto.id)
+                steps.upsert(
+                    ProtocolStepEntity(
+                        clientId = existingStep?.clientId ?: UUID.randomUUID().toString(),
+                        serverId = stepDto.id,
+                        sectionClientId = sectionClientId,
+                        stepDescription = stepDto.stepDescription,
+                        order = stepDto.order,
+                        stepDuration = stepDto.stepDuration
+                    )
+                )
+            }
+            val staleSteps = steps.allSyncedForSection(sectionClientId)
+                .filter { it.serverId !in seenStepServerIds }
+            if (staleSteps.isNotEmpty()) steps.deleteByClientIds(staleSteps.map { it.clientId })
+        }
+        val staleSections = sections.allSyncedForProtocol(protocolClientId)
+            .filter { it.serverId !in seenSectionServerIds }
+        if (staleSections.isNotEmpty()) sections.deleteByClientIds(staleSections.map { it.clientId })
+        return protocolClientId
+    }
+
+
+    fun observeStepReagents(instanceId: String?, stepClientId: String): Flow<List<StepReagentEntity>> =
+        stepReagentDao(instanceId).observeForStep(stepClientId)
+
+    suspend fun stepReagentNames(instanceId: String?): List<String> =
+        stepReagentDao(instanceId).allReagentNames().filter { it.isNotBlank() }
+
+    suspend fun searchReagents(instanceId: String?, query: String): List<ReagentDto> {
+        val baseUrl = resolveBaseUrl(instanceId) ?: return emptyList()
+        val auth = authHeader(instanceId) ?: return emptyList()
+        return runCatching {
+            apiClientProvider.protocolApi(baseUrl).searchReagents(auth, query.ifBlank { null }).results
+        }.getOrDefault(emptyList())
+    }
+
+    suspend fun attachReagentToStep(
+        instanceId: String?,
+        stepClientId: String,
+        reagentServerId: Long?,
+        reagentName: String,
+        reagentUnit: String,
+        quantity: Double,
+        scalable: Boolean,
+        scalableFactor: Double
+    ): Result<String> {
+        val clientId = UUID.randomUUID().toString()
+        val entity = StepReagentEntity(
+            clientId = clientId,
+            stepClientId = stepClientId,
+            reagentServerId = reagentServerId,
+            reagentName = reagentName.trim(),
+            reagentUnit = reagentUnit.trim(),
+            quantity = quantity,
+            scalable = scalable,
+            scalableFactor = scalableFactor
+        )
+        stepReagentDao(instanceId).upsert(entity)
+
+        val baseUrl = resolveBaseUrl(instanceId)
+        val auth = authHeader(instanceId)
+        if (baseUrl == null || auth == null) return Result.success(clientId)
+
+        return try {
+            syncLocallyCreatedStepReagent(instanceId, clientId)
+            Result.success(clientId)
+        } catch (error: SyncDependencyException) {
+            outboxRepository.enqueue(instanceId, OutboxOperationType.CREATE_STEP_REAGENT, clientId)
+            Result.success(clientId)
+        } catch (error: IOException) {
+            outboxRepository.enqueue(instanceId, OutboxOperationType.CREATE_STEP_REAGENT, clientId)
+            Result.success(clientId)
+        } catch (error: Exception) {
+            Result.failure(error)
+        }
+    }
+
+    suspend fun syncLocallyCreatedStepReagent(instanceId: String?, clientId: String) {
+        val dao = stepReagentDao(instanceId)
+        val entity = dao.getByClientId(clientId) ?: return
+        if (entity.serverId != null) return
+        val stepServerId = stepDao(instanceId).getByClientId(entity.stepClientId)?.serverId
+            ?: throw SyncDependencyException()
+
+        val baseUrl = resolveBaseUrl(instanceId) ?: throw IOException("No base URL")
+        val auth = authHeader(instanceId) ?: throw IOException("Not signed in")
+        val api = apiClientProvider.protocolApi(baseUrl)
+
+        val reagentServerId = entity.reagentServerId ?: api.createReagent(
+            auth,
+            CreateReagentRequest(entity.reagentName, entity.reagentUnit)
+        ).id
+
+        val dto = api.createStepReagent(
+            auth,
+            CreateStepReagentRequest(
+                step = stepServerId,
+                reagentId = reagentServerId,
+                quantity = entity.quantity,
+                scalable = entity.scalable,
+                scalableFactor = entity.scalableFactor
+            )
+        )
+        dao.upsert(
+            entity.copy(
+                serverId = dto.id,
+                reagentServerId = dto.reagent.id,
+                reagentName = dto.reagent.name,
+                reagentUnit = dto.reagent.unit,
+                quantity = dto.quantity,
+                scalable = dto.scalable,
+                scalableFactor = dto.scalableFactor
+            )
+        )
+    }
+
+    suspend fun updateStepReagent(
+        instanceId: String?,
+        clientId: String,
+        quantity: Double,
+        scalable: Boolean,
+        scalableFactor: Double
+    ): Result<Unit> {
+        val dao = stepReagentDao(instanceId)
+        val entity = dao.getByClientId(clientId) ?: return Result.success(Unit)
+        dao.upsert(entity.copy(quantity = quantity, scalable = scalable, scalableFactor = scalableFactor))
+
+        val serverId = entity.serverId ?: return Result.success(Unit)
+        val baseUrl = resolveBaseUrl(instanceId) ?: return Result.success(Unit)
+        val auth = authHeader(instanceId) ?: return Result.success(Unit)
+
+        return safeApiCall {
+            apiClientProvider.protocolApi(baseUrl).updateStepReagent(
+                auth, serverId, UpdateStepReagentRequest(quantity, scalable, scalableFactor)
+            )
+            Unit
+        }
+    }
+
+    suspend fun deleteStepReagent(instanceId: String?, clientId: String): Result<Unit> {
+        val dao = stepReagentDao(instanceId)
+        val entity = dao.getByClientId(clientId) ?: return Result.success(Unit)
+        dao.deleteByClientIds(listOf(clientId))
+        outboxRepository.cancelPendingFor(instanceId, clientId)
+
+        val serverId = entity.serverId ?: return Result.success(Unit)
+        val baseUrl = resolveBaseUrl(instanceId) ?: return Result.success(Unit)
+        val auth = authHeader(instanceId) ?: return Result.success(Unit)
+
+        return safeApiCall {
+            apiClientProvider.protocolApi(baseUrl).deleteStepReagent(auth, serverId)
+        }
+    }
+
+    suspend fun refetchStepReagents(instanceId: String?) {
+        val baseUrl = resolveBaseUrl(instanceId) ?: return
+        val auth = authHeader(instanceId) ?: return
+        val api = apiClientProvider.protocolApi(baseUrl)
+        val steps = stepDao(instanceId)
+        val dao = stepReagentDao(instanceId)
+
+        val all = mutableListOf<StepReagentDto>()
+        var offset = 0
+        while (true) {
+            val page = api.listStepReagents(auth, 200, offset)
+            all += page.results
+            if (page.next == null || page.results.isEmpty()) break
+            offset += page.results.size
+        }
+
+        val seen = mutableSetOf<Long>()
+        for (dto in all) {
+            val stepClientId = steps.getByServerId(dto.step)?.clientId ?: continue
+            seen += dto.id
+            val existing = dao.getByServerId(dto.id)
+            dao.upsert(
+                StepReagentEntity(
+                    clientId = existing?.clientId ?: UUID.randomUUID().toString(),
+                    serverId = dto.id,
+                    stepClientId = stepClientId,
+                    reagentServerId = dto.reagent.id,
+                    reagentName = dto.reagent.name,
+                    reagentUnit = dto.reagent.unit,
+                    quantity = dto.quantity,
+                    scalable = dto.scalable,
+                    scalableFactor = dto.scalableFactor
+                )
+            )
+        }
+        val stale = dao.allSynced().filter { it.serverId !in seen }
+        if (stale.isNotEmpty()) dao.deleteByClientIds(stale.map { it.clientId })
+    }
+
+    suspend fun importFromProtocolsIo(instanceId: String?, url: String): Result<String> {
+        val baseUrl = resolveBaseUrl(instanceId)
+        val auth = authHeader(instanceId)
+        if (baseUrl == null || auth == null) {
+            return Result.failure(ApiError.Transport(IOException("Not signed in")))
+        }
+
+        return safeApiCall {
+            val dto = apiClientProvider.protocolApi(baseUrl)
+                .importFromProtocolsIo(auth, ImportProtocolFromUrlRequest(url.trim()))
+            upsertProtocolGraph(dto, protocolDao(instanceId), sectionDao(instanceId), stepDao(instanceId))
+        }
+    }
+
+    suspend fun importFromProtocolsIoAccount(instanceId: String?, protocolReference: String): Result<String> {
+        val baseUrl = resolveBaseUrl(instanceId)
+        val auth = authHeader(instanceId)
+        if (baseUrl == null || auth == null) {
+            return Result.failure(ApiError.Transport(IOException("Not signed in")))
+        }
+
+        return safeApiCall {
+            val dto = apiClientProvider.protocolsIOApi(baseUrl)
+                .importFromAccount(auth, ImportProtocolFromAccountRequest(protocolReference.trim()))
+            upsertProtocolGraph(dto, protocolDao(instanceId), sectionDao(instanceId), stepDao(instanceId))
+        }
+    }
+
     suspend fun refetchAll(instanceId: String?) {
         val baseUrl = resolveBaseUrl(instanceId) ?: return
         val auth = authHeader(instanceId) ?: return
@@ -245,67 +492,11 @@ class ProtocolRepository @Inject constructor(
         val seenProtocolServerIds = mutableSetOf<Long>()
         for (protocolDto in allProtocols) {
             seenProtocolServerIds += protocolDto.id
-            val existingProtocol = protocols.getByServerId(protocolDto.id)
-            val protocolClientId = existingProtocol?.clientId ?: UUID.randomUUID().toString()
-            protocols.upsert(
-                ProtocolEntity(
-                    clientId = protocolClientId,
-                    serverId = protocolDto.id,
-                    protocolTitle = protocolDto.protocolTitle,
-                    protocolDescription = protocolDto.protocolDescription,
-                    enabled = protocolDto.enabled,
-                    isLocallyAuthored = existingProtocol?.isLocallyAuthored ?: false,
-                    createdAt = existingProtocol?.createdAt ?: System.currentTimeMillis(),
-                    updatedAt = System.currentTimeMillis()
-                )
-            )
-
-            val seenSectionServerIds = mutableSetOf<Long>()
-            for (sectionDto in protocolDto.sections) {
-                seenSectionServerIds += sectionDto.id
-                val existingSection = sections.getByServerId(sectionDto.id)
-                val sectionClientId = existingSection?.clientId ?: UUID.randomUUID().toString()
-                sections.upsert(
-                    ProtocolSectionEntity(
-                        clientId = sectionClientId,
-                        serverId = sectionDto.id,
-                        protocolClientId = protocolClientId,
-                        sectionDescription = sectionDto.sectionDescription,
-                        order = sectionDto.order,
-                        sectionDuration = sectionDto.sectionDuration
-                    )
-                )
-
-                val seenStepServerIds = mutableSetOf<Long>()
-                for (stepDto in sectionDto.steps) {
-                    seenStepServerIds += stepDto.id
-                    val existingStep = steps.getByServerId(stepDto.id)
-                    steps.upsert(
-                        ProtocolStepEntity(
-                            clientId = existingStep?.clientId ?: UUID.randomUUID().toString(),
-                            serverId = stepDto.id,
-                            sectionClientId = sectionClientId,
-                            stepDescription = stepDto.stepDescription,
-                            order = stepDto.order,
-                            stepDuration = stepDto.stepDuration
-                        )
-                    )
-                }
-                val staleSteps = steps.allSyncedForSection(sectionClientId)
-                    .filter { it.serverId !in seenStepServerIds }
-                if (staleSteps.isNotEmpty()) steps.deleteByClientIds(staleSteps.map { it.clientId })
-            }
-            val staleSections = sections.allSyncedForProtocol(protocolClientId)
-                .filter { it.serverId !in seenSectionServerIds }
-            if (staleSections.isNotEmpty()) sections.deleteByClientIds(staleSections.map { it.clientId })
+            upsertProtocolGraph(protocolDto, protocols, sections, steps)
         }
         val staleProtocols = protocols.allSynced().filter { it.serverId !in seenProtocolServerIds }
         if (staleProtocols.isNotEmpty()) protocols.deleteByClientIds(staleProtocols.map { it.clientId })
     }
-
-    // ---- Deletes (doc 04 Part 3 point 2: direct call, no outbox queuing).
-    // Deliberate improvement over iOS: a never-synced local row can always be
-    // deleted purely locally, since deletes were never outbox-eligible anyway.
 
     suspend fun deleteProtocol(instanceId: String?, clientId: String): Result<Unit> {
         val entity = protocolDao(instanceId).getByClientId(clientId) ?: return Result.success(Unit)
@@ -365,10 +556,6 @@ class ProtocolRepository @Inject constructor(
             onFailure = { Result.failure(it) }
         )
     }
-
-    // ---- Updates (doc 04 Part 3 point 2: direct call, no outbox queuing).
-    // Same deliberate improvement as deletes: a never-synced local row is a
-    // pure Room write, no network dependency.
 
     suspend fun updateProtocol(instanceId: String?, clientId: String, title: String, description: String?, enabled: Boolean): Result<Unit> {
         val entity = protocolDao(instanceId).getByClientId(clientId)
@@ -441,4 +628,49 @@ class ProtocolRepository @Inject constructor(
             onFailure = { Result.failure(it) }
         )
     }
+
+    fun observeRating(instanceId: String?, protocolServerId: Long): Flow<ProtocolRatingEntity?> =
+        ratingDao(instanceId).observeForProtocol(protocolServerId)
+
+    suspend fun refetchMyRatings(instanceId: String?) {
+        val baseUrl = resolveBaseUrl(instanceId) ?: return
+        val auth = authHeader(instanceId) ?: return
+        val dao = ratingDao(instanceId)
+        val ratings = apiClientProvider.protocolApi(baseUrl).myRatings(auth)
+        ratings.forEach { dao.upsert(it.toEntity()) }
+        if (ratings.isEmpty()) dao.deleteAll() else dao.deleteMissing(ratings.map { it.protocol })
+    }
+
+    suspend fun rateProtocol(
+        instanceId: String?,
+        protocolServerId: Long,
+        complexityRating: Int,
+        durationRating: Int
+    ): Result<ProtocolRatingEntity> {
+        val baseUrl = resolveBaseUrl(instanceId)
+        val auth = authHeader(instanceId)
+        if (baseUrl == null || auth == null) return Result.failure(ApiError.Transport(IOException("Not signed in")))
+
+        val result = safeApiCall {
+            apiClientProvider.protocolApi(baseUrl).rateProtocol(
+                auth,
+                RateProtocolRequest(protocolServerId, complexityRating, durationRating)
+            )
+        }
+        return result.fold(
+            onSuccess = { response ->
+                val entity = response.rating.toEntity()
+                ratingDao(instanceId).upsert(entity)
+                Result.success(entity)
+            },
+            onFailure = { Result.failure(it) }
+        )
+    }
+
+    private fun ProtocolRatingDto.toEntity() = ProtocolRatingEntity(
+        protocolServerId = protocol,
+        serverId = id,
+        complexityRating = complexityRating,
+        durationRating = durationRating
+    )
 }

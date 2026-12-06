@@ -1,12 +1,19 @@
 package info.proteo.cupcakelims.core.network
 
 import com.jakewharton.retrofit2.converter.kotlinx.serialization.asConverterFactory
+import info.proteo.cupcakelims.access.data.AccessApi
+import info.proteo.cupcakelims.asynctask.data.AsyncTaskApi
 import info.proteo.cupcakelims.auth.data.AuthApi
 import info.proteo.cupcakelims.instrument.data.InstrumentApi
 import info.proteo.cupcakelims.job.data.JobApi
+import info.proteo.cupcakelims.project.data.ProjectApi
 import info.proteo.cupcakelims.labgroup.data.LabGroupApi
 import info.proteo.cupcakelims.metadata.data.MetadataApi
+import info.proteo.cupcakelims.ontology.data.OntologyApi
 import info.proteo.cupcakelims.protocol.data.ProtocolApi
+import info.proteo.cupcakelims.protocolsio.data.ProtocolsIOApi
+import info.proteo.cupcakelims.vocabulary.data.VocabularyApi
+import info.proteo.cupcakelims.session.data.AnnotationFolderApi
 import info.proteo.cupcakelims.session.data.SessionApi
 import info.proteo.cupcakelims.storage.data.ReagentApi
 import info.proteo.cupcakelims.storage.data.StorageLocationApi
@@ -17,13 +24,6 @@ import retrofit2.Retrofit
 import javax.inject.Inject
 import javax.inject.Singleton
 
-/**
- * The Cupcake backend base URL is per-instance, not fixed for the app's
- * lifetime (a device can be signed into different servers). Retrofit needs a
- * base URL at construction time, so this lazily builds and caches one
- * Retrofit graph per base URL, rebuilding only when the active instance's
- * base URL actually changes — mirrors AppSession.configureClient(baseURL:).
- */
 @Singleton
 class ApiClientProvider @Inject constructor(
     private val okHttpClient: OkHttpClient,
@@ -55,6 +55,8 @@ class ApiClientProvider @Inject constructor(
 
     fun jobApi(baseUrl: String): JobApi = retrofitFor(baseUrl).create(JobApi::class.java)
 
+    fun projectApi(baseUrl: String): ProjectApi = retrofitFor(baseUrl).create(ProjectApi::class.java)
+
     fun labGroupApi(baseUrl: String): LabGroupApi = retrofitFor(baseUrl).create(LabGroupApi::class.java)
 
     fun instrumentApi(baseUrl: String): InstrumentApi = retrofitFor(baseUrl).create(InstrumentApi::class.java)
@@ -64,4 +66,16 @@ class ApiClientProvider @Inject constructor(
     fun reagentApi(baseUrl: String): ReagentApi = retrofitFor(baseUrl).create(ReagentApi::class.java)
 
     fun metadataApi(baseUrl: String): MetadataApi = retrofitFor(baseUrl).create(MetadataApi::class.java)
+
+    fun asyncTaskApi(baseUrl: String): AsyncTaskApi = retrofitFor(baseUrl).create(AsyncTaskApi::class.java)
+
+    fun accessApi(baseUrl: String): AccessApi = retrofitFor(baseUrl).create(AccessApi::class.java)
+
+    fun ontologyApi(baseUrl: String): OntologyApi = retrofitFor(baseUrl).create(OntologyApi::class.java)
+
+    fun annotationFolderApi(baseUrl: String): AnnotationFolderApi = retrofitFor(baseUrl).create(AnnotationFolderApi::class.java)
+
+    fun protocolsIOApi(baseUrl: String): ProtocolsIOApi = retrofitFor(baseUrl).create(ProtocolsIOApi::class.java)
+
+    fun vocabularyApi(baseUrl: String): VocabularyApi = retrofitFor(baseUrl).create(VocabularyApi::class.java)
 }

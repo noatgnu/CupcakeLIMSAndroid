@@ -3,10 +3,6 @@ package info.proteo.cupcakelims.job.data
 import info.proteo.cupcakelims.metadata.data.MetadataTableDto
 import kotlinx.serialization.Serializable
 
-/**
- * Wire shape verified against the Django source (`ccm/models.py`,
- * `ccm/serializers.py`) — fields are already camelCase on the wire.
- */
 @Serializable
 data class JobDto(
     val id: Long,
@@ -23,7 +19,8 @@ data class JobDto(
     val labGroupName: String? = null,
     val staffUsernames: List<String> = emptyList(),
     val metadataTable: Long? = null,
-    val metadataTableName: String? = null
+    val metadataTableName: String? = null,
+    val canEditStaffOnlyColumns: Boolean = false
 )
 
 @Serializable

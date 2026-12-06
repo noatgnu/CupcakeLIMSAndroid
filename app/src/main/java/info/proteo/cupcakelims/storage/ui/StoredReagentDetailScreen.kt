@@ -1,25 +1,38 @@
 package info.proteo.cupcakelims.storage.ui
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import info.proteo.cupcakelims.metadata.ui.AddMetadataFieldDialog
@@ -30,8 +43,12 @@ import info.proteo.cupcakelims.storage.data.ReagentActionEntity
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun StoredReagentDetailScreen(
+    clientId: String,
     onBack: () -> Unit,
-    viewModel: StoredReagentDetailViewModel = hiltViewModel()
+    viewModel: StoredReagentDetailViewModel = hiltViewModel<StoredReagentDetailViewModel, StoredReagentDetailViewModel.Factory>(
+        key = clientId,
+        creationCallback = { factory -> factory.create(clientId) }
+    )
 ) {
     val reagent by viewModel.reagent.collectAsState()
     val actions by viewModel.actions.collectAsState()
@@ -40,12 +57,18 @@ fun StoredReagentDetailScreen(
         topBar = {
             TopAppBar(
                 title = { Text(reagent?.reagentName ?: "Reagent") },
-                navigationIcon = { TextButton(onClick = onBack) { Text("Back") } }
+                navigationIcon = { IconButton(onClick = onBack) {
+                        Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Back")
+                    } }
             )
         }
     ) { padding ->
         val current = reagent ?: return@Scaffold
-        Column(modifier = Modifier.fillMaxSize().padding(padding).padding(16.dp)) {
+        Box(
+            modifier = Modifier.fillMaxSize().padding(padding),
+            contentAlignment = Alignment.TopCenter
+        ) {
+        Column(modifier = Modifier.widthIn(max = 600.dp).fillMaxWidth().padding(16.dp).verticalScroll(rememberScrollState())) {
             Text("Quantity: ${current.quantity} ${current.reagentUnit}", modifier = Modifier.padding(bottom = 4.dp))
             Text(
                 "Current Quantity: ${current.currentQuantity ?: current.quantity} ${current.reagentUnit}",
@@ -72,7 +95,7 @@ fun StoredReagentDetailScreen(
             }
             Button(
                 onClick = viewModel::openActionDialog,
-                modifier = Modifier.fillMaxWidth().padding(top = 16.dp)
+                modifier = Modifier.padding(top = 16.dp)
             ) {
                 Text("Record Action")
             }
@@ -86,8 +109,10 @@ fun StoredReagentDetailScreen(
                 errorMessage = viewModel.metadataErrorMessage,
                 onAddField = viewModel::openAddFieldDialog,
                 onEditField = viewModel::openEditFieldDialog,
-                onDeleteField = viewModel::deleteMetadataField
+                onDeleteField = viewModel::deleteMetadataField,
+                onColumnsChanged = { current.serverId?.let(viewModel::refreshMetadata) }
             )
+        }
         }
     }
 
@@ -102,7 +127,50 @@ fun StoredReagentDetailScreen(
             isSaving = viewModel.isSavingField,
             errorMessage = viewModel.fieldDialogErrorMessage,
             onSave = viewModel::saveNewField,
-            onDismiss = viewModel::dismissAddFieldDialog
+            onDismiss = viewModel::dismissAddFieldDialog,
+            mode = viewModel.addFieldMode,
+            onModeChange = viewModel::onAddFieldModeChange,
+            columnTemplates = viewModel.columnTemplates,
+            isLoadingColumnTemplates = viewModel.isLoadingColumnTemplates,
+            columnTemplateSearch = viewModel.columnTemplateSearch,
+            onColumnTemplateSearchChange = viewModel::onColumnTemplateSearchChange,
+            selectedColumnTemplateId = viewModel.selectedColumnTemplateId,
+            onSelectColumnTemplate = viewModel::selectColumnTemplate,
+            groupedColumnTemplates = viewModel.groupedColumnTemplates,
+            isOfflineTemplateResults = viewModel.isOfflineTemplateResults,
+            onSelectColumnTemplateGroup = viewModel::selectColumnTemplateGroup,
+            valueSuggestions = viewModel.newFieldSuggestions,
+            isLoadingValueSuggestions = viewModel.isLoadingNewFieldSuggestions,
+            onSelectValueSuggestion = viewModel::selectNewFieldSuggestion
+        )
+    }
+
+    viewModel.schemaPickerGroup?.let { group ->
+        AlertDialog(
+            onDismissRequest = viewModel::dismissSchemaPicker,
+            title = { Text("Choose a schema") },
+            text = {
+                Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
+                    Text(
+                        group.columnName,
+                        style = MaterialTheme.typography.bodyMedium,
+                        modifier = Modifier.padding(bottom = 8.dp)
+                    )
+                    group.schemas.forEach { schema ->
+                        ListItem(
+                            headlineContent = { Text(schema) },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { viewModel.chooseSchemaForGroup(schema) }
+                                .semantics { contentDescription = "addColumnSchemaOption_$schema" }
+                        )
+                        HorizontalDivider()
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = viewModel::dismissSchemaPicker) { Text("Cancel") }
+            }
         )
     }
 
@@ -114,7 +182,13 @@ fun StoredReagentDetailScreen(
             isSaving = viewModel.isSavingField,
             errorMessage = viewModel.fieldDialogErrorMessage,
             onSave = viewModel::saveEditedFieldValue,
-            onDismiss = viewModel::dismissEditFieldDialog
+            onDismiss = viewModel::dismissEditFieldDialog,
+            suggestions = viewModel.editFieldSuggestions,
+            isLoadingSuggestions = viewModel.isLoadingEditFieldSuggestions,
+            showMatchTypePicker = viewModel.editFieldHasOntology,
+            matchType = viewModel.editFieldMatchType,
+            onMatchTypeChange = viewModel::onEditFieldMatchTypeChange,
+            onSelectSuggestion = viewModel::selectEditFieldSuggestion
         )
     }
 

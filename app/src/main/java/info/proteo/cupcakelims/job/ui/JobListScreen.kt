@@ -15,6 +15,12 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.outlined.Assignment
+import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -25,6 +31,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import info.proteo.cupcakelims.ui.search.ListSearchField
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -33,7 +40,7 @@ import info.proteo.cupcakelims.job.data.JobEntity
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun JobListScreen(
-    onBack: () -> Unit,
+    onBack: (() -> Unit)?,
     onCreateJob: () -> Unit,
     onOpenJob: (String) -> Unit,
     viewModel: JobListViewModel = hiltViewModel()
@@ -46,8 +53,17 @@ fun JobListScreen(
         topBar = {
             TopAppBar(
                 title = { Text("Jobs") },
-                navigationIcon = { TextButton(onClick = onBack) { Text("Back") } },
+                navigationIcon = {
+                    onBack?.let {
+                        IconButton(onClick = it) {
+                            Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Back")
+                        }
+                    }
+                },
                 actions = {
+                    IconButton(onClick = onCreateJob) {
+                        Icon(Icons.Outlined.Add, contentDescription = "New job")
+                    }
                     if (isSignedIn) {
                         TextButton(onClick = viewModel::syncNow) { Text("Sync Now") }
                     }
@@ -56,12 +72,11 @@ fun JobListScreen(
         }
     ) { padding ->
         Column(modifier = Modifier.fillMaxSize().padding(padding)) {
-            OutlinedTextField(
+            ListSearchField(
                 value = viewModel.searchQuery,
                 onValueChange = viewModel::onSearchQueryChange,
-                label = { Text("Search") },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)
+                placeholder = "Search jobs",
+                testTag = "jobSearchField"
             )
             Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
                 TextButton(onClick = { filterMenuExpanded = true }) {
@@ -85,12 +100,6 @@ fun JobListScreen(
                     HorizontalDivider()
                 }
             }
-            Button(
-                onClick = onCreateJob,
-                modifier = Modifier.fillMaxWidth().padding(16.dp)
-            ) {
-                Text("New Job")
-            }
         }
     }
 }
@@ -106,6 +115,7 @@ private fun JobRow(job: JobEntity, isSignedIn: Boolean, onClick: () -> Unit) {
     val subtitle = listOfNotNull(statusLabel, syncBadge).joinToString(" · ")
     ListItem(
         headlineContent = { Text(job.jobName?.takeIf { it.isNotBlank() } ?: "Untitled Job") },
+        leadingContent = { Icon(Icons.Outlined.Assignment, contentDescription = null) },
         supportingContent = { Text(subtitle, color = MaterialTheme.colorScheme.secondary) },
         modifier = Modifier.fillMaxWidth().clickable(onClick = onClick)
     )

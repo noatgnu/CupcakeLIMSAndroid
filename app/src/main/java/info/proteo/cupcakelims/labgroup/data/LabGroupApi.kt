@@ -54,6 +54,13 @@ interface LabGroupApi {
         @Body body: RemoveMemberRequest
     )
 
+    @POST("lab-groups/{id}/add_member/")
+    suspend fun addMember(
+        @Header("Authorization") authorization: String,
+        @Path("id") id: Long,
+        @Body body: AddMemberRequest
+    ): AddMemberResponse
+
     @POST("lab-groups/{id}/leave/")
     suspend fun leaveLabGroup(
         @Header("Authorization") authorization: String,

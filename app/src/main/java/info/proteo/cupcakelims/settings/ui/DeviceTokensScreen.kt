@@ -20,6 +20,11 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -52,7 +57,9 @@ fun DeviceTokensScreen(
         topBar = {
             TopAppBar(
                 title = { Text("API Tokens") },
-                navigationIcon = { TextButton(onClick = onBack) { Text("Back") } }
+                navigationIcon = { IconButton(onClick = onBack) {
+                        Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Back")
+                    } }
             )
         }
     ) { padding ->
@@ -80,12 +87,6 @@ fun DeviceTokensScreen(
                 TextButton(onClick = viewModel::previousPage, enabled = viewModel.offset > 0) { Text("Previous") }
                 Text("$fromIndex-$toIndex of ${viewModel.totalCount}")
                 TextButton(onClick = viewModel::nextPage, enabled = viewModel.offset + viewModel.tokens.size < viewModel.totalCount) { Text("Next") }
-            }
-            Button(
-                onClick = viewModel::openCreateDialog,
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)
-            ) {
-                Text("New Token")
             }
         }
     }

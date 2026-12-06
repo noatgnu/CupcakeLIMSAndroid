@@ -1,11 +1,14 @@
 package info.proteo.cupcakelims.instrument.ui
 
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
@@ -14,10 +17,16 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Switch
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -27,7 +36,10 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import info.proteo.cupcakelims.instrument.data.BookingEntity
@@ -42,9 +54,13 @@ import java.util.TimeZone
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun InstrumentDetailScreen(
+    serverId: Long,
     onBack: () -> Unit,
     onEdit: (Long) -> Unit,
-    viewModel: InstrumentDetailViewModel = hiltViewModel()
+    viewModel: InstrumentDetailViewModel = hiltViewModel<InstrumentDetailViewModel, InstrumentDetailViewModel.Factory>(
+        key = serverId.toString(),
+        creationCallback = { factory -> factory.create(serverId) }
+    )
 ) {
     val instrument by viewModel.instrument.collectAsState()
     val bookings by viewModel.bookings.collectAsState()
@@ -57,18 +73,28 @@ fun InstrumentDetailScreen(
         topBar = {
             TopAppBar(
                 title = { Text(instrument?.name ?: "Instrument") },
-                navigationIcon = { TextButton(onClick = onBack) { Text("Back") } },
+                navigationIcon = {
+                    IconButton(onClick = onBack) {
+                        Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Back")
+                    }
+                },
                 actions = {
-                    TextButton(onClick = { onEdit(viewModel.serverId) }) { Text("Edit") }
+                    IconButton(onClick = { onEdit(viewModel.serverId) }) {
+                        Icon(Icons.Outlined.Edit, contentDescription = "Edit")
+                    }
                 }
             )
         }
     ) { padding ->
         val current = instrument ?: return@Scaffold
+        Box(
+            modifier = Modifier.fillMaxSize().padding(padding),
+            contentAlignment = Alignment.TopCenter
+        ) {
         Column(
             modifier = Modifier
-                .fillMaxSize()
-                .padding(padding)
+                .widthIn(max = 600.dp)
+                .fillMaxWidth()
                 .padding(16.dp)
                 .verticalScroll(rememberScrollState())
         ) {
@@ -103,7 +129,7 @@ fun InstrumentDetailScreen(
             Button(
                 onClick = viewModel::openBookingDialog,
                 enabled = current.acceptsBookings,
-                modifier = Modifier.fillMaxWidth().padding(top = 8.dp)
+                modifier = Modifier.padding(top = 8.dp)
             ) {
                 Text("Book")
             }
@@ -122,7 +148,7 @@ fun InstrumentDetailScreen(
             }
             Button(
                 onClick = viewModel::openLogDialog,
-                modifier = Modifier.fillMaxWidth().padding(top = 8.dp)
+                modifier = Modifier.padding(top = 8.dp)
             ) {
                 Text("Log Maintenance")
             }
@@ -136,8 +162,10 @@ fun InstrumentDetailScreen(
                 errorMessage = viewModel.metadataErrorMessage,
                 onAddField = viewModel::openAddFieldDialog,
                 onEditField = viewModel::openEditFieldDialog,
-                onDeleteField = viewModel::deleteMetadataField
+                onDeleteField = viewModel::deleteMetadataField,
+                onColumnsChanged = viewModel::refreshMetadata
             )
+        }
         }
     }
 
@@ -152,7 +180,50 @@ fun InstrumentDetailScreen(
             isSaving = viewModel.isSavingField,
             errorMessage = viewModel.fieldDialogErrorMessage,
             onSave = viewModel::saveNewField,
-            onDismiss = viewModel::dismissAddFieldDialog
+            onDismiss = viewModel::dismissAddFieldDialog,
+            mode = viewModel.addFieldMode,
+            onModeChange = viewModel::onAddFieldModeChange,
+            columnTemplates = viewModel.columnTemplates,
+            isLoadingColumnTemplates = viewModel.isLoadingColumnTemplates,
+            columnTemplateSearch = viewModel.columnTemplateSearch,
+            onColumnTemplateSearchChange = viewModel::onColumnTemplateSearchChange,
+            selectedColumnTemplateId = viewModel.selectedColumnTemplateId,
+            onSelectColumnTemplate = viewModel::selectColumnTemplate,
+            groupedColumnTemplates = viewModel.groupedColumnTemplates,
+            isOfflineTemplateResults = viewModel.isOfflineTemplateResults,
+            onSelectColumnTemplateGroup = viewModel::selectColumnTemplateGroup,
+            valueSuggestions = viewModel.newFieldSuggestions,
+            isLoadingValueSuggestions = viewModel.isLoadingNewFieldSuggestions,
+            onSelectValueSuggestion = viewModel::selectNewFieldSuggestion
+        )
+    }
+
+    viewModel.schemaPickerGroup?.let { group ->
+        AlertDialog(
+            onDismissRequest = viewModel::dismissSchemaPicker,
+            title = { Text("Choose a schema") },
+            text = {
+                Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
+                    Text(
+                        group.columnName,
+                        style = MaterialTheme.typography.bodyMedium,
+                        modifier = Modifier.padding(bottom = 8.dp)
+                    )
+                    group.schemas.forEach { schema ->
+                        ListItem(
+                            headlineContent = { Text(schema) },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { viewModel.chooseSchemaForGroup(schema) }
+                                .semantics { contentDescription = "addColumnSchemaOption_$schema" }
+                        )
+                        HorizontalDivider()
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = viewModel::dismissSchemaPicker) { Text("Cancel") }
+            }
         )
     }
 
@@ -164,7 +235,13 @@ fun InstrumentDetailScreen(
             isSaving = viewModel.isSavingField,
             errorMessage = viewModel.fieldDialogErrorMessage,
             onSave = viewModel::saveEditedFieldValue,
-            onDismiss = viewModel::dismissEditFieldDialog
+            onDismiss = viewModel::dismissEditFieldDialog,
+            suggestions = viewModel.editFieldSuggestions,
+            isLoadingSuggestions = viewModel.isLoadingEditFieldSuggestions,
+            showMatchTypePicker = viewModel.editFieldHasOntology,
+            matchType = viewModel.editFieldMatchType,
+            onMatchTypeChange = viewModel::onEditFieldMatchTypeChange,
+            onSelectSuggestion = viewModel::selectEditFieldSuggestion
         )
     }
 

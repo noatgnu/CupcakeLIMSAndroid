@@ -17,6 +17,20 @@ import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.foundation.layout.Box
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.Link
+import androidx.compose.material.icons.outlined.MoreVert
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material.icons.outlined.People
+import androidx.compose.material.icons.outlined.StarBorder
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -24,6 +38,9 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -32,11 +49,16 @@ import info.proteo.cupcakelims.protocol.data.ProtocolSectionEntity
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ProtocolDetailScreen(
+    clientId: String,
     onBack: () -> Unit,
     onOpenSection: (String) -> Unit,
     onEdit: () -> Unit,
     onDeleted: () -> Unit,
-    viewModel: ProtocolDetailViewModel = hiltViewModel()
+    onManageAccess: (Long) -> Unit,
+    viewModel: ProtocolDetailViewModel = hiltViewModel<ProtocolDetailViewModel, ProtocolDetailViewModel.Factory>(
+        key = clientId,
+        creationCallback = { factory -> factory.create(clientId) }
+    )
 ) {
     val protocolWithSections by viewModel.protocolWithSections.collectAsState()
     val isSignedIn by viewModel.isSignedIn.collectAsState()
@@ -45,8 +67,62 @@ fun ProtocolDetailScreen(
         topBar = {
             TopAppBar(
                 title = { Text(protocolWithSections?.protocol?.protocolTitle ?: "Protocol") },
-                navigationIcon = { TextButton(onClick = onBack) { Text("Back") } },
-                actions = { TextButton(onClick = onEdit) { Text("Edit") } }
+                navigationIcon = {
+                    IconButton(onClick = onBack) {
+                        Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Back")
+                    }
+                },
+                actions = {
+                    IconButton(onClick = viewModel::openAddSectionDialog) {
+                        Icon(Icons.Outlined.Add, contentDescription = "Add section")
+                    }
+                    IconButton(onClick = onEdit) {
+                        Icon(Icons.Outlined.Edit, contentDescription = "Edit protocol")
+                    }
+                    var overflowOpen by remember { mutableStateOf(false) }
+                    Box {
+                        IconButton(onClick = { overflowOpen = true }) {
+                            Icon(Icons.Outlined.MoreVert, contentDescription = "More options")
+                        }
+                        DropdownMenu(expanded = overflowOpen, onDismissRequest = { overflowOpen = false }) {
+                            val protocolServerId = protocolWithSections?.protocol?.serverId
+                            if (protocolServerId != null) {
+                                DropdownMenuItem(
+                                    text = { Text("Rate protocol") },
+                                    leadingIcon = {
+                                        Icon(Icons.Outlined.StarBorder, contentDescription = null)
+                                    },
+                                    onClick = { overflowOpen = false; viewModel.openRatingDialog() }
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("Manage access") },
+                                    leadingIcon = {
+                                        Icon(Icons.Outlined.People, contentDescription = null)
+                                    },
+                                    onClick = { overflowOpen = false; onManageAccess(protocolServerId) }
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("Export to protocols.io…") },
+                                    leadingIcon = {
+                                        Icon(Icons.Outlined.Link, contentDescription = null)
+                                    },
+                                    onClick = { overflowOpen = false; viewModel.openProtocolsIOExportDialog() }
+                                )
+                            }
+                            DropdownMenuItem(
+                                text = { Text("Delete protocol", color = MaterialTheme.colorScheme.error) },
+                                leadingIcon = {
+                                    Icon(
+                                        Icons.Outlined.Delete,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.error
+                                    )
+                                },
+                                onClick = { overflowOpen = false; viewModel.openDeleteProtocolDialog() }
+                            )
+                        }
+                    }
+                }
             )
         }
     ) { padding ->
@@ -70,19 +146,20 @@ fun ProtocolDetailScreen(
             viewModel.errorMessage?.let { message ->
                 Text(message, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(horizontal = 16.dp))
             }
-            Button(
-                onClick = viewModel::openAddSectionDialog,
-                modifier = Modifier.fillMaxWidth().padding(16.dp)
-            ) {
-                Text("Add Section")
-            }
-            OutlinedButton(
-                onClick = viewModel::openDeleteProtocolDialog,
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 0.dp)
-            ) {
-                Text("Delete Protocol", color = MaterialTheme.colorScheme.error)
-            }
         }
+    }
+
+    if (viewModel.showRatingDialog) {
+        RateProtocolDialog(
+            complexityRating = viewModel.complexityRating,
+            durationRating = viewModel.durationRating,
+            isSaving = viewModel.isSavingRating,
+            errorMessage = viewModel.ratingErrorMessage,
+            onComplexityChange = viewModel::onComplexityRatingChange,
+            onDurationChange = viewModel::onDurationRatingChange,
+            onDismiss = viewModel::dismissRatingDialog,
+            onSave = viewModel::saveRating
+        )
     }
 
     if (viewModel.showDeleteProtocolDialog) {
@@ -129,6 +206,57 @@ fun ProtocolDetailScreen(
             }
         )
     }
+
+    if (viewModel.showProtocolsIOExportDialog) {
+        AlertDialog(
+            onDismissRequest = viewModel::dismissProtocolsIOExportDialog,
+            title = { Text("Export to protocols.io") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = viewModel.protocolsIOExportTarget,
+                        onValueChange = viewModel::onProtocolsIOExportTargetChange,
+                        label = { Text("Address, URI or GUID") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = viewModel.protocolsIOExportScalingFactor,
+                        onValueChange = viewModel::onProtocolsIOExportScalingFactorChange,
+                        label = { Text("Scaling factor") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Text(
+                        "The existing protocols.io protocol to write this protocol's steps into.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    viewModel.protocolsIOExportMessage?.let {
+                        Text(it, style = MaterialTheme.typography.bodySmall)
+                    }
+                    viewModel.protocolsIOExportError?.let {
+                        Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                    }
+                    if (viewModel.protocolsIOPastExports.isNotEmpty()) {
+                        Text("Previous exports", style = MaterialTheme.typography.labelLarge)
+                        viewModel.protocolsIOPastExports.forEach { export ->
+                            Text(export.protocolsIoUrl, style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = viewModel::exportToProtocolsIO,
+                    enabled = viewModel.protocolsIOExportTarget.isNotBlank() && !viewModel.isExportingToProtocolsIO
+                ) { Text("Export") }
+            },
+            dismissButton = {
+                TextButton(onClick = viewModel::dismissProtocolsIOExportDialog) { Text("Cancel") }
+            }
+        )
+    }
 }
 
 @Composable
@@ -153,9 +281,29 @@ private fun SectionRow(
         headlineContent = { Text(section.sectionDescription?.takeIf { it.isNotBlank() } ?: "Untitled Section") },
         supportingContent = { Text(subtitle) },
         trailingContent = {
-            Row {
-                TextButton(onClick = onEdit) { Text("Edit") }
-                TextButton(onClick = onDelete) { Text("Delete") }
+            var menuOpen by remember { mutableStateOf(false) }
+            Box {
+                IconButton(onClick = { menuOpen = true }) {
+                    Icon(Icons.Outlined.MoreVert, contentDescription = "Section actions")
+                }
+                DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                    DropdownMenuItem(
+                        text = { Text("Edit section") },
+                        leadingIcon = { Icon(Icons.Outlined.Edit, contentDescription = null) },
+                        onClick = { menuOpen = false; onEdit() }
+                    )
+                    DropdownMenuItem(
+                        text = { Text("Delete section", color = MaterialTheme.colorScheme.error) },
+                        leadingIcon = {
+                            Icon(
+                                Icons.Outlined.Delete,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.error
+                            )
+                        },
+                        onClick = { menuOpen = false; onDelete() }
+                    )
+                }
             }
         },
         modifier = Modifier.fillMaxWidth().clickable(onClick = onClick)

@@ -2,10 +2,10 @@ package info.proteo.cupcakelims.ui.theme
 
 import androidx.compose.ui.graphics.Color
 
-val Purple80 = Color(0xFFD0BCFF)
-val PurpleGrey80 = Color(0xFFCCC2DC)
-val Pink80 = Color(0xFFEFB8C8)
+val CupcakeBlueLight = Color(0xFF007AFF)
+val CupcakeBlueLightContainer = Color(0xFFD6E7FF)
+val CupcakeGreyLight = Color(0xFF5A5F66)
 
-val Purple40 = Color(0xFF6650a4)
-val PurpleGrey40 = Color(0xFF625b71)
-val Pink40 = Color(0xFF7D5260)
+val CupcakeBlueDark = Color(0xFF0A84FF)
+val CupcakeBlueDarkContainer = Color(0xFF00376B)
+val CupcakeGreyDark = Color(0xFFC2C7CE)

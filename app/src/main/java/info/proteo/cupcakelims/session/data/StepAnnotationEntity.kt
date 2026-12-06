@@ -27,6 +27,10 @@ data class StepAnnotationEntity(
     val sessionClientId: String,
     val stepClientId: String,
     val annotationText: String,
+    val annotationType: String = "text",
+    val pendingFileName: String? = null,
+    val fileUrl: String? = null,
+    val transcription: String? = null,
     val scratched: Boolean = false,
     val order: Int = 0,
     val createdAt: Long
@@ -39,6 +43,9 @@ interface StepAnnotationDao {
 
     @Query("SELECT * FROM step_annotations WHERE clientId = :clientId")
     suspend fun getByClientId(clientId: String): StepAnnotationEntity?
+
+    @Query("SELECT * FROM step_annotations WHERE serverId = :serverId LIMIT 1")
+    suspend fun getByServerId(serverId: Long): StepAnnotationEntity?
 
     @Query("SELECT * FROM step_annotations WHERE sessionClientId = :sessionClientId AND serverId IS NOT NULL")
     suspend fun allSyncedForSession(sessionClientId: String): List<StepAnnotationEntity>

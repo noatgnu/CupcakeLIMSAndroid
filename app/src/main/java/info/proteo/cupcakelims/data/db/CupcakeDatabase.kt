@@ -19,10 +19,18 @@ import info.proteo.cupcakelims.protocol.data.ProtocolSectionDao
 import info.proteo.cupcakelims.protocol.data.ProtocolSectionEntity
 import info.proteo.cupcakelims.protocol.data.ProtocolStepDao
 import info.proteo.cupcakelims.protocol.data.ProtocolStepEntity
+import info.proteo.cupcakelims.protocol.data.ProtocolRatingDao
+import info.proteo.cupcakelims.protocol.data.ProtocolRatingEntity
+import info.proteo.cupcakelims.protocol.data.StepReagentDao
+import info.proteo.cupcakelims.protocol.data.StepReagentEntity
 import info.proteo.cupcakelims.session.data.SessionDao
 import info.proteo.cupcakelims.session.data.SessionEntity
 import info.proteo.cupcakelims.session.data.StepAnnotationDao
+import info.proteo.cupcakelims.project.data.ProjectDao
+import info.proteo.cupcakelims.project.data.ProjectEntity
 import info.proteo.cupcakelims.session.data.StepAnnotationEntity
+import info.proteo.cupcakelims.session.data.TimeKeeperDao
+import info.proteo.cupcakelims.session.data.TimeKeeperEntity
 import info.proteo.cupcakelims.storage.data.ReagentActionDao
 import info.proteo.cupcakelims.storage.data.ReagentActionEntity
 import info.proteo.cupcakelims.storage.data.StorageLocationDao
@@ -45,9 +53,13 @@ import info.proteo.cupcakelims.storage.data.StoredReagentEntity
         StorageLocationEntity::class,
         StoredReagentEntity::class,
         ReagentActionEntity::class,
-        StepAnnotationEntity::class
+        StepAnnotationEntity::class,
+        ProjectEntity::class,
+        TimeKeeperEntity::class,
+        StepReagentEntity::class,
+        ProtocolRatingEntity::class
     ],
-    version = 15,
+    version = 22,
     exportSchema = true
 )
 @TypeConverters(Converters::class)
@@ -55,6 +67,9 @@ abstract class CupcakeDatabase : RoomDatabase() {
     abstract fun instanceMetadataDao(): InstanceMetadataDao
     abstract fun outboxDao(): OutboxDao
     abstract fun protocolDao(): ProtocolDao
+
+    abstract fun stepReagentDao(): StepReagentDao
+    abstract fun protocolRatingDao(): ProtocolRatingDao
     abstract fun protocolSectionDao(): ProtocolSectionDao
     abstract fun protocolStepDao(): ProtocolStepDao
     abstract fun sessionDao(): SessionDao
@@ -63,6 +78,10 @@ abstract class CupcakeDatabase : RoomDatabase() {
     abstract fun instrumentDao(): InstrumentDao
     abstract fun bookingDao(): BookingDao
     abstract fun storageLocationDao(): StorageLocationDao
+
+    abstract fun projectDao(): ProjectDao
+
+    abstract fun timeKeeperDao(): TimeKeeperDao
     abstract fun storedReagentDao(): StoredReagentDao
     abstract fun reagentActionDao(): ReagentActionDao
     abstract fun stepAnnotationDao(): StepAnnotationDao

@@ -13,8 +13,10 @@ import info.proteo.cupcakelims.core.network.ApiError
 import info.proteo.cupcakelims.core.network.userFacingMessage
 import info.proteo.cupcakelims.core.storage.SecureTokenStore
 import info.proteo.cupcakelims.core.storage.instanceIdOrNull
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import javax.inject.Inject
 
 val DEVICE_TOKEN_PERMISSION_OPTIONS = listOf("read", "write")
@@ -27,7 +29,9 @@ class DeviceTokensViewModel @Inject constructor(
     private val secureTokenStore: SecureTokenStore
 ) : ViewModel() {
 
-    private suspend fun currentInstanceId(): String? = instanceRepository.activeContext.first().instanceIdOrNull()
+    private suspend fun currentInstanceId(): String? = withContext(Dispatchers.Main.immediate) {
+        instanceRepository.activeContext.first().instanceIdOrNull()
+    }
 
     private suspend fun currentDeviceToken(): String? = secureTokenStore.deviceToken(currentInstanceId())
 

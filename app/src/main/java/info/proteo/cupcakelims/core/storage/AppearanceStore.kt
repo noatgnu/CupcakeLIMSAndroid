@@ -25,6 +25,7 @@ class AppearanceStore @Inject constructor(
         val GLOBAL_APPEARANCE = stringPreferencesKey("global_appearance")
         val USE_FIXED_STEP_TEXT_SIZE = booleanPreferencesKey("use_fixed_step_text_size")
         val STEP_TEXT_SIZE = intPreferencesKey("step_text_size")
+        val KEEP_SCREEN_ON = booleanPreferencesKey("keep_screen_on")
         fun overrideEnabled(instanceId: String) = booleanPreferencesKey("appearance_override_enabled_$instanceId")
         fun instanceAppearance(instanceId: String) = stringPreferencesKey("appearance_override_$instanceId")
     }
@@ -62,6 +63,13 @@ class AppearanceStore @Inject constructor(
 
     suspend fun setInstanceAppearance(instanceId: String, value: String) {
         context.appearanceDataStore.edit { it[Keys.instanceAppearance(instanceId)] = value }
+    }
+
+    val keepScreenOn: Flow<Boolean> =
+        context.appearanceDataStore.data.map { it[Keys.KEEP_SCREEN_ON] ?: false }
+
+    suspend fun setKeepScreenOn(value: Boolean) {
+        context.appearanceDataStore.edit { it[Keys.KEEP_SCREEN_ON] = value }
     }
 
     fun effectiveAppearance(activeContext: ActiveContext): Flow<String> {

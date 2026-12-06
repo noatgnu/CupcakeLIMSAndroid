@@ -35,6 +35,14 @@ interface ReagentApi {
         @Query("storage_object") storageObjectId: Long
     ): PaginatedResponse<StoredReagentDto>
 
+    @GET("stored-reagents/")
+    suspend fun searchStoredReagentsWithMolecularWeight(
+        @Header("Authorization") authorization: String,
+        @Query("search") search: String,
+        @Query("molecular_weight__isnull") molecularWeightIsNull: String = "false",
+        @Query("limit") limit: Int = 10
+    ): PaginatedResponse<StoredReagentDto>
+
     @GET
     suspend fun listStoredReagentsPage(
         @Url absoluteUrl: String,

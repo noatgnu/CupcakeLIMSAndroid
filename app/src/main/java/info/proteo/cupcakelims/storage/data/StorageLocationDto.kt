@@ -2,10 +2,6 @@ package info.proteo.cupcakelims.storage.data
 
 import kotlinx.serialization.Serializable
 
-/**
- * Wire shape verified against the Django source (`ccm/models.py`,
- * `ccm/serializers.py`) — fields are already camelCase on the wire.
- */
 @Serializable
 data class StorageLocationDto(
     val id: Long,

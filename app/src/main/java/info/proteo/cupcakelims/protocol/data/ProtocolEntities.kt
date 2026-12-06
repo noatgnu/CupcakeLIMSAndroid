@@ -7,12 +7,6 @@ import androidx.room.Index
 import androidx.room.PrimaryKey
 import androidx.room.Relation
 
-/**
- * Dual-ID pattern (doc 01): `clientId` is minted on-device and is the local
- * primary key; `serverId` is filled in once the outbox pushes the record.
- * Protocol -> Section -> Step is the one real cascade-delete object graph
- * (doc 01), ported as real Room foreign keys.
- */
 @Entity(tableName = "protocols")
 data class ProtocolEntity(
     @PrimaryKey val clientId: String,

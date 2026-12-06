@@ -20,29 +20,51 @@ import info.proteo.cupcakelims.auth.ui.LoginScreen
 import info.proteo.cupcakelims.instrument.ui.CreateInstrumentScreen
 import info.proteo.cupcakelims.instrument.ui.InstrumentDetailScreen
 import info.proteo.cupcakelims.instrument.ui.InstrumentListScreen
+import info.proteo.cupcakelims.instrument.ui.InstrumentsTwoPane
 import info.proteo.cupcakelims.job.ui.CreateJobScreen
 import info.proteo.cupcakelims.job.ui.JobDetailScreen
 import info.proteo.cupcakelims.job.ui.JobListScreen
 import info.proteo.cupcakelims.labgroup.ui.CreateLabGroupScreen
 import info.proteo.cupcakelims.labgroup.ui.LabGroupDetailScreen
 import info.proteo.cupcakelims.labgroup.ui.LabGroupListScreen
+import info.proteo.cupcakelims.labgroup.ui.LabGroupsTwoPane
 import info.proteo.cupcakelims.labgroup.ui.PendingInvitationsScreen
 import info.proteo.cupcakelims.protocol.ui.CreateProtocolScreen
 import info.proteo.cupcakelims.protocol.ui.EditProtocolScreen
 import info.proteo.cupcakelims.protocol.ui.ProtocolDetailScreen
 import info.proteo.cupcakelims.protocol.ui.ProtocolListScreen
+import info.proteo.cupcakelims.asynctask.ui.AsyncTaskCenterScreen
+import info.proteo.cupcakelims.access.data.AccessTarget
+import info.proteo.cupcakelims.access.ui.AccessManagementScreen
+import info.proteo.cupcakelims.protocol.ui.ImportProtocolScreen
+import info.proteo.cupcakelims.settings.ui.MetadataSettingsScreen
+import info.proteo.cupcakelims.metadata.ui.FavouritesManagementScreen
+import info.proteo.cupcakelims.ontology.ui.OfflineOntologyDataScreen
+import info.proteo.cupcakelims.ontology.ui.OntologyBrowserScreen
+import info.proteo.cupcakelims.sync.ui.SyncIssuesScreen
+import info.proteo.cupcakelims.project.ui.CreateProjectScreen
+import info.proteo.cupcakelims.project.ui.ProjectsTwoPane
+import info.proteo.cupcakelims.protocol.ui.ProtocolsTwoPane
 import info.proteo.cupcakelims.protocol.ui.SectionDetailScreen
 import info.proteo.cupcakelims.settings.ui.AccountSettingsScreen
 import info.proteo.cupcakelims.settings.ui.AppearanceSettingsScreen
+import info.proteo.cupcakelims.settings.ui.TranscriptionSettingsScreen
 import info.proteo.cupcakelims.settings.ui.DeviceTokensScreen
+import info.proteo.cupcakelims.protocolsio.ui.ProtocolsIOAccountSettingsScreen
+import info.proteo.cupcakelims.protocolsio.ui.ProtocolsIOBrowseScreen
+import info.proteo.cupcakelims.protocolsio.ui.ProtocolsIOSessionExportScreen
+import info.proteo.cupcakelims.vocabulary.ui.VocabularyBrowserScreen
+import info.proteo.cupcakelims.vocabulary.ui.VocabularyTermsScreen
+import info.proteo.cupcakelims.session.ui.AnnotationFoldersTwoPane
 import info.proteo.cupcakelims.session.ui.CreateSessionScreen
 import info.proteo.cupcakelims.storage.ui.CreateStorageLocationScreen
 import info.proteo.cupcakelims.storage.ui.CreateStoredReagentScreen
-import info.proteo.cupcakelims.storage.ui.StorageLocationScreen
+import info.proteo.cupcakelims.storage.ui.StorageTwoPane
 import info.proteo.cupcakelims.storage.ui.StoredReagentDetailScreen
 import info.proteo.cupcakelims.session.ui.EditSessionScreen
 import info.proteo.cupcakelims.session.ui.SessionDetailScreen
 import info.proteo.cupcakelims.session.ui.SessionListScreen
+import info.proteo.cupcakelims.session.ui.SessionsTwoPane
 
 @Composable
 fun CupcakeNavHost(navController: NavHostController = rememberNavController()) {
@@ -75,26 +97,58 @@ fun CupcakeNavHost(navController: NavHostController = rememberNavController()) {
         }
 
         composable<HomeRoute> {
-            HomeScreen(
+            MainTabsScreen(
                 onSwitchInstance = { navController.navigateAndClear(InstanceListRoute) },
                 onSignedOut = { navController.navigateAndClear(InstanceListRoute) },
-                onOpenProtocols = { navController.navigate(ProtocolListRoute) },
-                onOpenSessions = { navController.navigate(SessionListRoute) },
-                onOpenJobs = { navController.navigate(JobListRoute) },
+                onCreateProtocol = { navController.navigate(CreateProtocolRoute) },
+                onImportProtocol = { navController.navigate(ImportProtocolRoute) },
+                onBrowseProtocolsIO = { navController.navigate(ProtocolsIOBrowseRoute) },
+                onOpenSection = { clientId -> navController.navigate(SectionDetailRoute(clientId)) },
+                onManageProtocolAccess = { serverId -> navController.navigate(AccessManagementRoute("protocol", serverId)) },
+                onEditProtocol = { clientId -> navController.navigate(EditProtocolRoute(clientId)) },
+                onCreateSession = { navController.navigate(CreateSessionRoute) },
+                onEditSession = { clientId -> navController.navigate(EditSessionRoute(clientId)) },
+                onManageSessionAccess = { serverId -> navController.navigate(AccessManagementRoute("session", serverId)) },
+                onExportSessionToProtocolsIO = { serverId -> navController.navigate(ProtocolsIOSessionExportRoute(serverId)) },
+                onOpenSessionFolders = { clientId -> navController.navigate(AnnotationFoldersRoute(clientId)) },
+                onCreateJob = { navController.navigate(CreateJobRoute) },
+                onOpenStorageLocation = { serverId -> navController.navigate(StorageLocationRoute(serverId)) },
+                onCreateStorageLocation = { parentServerId ->
+                    navController.navigate(CreateStorageLocationRoute(parentServerId))
+                },
+                onEditStorageLocation = { parentServerId, editingServerId ->
+                    navController.navigate(CreateStorageLocationRoute(parentServerId, editingServerId))
+                },
+                onOpenReagent = { clientId -> navController.navigate(StoredReagentDetailRoute(clientId)) },
+                onCreateReagent = { locationServerId ->
+                    navController.navigate(CreateStoredReagentRoute(locationServerId))
+                },
+                onOpenProjects = { navController.navigate(ProjectListRoute) },
+                onOpenSyncIssues = { navController.navigate(SyncIssuesRoute) },
+                onOpenAsyncTasks = { navController.navigate(AsyncTaskCenterRoute) },
+                onOpenOntologyBrowser = { navController.navigate(OntologyBrowserRoute) },
+                onOpenVocabularyBrowser = { navController.navigate(VocabularyBrowserRoute) },
+                onOpenMetadataSettings = { navController.navigate(MetadataSettingsRoute) },
+                onOpenFavouritesManagement = { navController.navigate(FavouritesManagementRoute) },
                 onOpenLabGroups = { navController.navigate(LabGroupListRoute) },
                 onOpenInstruments = { navController.navigate(InstrumentListRoute) },
                 onOpenAccountSettings = { navController.navigate(AccountSettingsRoute) },
                 onOpenApiTokens = { navController.navigate(DeviceTokensRoute) },
-                onOpenStorage = { navController.navigate(StorageLocationRoute()) },
-                onOpenAppearance = { navController.navigate(AppearanceSettingsRoute) }
+                onOpenProtocolsIOAccount = { navController.navigate(ProtocolsIOAccountSettingsRoute) },
+                onOpenAppearance = { navController.navigate(AppearanceSettingsRoute) },
+                onOpenTranscription = { navController.navigate(TranscriptionSettingsRoute) }
             )
         }
 
         composable<ProtocolListRoute> {
-            ProtocolListScreen(
+            ProtocolsTwoPane(
                 onBack = { navController.popBackStack() },
                 onCreateProtocol = { navController.navigate(CreateProtocolRoute) },
-                onOpenProtocol = { clientId -> navController.navigate(ProtocolDetailRoute(clientId)) }
+                onImportProtocol = { navController.navigate(ImportProtocolRoute) },
+                onBrowseProtocolsIO = { navController.navigate(ProtocolsIOBrowseRoute) },
+                onOpenSection = { clientId -> navController.navigate(SectionDetailRoute(clientId)) },
+                onEditProtocol = { clientId -> navController.navigate(EditProtocolRoute(clientId)) },
+                onManageAccess = { serverId -> navController.navigate(AccessManagementRoute("protocol", serverId)) }
             )
         }
 
@@ -108,10 +162,12 @@ fun CupcakeNavHost(navController: NavHostController = rememberNavController()) {
         composable<ProtocolDetailRoute> { backStackEntry ->
             val route = backStackEntry.toRoute<ProtocolDetailRoute>()
             ProtocolDetailScreen(
+                clientId = route.clientId,
                 onBack = { navController.popBackStack() },
                 onOpenSection = { clientId -> navController.navigate(SectionDetailRoute(clientId)) },
                 onEdit = { navController.navigate(EditProtocolRoute(route.clientId)) },
-                onDeleted = { navController.popBackStack(ProtocolListRoute, inclusive = false) }
+                onDeleted = { navController.popBackStack(ProtocolListRoute, inclusive = false) },
+                onManageAccess = { serverId -> navController.navigate(AccessManagementRoute("protocol", serverId)) }
             )
         }
 
@@ -127,10 +183,21 @@ fun CupcakeNavHost(navController: NavHostController = rememberNavController()) {
         }
 
         composable<SessionListRoute> {
-            SessionListScreen(
+            SessionsTwoPane(
                 onBack = { navController.popBackStack() },
                 onCreateSession = { navController.navigate(CreateSessionRoute) },
-                onOpenSession = { clientId -> navController.navigate(SessionDetailRoute(clientId)) }
+                onEditSession = { clientId -> navController.navigate(EditSessionRoute(clientId)) },
+                onOpenFolders = { clientId -> navController.navigate(AnnotationFoldersRoute(clientId)) },
+                onManageAccess = { serverId -> navController.navigate(AccessManagementRoute("session", serverId)) },
+                onExportToProtocolsIO = { serverId -> navController.navigate(ProtocolsIOSessionExportRoute(serverId)) }
+            )
+        }
+
+        composable<ProtocolsIOSessionExportRoute> { backStackEntry ->
+            val route = backStackEntry.toRoute<ProtocolsIOSessionExportRoute>()
+            ProtocolsIOSessionExportScreen(
+                sessionServerId = route.sessionServerId,
+                onBack = { navController.popBackStack() }
             )
         }
 
@@ -144,9 +211,13 @@ fun CupcakeNavHost(navController: NavHostController = rememberNavController()) {
         composable<SessionDetailRoute> { backStackEntry ->
             val route = backStackEntry.toRoute<SessionDetailRoute>()
             SessionDetailScreen(
+                clientId = route.clientId,
                 onBack = { navController.popBackStack() },
                 onEdit = { navController.navigate(EditSessionRoute(route.clientId)) },
-                onDeleted = { navController.popBackStack(SessionListRoute, inclusive = false) }
+                onDeleted = { navController.popBackStack(SessionListRoute, inclusive = false) },
+                onOpenFolders = { navController.navigate(AnnotationFoldersRoute(route.clientId)) },
+                onManageAccess = { serverId -> navController.navigate(AccessManagementRoute("session", serverId)) },
+                onExportToProtocolsIO = { serverId -> navController.navigate(ProtocolsIOSessionExportRoute(serverId)) }
             )
         }
 
@@ -154,6 +225,14 @@ fun CupcakeNavHost(navController: NavHostController = rememberNavController()) {
             EditSessionScreen(
                 onBack = { navController.popBackStack() },
                 onSaved = { navController.popBackStack() }
+            )
+        }
+
+        composable<AnnotationFoldersRoute> { backStackEntry ->
+            val route = backStackEntry.toRoute<AnnotationFoldersRoute>()
+            AnnotationFoldersTwoPane(
+                sessionClientId = route.sessionClientId,
+                onBack = { navController.popBackStack() }
             )
         }
 
@@ -172,16 +251,17 @@ fun CupcakeNavHost(navController: NavHostController = rememberNavController()) {
             )
         }
 
-        composable<JobDetailRoute> {
-            JobDetailScreen(onBack = { navController.popBackStack() })
+        composable<JobDetailRoute> { backStackEntry ->
+            val route = backStackEntry.toRoute<JobDetailRoute>()
+            JobDetailScreen(clientId = route.clientId, onBack = { navController.popBackStack() })
         }
 
         composable<LabGroupListRoute> {
-            LabGroupListScreen(
+            LabGroupsTwoPane(
                 onBack = { navController.popBackStack() },
                 onCreateLabGroup = { navController.navigate(CreateLabGroupRoute()) },
-                onOpenLabGroup = { serverId -> navController.navigate(LabGroupDetailRoute(serverId)) },
-                onOpenPendingInvitations = { navController.navigate(LabGroupPendingInvitationsRoute) }
+                onOpenPendingInvitations = { navController.navigate(LabGroupPendingInvitationsRoute) },
+                onEditLabGroup = { serverId -> navController.navigate(CreateLabGroupRoute(serverId)) }
             )
         }
 
@@ -192,8 +272,10 @@ fun CupcakeNavHost(navController: NavHostController = rememberNavController()) {
             )
         }
 
-        composable<LabGroupDetailRoute> {
+        composable<LabGroupDetailRoute> { backStackEntry ->
+            val route = backStackEntry.toRoute<LabGroupDetailRoute>()
             LabGroupDetailScreen(
+                serverId = route.serverId,
                 onBack = { navController.popBackStack() },
                 onEdit = { serverId -> navController.navigate(CreateLabGroupRoute(serverId)) },
                 onLeft = { navController.popBackStack() }
@@ -207,10 +289,10 @@ fun CupcakeNavHost(navController: NavHostController = rememberNavController()) {
         }
 
         composable<InstrumentListRoute> {
-            InstrumentListScreen(
+            InstrumentsTwoPane(
                 onBack = { navController.popBackStack() },
                 onCreateInstrument = { navController.navigate(CreateInstrumentRoute()) },
-                onOpenInstrument = { serverId -> navController.navigate(InstrumentDetailRoute(serverId)) }
+                onEditInstrument = { serverId -> navController.navigate(CreateInstrumentRoute(serverId)) }
             )
         }
 
@@ -221,8 +303,10 @@ fun CupcakeNavHost(navController: NavHostController = rememberNavController()) {
             )
         }
 
-        composable<InstrumentDetailRoute> {
+        composable<InstrumentDetailRoute> { backStackEntry ->
+            val route = backStackEntry.toRoute<InstrumentDetailRoute>()
             InstrumentDetailScreen(
+                serverId = route.serverId,
                 onBack = { navController.popBackStack() },
                 onEdit = { serverId -> navController.navigate(CreateInstrumentRoute(serverId)) }
             )
@@ -230,6 +314,97 @@ fun CupcakeNavHost(navController: NavHostController = rememberNavController()) {
 
         composable<AccountSettingsRoute> {
             AccountSettingsScreen(onBack = { navController.popBackStack() })
+        }
+
+        composable<ProtocolsIOAccountSettingsRoute> {
+            ProtocolsIOAccountSettingsScreen(onBack = { navController.popBackStack() })
+        }
+
+        composable<AccessManagementRoute> { entry ->
+            val route = entry.toRoute<AccessManagementRoute>()
+            val target = if (route.kind == "session") {
+                AccessTarget.Session(route.serverId)
+            } else {
+                AccessTarget.Protocol(route.serverId)
+            }
+            AccessManagementScreen(target = target, onBack = { navController.popBackStack() })
+        }
+        composable<OntologyBrowserRoute> {
+            OntologyBrowserScreen(
+                onBack = { navController.popBackStack() },
+                onOpenOfflineData = { navController.navigate(OfflineOntologyDataRoute) }
+            )
+        }
+        composable<OfflineOntologyDataRoute> {
+            OfflineOntologyDataScreen(onBack = { navController.popBackStack() })
+        }
+
+        composable<VocabularyBrowserRoute> {
+            VocabularyBrowserScreen(
+                onBack = { navController.popBackStack() },
+                onOpenVocabulary = { key, label -> navController.navigate(VocabularyTermsRoute(key, label)) }
+            )
+        }
+
+        composable<VocabularyTermsRoute> { backStackEntry ->
+            val route = backStackEntry.toRoute<VocabularyTermsRoute>()
+            VocabularyTermsScreen(
+                vocabularyKey = route.vocabularyKey,
+                vocabularyLabel = route.vocabularyLabel,
+                onBack = { navController.popBackStack() }
+            )
+        }
+        composable<ImportProtocolRoute> {
+            ImportProtocolScreen(
+                onBack = { navController.popBackStack() },
+                onImported = { clientId ->
+                    navController.popBackStack()
+                    navController.navigate(ProtocolDetailRoute(clientId))
+                }
+            )
+        }
+
+        composable<ProtocolsIOBrowseRoute> {
+            ProtocolsIOBrowseScreen(
+                onBack = { navController.popBackStack() },
+                onImported = { clientId ->
+                    navController.popBackStack()
+                    navController.navigate(ProtocolDetailRoute(clientId))
+                }
+            )
+        }
+        composable<MetadataSettingsRoute> {
+            MetadataSettingsScreen(
+                onBack = { navController.popBackStack() },
+                onOpenOfflineData = { navController.navigate(OfflineOntologyDataRoute) }
+            )
+        }
+        composable<FavouritesManagementRoute> {
+            FavouritesManagementScreen(onBack = { navController.popBackStack() })
+        }
+        composable<AsyncTaskCenterRoute> {
+            AsyncTaskCenterScreen(onBack = { navController.popBackStack() })
+        }
+        composable<SyncIssuesRoute> {
+            SyncIssuesScreen(onBack = { navController.popBackStack() })
+        }
+
+        composable<ProjectListRoute> {
+            ProjectsTwoPane(
+                onBack = { navController.popBackStack() },
+                onCreateProject = { navController.navigate(CreateProjectRoute) }
+            )
+        }
+
+        composable<CreateProjectRoute> {
+            CreateProjectScreen(
+                onBack = { navController.popBackStack() },
+                onSaved = { navController.popBackStack() }
+            )
+        }
+
+        composable<TranscriptionSettingsRoute> {
+            TranscriptionSettingsScreen(onBack = { navController.popBackStack() })
         }
 
         composable<AppearanceSettingsRoute> {
@@ -243,15 +418,14 @@ fun CupcakeNavHost(navController: NavHostController = rememberNavController()) {
             )
         }
 
-        composable<StorageLocationRoute> {
-            StorageLocationScreen(
+        composable<StorageLocationRoute> { backStackEntry ->
+            val route = backStackEntry.toRoute<StorageLocationRoute>()
+            StorageTwoPane(
                 onBack = { navController.popBackStack() },
-                onOpenLocation = { serverId -> navController.navigate(StorageLocationRoute(serverId)) },
                 onCreateLocation = { parentServerId -> navController.navigate(CreateStorageLocationRoute(parentServerId)) },
                 onEditLocation = { parentServerId, editingServerId ->
                     navController.navigate(CreateStorageLocationRoute(parentServerId, editingServerId))
                 },
-                onOpenReagent = { clientId -> navController.navigate(StoredReagentDetailRoute(clientId)) },
                 onCreateReagent = { locationServerId -> navController.navigate(CreateStoredReagentRoute(locationServerId)) }
             )
         }
@@ -270,8 +444,12 @@ fun CupcakeNavHost(navController: NavHostController = rememberNavController()) {
             )
         }
 
-        composable<StoredReagentDetailRoute> {
-            StoredReagentDetailScreen(onBack = { navController.popBackStack() })
+        composable<StoredReagentDetailRoute> { backStackEntry ->
+            val route = backStackEntry.toRoute<StoredReagentDetailRoute>()
+            StoredReagentDetailScreen(
+                clientId = route.clientId,
+                onBack = { navController.popBackStack() }
+            )
         }
     }
 }

@@ -27,7 +27,8 @@ class ReagentRepository @Inject constructor(
     private val databaseProvider: CupcakeDatabaseProvider,
     private val secureTokenStore: SecureTokenStore,
     private val knownInstanceStore: KnownInstanceStore,
-    private val outboxRepository: OutboxRepository
+    private val outboxRepository: OutboxRepository,
+    private val storageLocationRepository: StorageLocationRepository
 ) {
     private fun storedReagentDao(instanceId: String?) = databaseProvider.databaseFor(instanceId).storedReagentDao()
     private fun reagentActionDao(instanceId: String?) = databaseProvider.databaseFor(instanceId).reagentActionDao()
@@ -49,6 +50,24 @@ class ReagentRepository @Inject constructor(
 
     private fun authHeader(instanceId: String?): String? =
         secureTokenStore.deviceToken(instanceId)?.let { AuthHeaders.deviceToken(it) }
+
+    suspend fun cachedReagentNames(instanceId: String?): List<String> =
+        storedReagentDao(instanceId).allReagentNames()
+
+    suspend fun searchReagentsWithMolecularWeight(instanceId: String?, search: String): List<ReagentSuggestion> {
+        if (search.trim().length < 2) return emptyList()
+        val baseUrl = resolveBaseUrl(instanceId) ?: return emptyList()
+        val auth = authHeader(instanceId) ?: return emptyList()
+        val results = safeApiCall {
+            apiClientProvider.reagentApi(baseUrl).searchStoredReagentsWithMolecularWeight(auth, search.trim())
+        }.fold(onSuccess = { it.results }, onFailure = { return emptyList() })
+        return results.map { dto ->
+            ReagentSuggestion(
+                dto,
+                storageLocationRepository.breadcrumb(instanceId, dto.storageObject) ?: dto.storageObjectName
+            )
+        }
+    }
 
     private suspend fun resolveReagent(baseUrl: String, auth: String, name: String, unit: String): Result<Long> {
         val api = apiClientProvider.reagentApi(baseUrl)
@@ -276,13 +295,21 @@ class ReagentRepository @Inject constructor(
         return safeApiCall { apiClientProvider.reagentApi(baseUrl).getStoredReagentMetadata(auth, serverId) }
     }
 
-    suspend fun addMetadataColumn(instanceId: String?, serverId: Long, name: String, type: String, value: String?): Result<MetadataColumnDto> {
+    suspend fun addMetadataColumn(
+        instanceId: String?,
+        serverId: Long,
+        name: String,
+        type: String,
+        value: String?,
+        ontologyType: String? = null
+    ): Result<MetadataColumnDto> {
         val baseUrl = resolveBaseUrl(instanceId)
         val auth = authHeader(instanceId)
         if (baseUrl == null || auth == null) return Result.failure(ApiError.Transport(IOException("Not signed in")))
 
         return safeApiCall {
-            apiClientProvider.reagentApi(baseUrl).addStoredReagentMetadataColumn(auth, serverId, AddMetadataColumnRequest(name, type, value))
+            apiClientProvider.reagentApi(baseUrl)
+                .addStoredReagentMetadataColumn(auth, serverId, AddMetadataColumnRequest(name, type, value, ontologyType))
         }.map { it.column }
     }
 

@@ -28,6 +28,33 @@ class StorageLocationRepository @Inject constructor(
     suspend fun getLocation(instanceId: String?, serverId: Long): StorageLocationEntity? =
         locationDao(instanceId).getByServerId(serverId)
 
+    suspend fun breadcrumb(instanceId: String?, serverId: Long?): String? {
+        var current = resolveLocation(instanceId, serverId ?: return null) ?: return null
+        val names = mutableListOf(current.name)
+        val visited = mutableSetOf(current.serverId)
+        while (true) {
+            val parentId = current.parentId ?: break
+            if (!visited.add(parentId)) break
+            val parent = resolveLocation(instanceId, parentId) ?: break
+            names.add(parent.name)
+            current = parent
+        }
+        return names.asReversed().joinToString(" › ")
+    }
+
+    private suspend fun resolveLocation(instanceId: String?, serverId: Long): StorageLocationEntity? {
+        val dao = locationDao(instanceId)
+        dao.getByServerId(serverId)?.let { return it }
+        val baseUrl = resolveBaseUrl(instanceId) ?: return null
+        val auth = authHeader(instanceId) ?: return null
+        return safeApiCall {
+            apiClientProvider.storageLocationApi(baseUrl).getLocation(auth, serverId)
+        }.fold(
+            onSuccess = { dto -> dtoToEntity(dto).also { dao.upsert(it) } },
+            onFailure = { null }
+        )
+    }
+
     private suspend fun resolveBaseUrl(instanceId: String?): String? =
         instanceId?.let { id -> knownInstanceStore.instances.first().firstOrNull { it.id == id }?.baseUrl }
 

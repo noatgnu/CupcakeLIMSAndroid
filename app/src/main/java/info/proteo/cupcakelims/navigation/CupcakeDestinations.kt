@@ -45,6 +45,9 @@ data class SessionDetailRoute(val clientId: String)
 data class EditSessionRoute(val clientId: String)
 
 @Serializable
+data class AnnotationFoldersRoute(val sessionClientId: String, val folderId: Long? = null)
+
+@Serializable
 data object JobListRoute
 
 @Serializable
@@ -81,7 +84,55 @@ data object AccountSettingsRoute
 data object AppearanceSettingsRoute
 
 @Serializable
+data object SyncIssuesRoute
+
+@Serializable
+data object AsyncTaskCenterRoute
+
+@Serializable
+data object OntologyBrowserRoute
+
+@Serializable
+data object VocabularyBrowserRoute
+
+@Serializable
+data class VocabularyTermsRoute(val vocabularyKey: String, val vocabularyLabel: String)
+
+@Serializable
+data object OfflineOntologyDataRoute
+
+@Serializable
+data object MetadataSettingsRoute
+
+@Serializable
+data object FavouritesManagementRoute
+
+@Serializable
+data object ImportProtocolRoute
+
+@Serializable
+data class AccessManagementRoute(val kind: String, val serverId: Long)
+
+@Serializable
+data object ProjectListRoute
+
+@Serializable
+data object CreateProjectRoute
+
+@Serializable
+data object TranscriptionSettingsRoute
+
+@Serializable
 data object DeviceTokensRoute
+
+@Serializable
+data object ProtocolsIOAccountSettingsRoute
+
+@Serializable
+data object ProtocolsIOBrowseRoute
+
+@Serializable
+data class ProtocolsIOSessionExportRoute(val sessionServerId: Long)
 
 @Serializable
 data class StorageLocationRoute(val parentServerId: Long? = null)

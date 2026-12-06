@@ -49,6 +49,9 @@ class AppearanceSettingsViewModel @Inject constructor(
     val stepTextSize: StateFlow<Int> = appearanceStore.stepTextSize
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 16)
 
+    val keepScreenOn: StateFlow<Boolean> = appearanceStore.keepScreenOn
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
+
     fun setGlobalAppearance(value: String) {
         viewModelScope.launch { appearanceStore.setGlobalAppearance(value) }
     }
@@ -69,5 +72,9 @@ class AppearanceSettingsViewModel @Inject constructor(
 
     fun setStepTextSize(value: Int) {
         viewModelScope.launch { appearanceStore.setStepTextSize(value) }
+    }
+
+    fun setKeepScreenOn(value: Boolean) {
+        viewModelScope.launch { appearanceStore.setKeepScreenOn(value) }
     }
 }

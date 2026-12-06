@@ -9,7 +9,10 @@ enum class OutboxOperationType(val wireValue: String) {
     CREATE_BOOKING("createBooking"),
     CREATE_STORED_REAGENT("createStoredReagent"),
     CREATE_REAGENT_ACTION("createReagentAction"),
-    CREATE_TEXT_ANNOTATION("createTextAnnotation");
+    CREATE_TEXT_ANNOTATION("createTextAnnotation"),
+    CREATE_FILE_ANNOTATION("createFileAnnotation"),
+    CREATE_PROJECT("createProject"),
+    CREATE_STEP_REAGENT("createStepReagent");
 
     companion object {
         fun fromWireValue(value: String): OutboxOperationType =

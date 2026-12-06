@@ -1,5 +1,6 @@
 package info.proteo.cupcakelims.metadata.data
 
+import info.proteo.cupcakelims.ontology.data.OntologySuggestionsResponse
 import info.proteo.cupcakelims.protocol.data.PaginatedResponse
 import retrofit2.http.Body
 import retrofit2.http.DELETE
@@ -18,6 +19,25 @@ interface MetadataApi {
         @Path("id") id: Long
     ): MetadataTableDto
 
+    @POST("metadata-tables/{id}/generate_share_token/")
+    suspend fun generateShareToken(
+        @Header("Authorization") authorization: String,
+        @Path("id") id: Long
+    ): ShareTokenResponse
+
+    @DELETE("metadata-tables/{id}/revoke_share_token/")
+    suspend fun revokeShareToken(
+        @Header("Authorization") authorization: String,
+        @Path("id") id: Long
+    )
+
+    @POST("metadata-tables/{id}/remove_samples/")
+    suspend fun removeSamples(
+        @Header("Authorization") authorization: String,
+        @Path("id") id: Long,
+        @Body body: RemoveSamplesRequestDto
+    ): SamplesRemovedResponseDto
+
     @POST("metadata-columns/")
     suspend fun createMetadataColumn(
         @Header("Authorization") authorization: String,
@@ -31,11 +51,27 @@ interface MetadataApi {
         @Body body: PatchMetadataColumnValueRequest
     ): MetadataColumnDto
 
+    @POST("metadata-columns/{id}/replace_value/")
+    suspend fun replaceColumnValue(
+        @Header("Authorization") authorization: String,
+        @Path("id") id: Long,
+        @Body body: ReplaceColumnValueRequest
+    ): ReplaceColumnValueResponse
+
     @DELETE("metadata-columns/{id}/")
     suspend fun deleteMetadataColumn(
         @Header("Authorization") authorization: String,
         @Path("id") id: Long
     )
+
+    @GET("metadata-columns/ontology_suggestions/")
+    suspend fun columnOntologySuggestions(
+        @Header("Authorization") authorization: String,
+        @Query("column_id") columnId: Long,
+        @Query("search") search: String,
+        @Query("limit") limit: Int = 10,
+        @Query("search_type") searchType: String = "icontains"
+    ): OntologySuggestionsResponse
 
     @POST("metadata-table-templates/")
     suspend fun createMetadataTableTemplate(
@@ -56,6 +92,21 @@ interface MetadataApi {
         @Header("Authorization") authorization: String
     ): PaginatedResponse<MetadataTableTemplateDto>
 
+    @GET("column-templates/grouped_by_column/")
+    suspend fun groupedColumnTemplates(
+        @Header("Authorization") authorization: String,
+        @Query("search") search: String?,
+        @Query("limit") limit: Int = 25
+    ): PaginatedResponse<GroupedColumnTemplateDto>
+
+    @GET("column-templates/")
+    suspend fun searchColumnTemplatesInSchema(
+        @Header("Authorization") authorization: String,
+        @Query("search") search: String?,
+        @Query("source_schema") sourceSchema: String?,
+        @Query("limit") limit: Int = 1
+    ): PaginatedResponse<MetadataColumnTemplateDto>
+
     @GET("column-templates/")
     suspend fun listColumnTemplates(
         @Header("Authorization") authorization: String,
@@ -68,4 +119,58 @@ interface MetadataApi {
         @Url absoluteUrl: String,
         @Header("Authorization") authorization: String
     ): PaginatedResponse<MetadataColumnTemplateDto>
+
+    @GET("sample-pools/")
+    suspend fun listSamplePools(
+        @Header("Authorization") authorization: String,
+        @Query("metadata_table_id") metadataTableId: Long,
+        @Query("limit") limit: Int = 50
+    ): PaginatedResponse<SamplePoolDto>
+
+    @POST("sample-pools/")
+    suspend fun createSamplePool(
+        @Header("Authorization") authorization: String,
+        @Body body: CreateSamplePoolRequest
+    ): SamplePoolDto
+
+    @PATCH("sample-pools/{id}/")
+    suspend fun updateSamplePool(
+        @Header("Authorization") authorization: String,
+        @Path("id") id: Long,
+        @Body body: UpdateSamplePoolRequest
+    ): SamplePoolDto
+
+    @DELETE("sample-pools/{id}/")
+    suspend fun deleteSamplePool(
+        @Header("Authorization") authorization: String,
+        @Path("id") id: Long
+    )
+
+    @GET("favourite-options/")
+    suspend fun listFavouriteMetadataOptions(
+        @Header("Authorization") authorization: String,
+        @Query("name") name: String?,
+        @Query("user_id") userId: Long?,
+        @Query("lab_group_id") labGroupId: Long?,
+        @Query("is_global") isGlobal: Boolean?,
+        @Query("limit") limit: Int = 50
+    ): PaginatedResponse<FavouriteMetadataOptionDto>
+
+    @GET
+    suspend fun listFavouriteMetadataOptionsPage(
+        @Url absoluteUrl: String,
+        @Header("Authorization") authorization: String
+    ): PaginatedResponse<FavouriteMetadataOptionDto>
+
+    @POST("favourite-options/")
+    suspend fun createFavouriteMetadataOption(
+        @Header("Authorization") authorization: String,
+        @Body body: CreateFavouriteMetadataOptionRequest
+    ): FavouriteMetadataOptionDto
+
+    @DELETE("favourite-options/{id}/")
+    suspend fun deleteFavouriteMetadataOption(
+        @Header("Authorization") authorization: String,
+        @Path("id") id: Long
+    )
 }

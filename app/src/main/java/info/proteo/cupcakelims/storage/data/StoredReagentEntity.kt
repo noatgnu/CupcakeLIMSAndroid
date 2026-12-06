@@ -46,6 +46,9 @@ interface StoredReagentDao {
     @Query("SELECT * FROM stored_reagents WHERE storageLocationServerId = :locationServerId ORDER BY reagentName ASC")
     fun observeForLocation(locationServerId: Long): Flow<List<StoredReagentEntity>>
 
+    @Query("SELECT DISTINCT reagentName FROM stored_reagents WHERE reagentName IS NOT NULL AND reagentName != ''")
+    suspend fun allReagentNames(): List<String>
+
     @Query("SELECT * FROM stored_reagents WHERE clientId = :clientId")
     suspend fun getByClientId(clientId: String): StoredReagentEntity?
 

@@ -3,15 +3,15 @@ package info.proteo.cupcakelims.storage.ui
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import androidx.navigation.toRoute
+import dagger.assisted.Assisted
+import dagger.assisted.AssistedFactory
+import dagger.assisted.AssistedInject
 import dagger.hilt.android.lifecycle.HiltViewModel
 import info.proteo.cupcakelims.auth.data.InstanceRepository
 import info.proteo.cupcakelims.core.storage.ActiveContext
 import info.proteo.cupcakelims.core.storage.instanceIdOrNull
-import info.proteo.cupcakelims.navigation.StorageLocationRoute
 import info.proteo.cupcakelims.storage.data.ReagentRepository
 import info.proteo.cupcakelims.storage.data.StorageLocationEntity
 import info.proteo.cupcakelims.storage.data.StorageLocationRepository
@@ -27,15 +27,18 @@ import kotlinx.coroutines.launch
 import javax.inject.Inject
 
 @OptIn(ExperimentalCoroutinesApi::class)
-@HiltViewModel
-class StorageLocationViewModel @Inject constructor(
-    savedStateHandle: SavedStateHandle,
+@HiltViewModel(assistedFactory = StorageLocationViewModel.Factory::class)
+class StorageLocationViewModel @AssistedInject constructor(
+    @Assisted val parentServerId: Long?,
     instanceRepository: InstanceRepository,
     private val locationRepository: StorageLocationRepository,
     private val reagentRepository: ReagentRepository
 ) : ViewModel() {
 
-    val parentServerId: Long? = savedStateHandle.toRoute<StorageLocationRoute>().parentServerId
+    @AssistedFactory
+    interface Factory {
+        fun create(parentServerId: Long?): StorageLocationViewModel
+    }
 
     private val activeContext = instanceRepository.activeContext
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), ActiveContext.None)

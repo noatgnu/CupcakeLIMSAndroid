@@ -6,10 +6,6 @@ import androidx.room.Insert
 import androidx.room.PrimaryKey
 import androidx.room.Query
 
-/**
- * The offline mutation queue — mirrors iOS's `OutboxEntry` (doc 01/03).
- * Single global FIFO queue via `sequence`, not per-entity-type queues.
- */
 @Entity(tableName = "outbox")
 data class OutboxEntity(
     @PrimaryKey val id: String,
@@ -32,6 +28,12 @@ interface OutboxDao {
 
     @Query("SELECT * FROM outbox ORDER BY sequence ASC")
     suspend fun fetchPending(): List<OutboxEntity>
+
+    @Query("SELECT * FROM outbox ORDER BY sequence ASC")
+    fun observeAll(): kotlinx.coroutines.flow.Flow<List<OutboxEntity>>
+
+    @Query("UPDATE outbox SET status = 'pending', lastError = NULL WHERE status = 'failed'")
+    suspend fun requeueFailed()
 
     @Query("UPDATE outbox SET status = 'pending', retryCount = retryCount + 1, lastError = :error WHERE id = :id")
     suspend fun recordRetry(id: String, error: String?)

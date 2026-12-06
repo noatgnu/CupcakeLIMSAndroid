@@ -75,6 +75,69 @@ class ProtocolRepositoryTest {
     }
 
     @Test
+    fun importFromProtocolsIoStoresTheWholeGraphAndReturnsItsClientId() = runTest {
+        every { secureTokenStore.deviceToken(instanceId) } returns "fake-device-token"
+        server.enqueue(
+            MockResponse().setResponseCode(200).setBody(
+                """{"id": 900, "protocol_title": "Imported Protocol", "protocol_description": "From protocols.io",
+                    "enabled": true, "sections": [
+                      {"id": 91, "protocol": 900, "section_description": "Setup", "order": 0, "section_duration": null,
+                       "steps": [
+                         {"id": 911, "protocol": 900, "step_section": 91, "step_description": "First step", "order": 0, "step_duration": null},
+                         {"id": 912, "protocol": 900, "step_section": 91, "step_description": "Second step", "order": 1, "step_duration": null}
+                       ]}
+                    ]}"""
+            )
+        )
+
+        val result = repository.importFromProtocolsIo(instanceId, "  https://www.protocols.io/view/demo  ")
+
+        assertTrue(result.isSuccess)
+        val clientId = result.getOrThrow()
+
+        val request = server.takeRequest()
+        assertEquals("/protocols-io/protocols/import/", request.path)
+        assertEquals("POST", request.method)
+        assertTrue(request.body.readUtf8().contains("https://www.protocols.io/view/demo"))
+
+        val protocols = db.protocolDao().observeAll().first()
+        assertEquals(1, protocols.size)
+        assertEquals(900L, protocols[0].serverId)
+        assertEquals("Imported Protocol", protocols[0].protocolTitle)
+        assertEquals(clientId, protocols[0].clientId)
+
+        val sections = db.protocolSectionDao().allSyncedForProtocol(clientId)
+        assertEquals(1, sections.size)
+        assertEquals(2, db.protocolStepDao().allSyncedForSection(sections[0].clientId).size)
+    }
+
+    @Test
+    fun importFromProtocolsIoSurfacesTheServerErrorAndWritesNothing() = runTest {
+        every { secureTokenStore.deviceToken(instanceId) } returns "fake-device-token"
+        server.enqueue(
+            MockResponse().setResponseCode(400)
+                .setBody("""{"error":"Could not find protocol.io protocol with url https://x"}""")
+        )
+
+        val result = repository.importFromProtocolsIo(instanceId, "https://x")
+
+        assertTrue(result.isFailure)
+        assertEquals(0, db.protocolDao().observeAll().first().size)
+        assertEquals(0, db.outboxDao().fetchPending().size)
+    }
+
+    @Test
+    fun importFromProtocolsIoWhileSignedOutMakesNoNetworkCall() = runTest {
+        every { secureTokenStore.deviceToken(instanceId) } returns null
+
+        val result = repository.importFromProtocolsIo(instanceId, "https://www.protocols.io/view/demo")
+
+        assertTrue(result.isFailure)
+        assertEquals(0, server.requestCount)
+        assertEquals(0, db.protocolDao().observeAll().first().size)
+    }
+
+    @Test
     fun signedOutCreatesLocalRowOnlyWithNoNetworkCallAndNoOutboxEntry() = runTest {
         every { secureTokenStore.deviceToken(instanceId) } returns null
 

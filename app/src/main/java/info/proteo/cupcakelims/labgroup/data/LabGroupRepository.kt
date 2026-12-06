@@ -135,6 +135,20 @@ class LabGroupRepository @Inject constructor(
         )
     }
 
+    suspend fun addMember(instanceId: String?, serverId: Long, userId: Long): Result<String> {
+        val baseUrl = resolveBaseUrl(instanceId)
+        val auth = authHeader(instanceId)
+        if (baseUrl == null || auth == null) return Result.failure(ApiError.Transport(IOException("Not signed in")))
+
+        val result = safeApiCall {
+            apiClientProvider.labGroupApi(baseUrl).addMember(auth, serverId, AddMemberRequest(userId)).message
+        }
+        return result.fold(
+            onSuccess = { message -> refetchAll(instanceId); Result.success(message) },
+            onFailure = { Result.failure(it) }
+        )
+    }
+
     suspend fun leaveGroup(instanceId: String?, serverId: Long): Result<Unit> {
         val baseUrl = resolveBaseUrl(instanceId)
         val auth = authHeader(instanceId)

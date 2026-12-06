@@ -2,10 +2,6 @@ package info.proteo.cupcakelims.storage.data
 
 import kotlinx.serialization.Serializable
 
-/**
- * Wire shapes verified against the Django source (`ccm/models.py`,
- * `ccm/serializers.py`) — fields are already camelCase on the wire.
- */
 @Serializable
 data class ReagentDto(
     val id: Long,
@@ -26,6 +22,7 @@ data class StoredReagentDto(
     val reagentName: String? = null,
     val reagentUnit: String? = null,
     val storageObject: Long? = null,
+    val storageObjectName: String? = null,
     val quantity: Double = 0.0,
     val currentQuantity: Double? = null,
     val molecularWeight: Double? = null,
@@ -50,6 +47,11 @@ data class CreateStoredReagentRequest(
     val expirationDate: String?,
     val lowStockThreshold: Double?,
     val notifyOnLowStock: Boolean
+)
+
+data class ReagentSuggestion(
+    val reagent: StoredReagentDto,
+    val locationBreadcrumb: String?
 )
 
 @Serializable

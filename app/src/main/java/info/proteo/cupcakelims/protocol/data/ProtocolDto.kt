@@ -2,12 +2,6 @@ package info.proteo.cupcakelims.protocol.data
 
 import kotlinx.serialization.Serializable
 
-/**
- * Wire shapes verified against the Django source
- * (`ccrv/serializers.py`, `ccrv/models.py`) — field names are
- * `protocol_title`/`protocol_description` etc., not the simplified
- * `title`/`description` doc 02's `CreateProtocolPayload` implied.
- */
 @Serializable
 data class StepDto(
     val id: Long,
@@ -26,6 +20,45 @@ data class SectionDto(
     val sectionDuration: Int? = null,
     val order: Int = 0,
     val steps: List<StepDto> = emptyList()
+)
+
+@Serializable
+data class ImportProtocolFromUrlRequest(val url: String)
+
+@Serializable
+data class ReagentDto(
+    val id: Long,
+    val name: String,
+    val unit: String
+)
+
+@Serializable
+data class StepReagentDto(
+    val id: Long,
+    val step: Long,
+    val reagent: ReagentDto,
+    val quantity: Double = 0.0,
+    val scalable: Boolean = false,
+    val scalableFactor: Double = 1.0
+)
+
+@Serializable
+data class CreateReagentRequest(val name: String, val unit: String)
+
+@Serializable
+data class CreateStepReagentRequest(
+    val step: Long,
+    val reagentId: Long,
+    val quantity: Double,
+    val scalable: Boolean,
+    val scalableFactor: Double
+)
+
+@Serializable
+data class UpdateStepReagentRequest(
+    val quantity: Double,
+    val scalable: Boolean,
+    val scalableFactor: Double
 )
 
 @Serializable
@@ -80,4 +113,26 @@ data class UpdateSectionRequest(
 data class UpdateStepRequest(
     val stepDescription: String,
     val stepDuration: Int? = null
+)
+
+@Serializable
+data class ProtocolRatingDto(
+    val id: Long,
+    val protocol: Long,
+    val user: Long? = null,
+    val complexityRating: Int = 0,
+    val durationRating: Int = 0
+)
+
+@Serializable
+data class RateProtocolRequest(
+    val protocolId: Long,
+    val complexityRating: Int,
+    val durationRating: Int
+)
+
+@Serializable
+data class RateProtocolResponse(
+    val message: String? = null,
+    val rating: ProtocolRatingDto
 )

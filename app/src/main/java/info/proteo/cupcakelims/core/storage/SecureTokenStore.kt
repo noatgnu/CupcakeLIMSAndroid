@@ -9,11 +9,6 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
 import javax.inject.Singleton
 
-/**
- * Device-token storage, one encrypted file per known instance — mirrors the
- * Keychain's one-item-per-(service,account) scheme (doc 02 §2). Only the
- * device token string is ever persisted, never a JWT.
- */
 @Singleton
 class SecureTokenStore @Inject constructor(
     @ApplicationContext private val context: Context

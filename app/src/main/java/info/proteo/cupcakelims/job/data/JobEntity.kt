@@ -19,6 +19,7 @@ data class JobEntity(
     val staffUsernames: List<String> = emptyList(),
     val metadataTableId: Long? = null,
     val metadataTableName: String? = null,
+    val canEditStaffOnlyColumns: Boolean = false,
     val isLocallyAuthored: Boolean = false,
     val createdAt: Long,
     val updatedAt: Long

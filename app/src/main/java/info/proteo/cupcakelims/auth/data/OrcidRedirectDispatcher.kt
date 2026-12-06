@@ -12,11 +12,6 @@ sealed class OrcidRedirectResult {
     data class Failure(val message: String) : OrcidRedirectResult()
 }
 
-/**
- * `MainActivity` emits into this from the `cupcake://oauth-callback` intent
- * (`onCreate`/`onNewIntent`); `LoginViewModel` collects it. Decouples the
- * Activity-level deep-link handling from whichever screen is listening.
- */
 @Singleton
 class OrcidRedirectDispatcher @Inject constructor() {
     private val _events = MutableSharedFlow<OrcidRedirectResult>(extraBufferCapacity = 1)

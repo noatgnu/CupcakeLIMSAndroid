@@ -39,7 +39,7 @@ class SignInAndOfflineCreateSyncTest {
     @Inject lateinit var secureTokenStore: SecureTokenStore
     @Inject lateinit var apiClientProvider: ApiClientProvider
 
-    private val realBaseUrl = "http://127.0.0.1:8002/api/v1/"
+    private val realBaseUrl = "http://10.0.2.2:8002/api/v1/"
     private val unroutableBaseUrl = "http://127.0.0.1:9/"
 
     private lateinit var instance: KnownInstance

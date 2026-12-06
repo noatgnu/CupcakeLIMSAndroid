@@ -9,10 +9,6 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
 import javax.inject.Singleton
 
-/**
- * Connectivity-regained sync trigger (doc 03 §1 / §5): push-only replay,
- * not a full pull — mirrors `NWPathMonitor` triggering `replayOutbox()`.
- */
 @Singleton
 class ConnectivityObserver @Inject constructor(
     @ApplicationContext private val context: Context,

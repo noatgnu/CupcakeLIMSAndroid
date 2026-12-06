@@ -1,6 +1,21 @@
 package info.proteo.cupcakelims.auth.ui
 
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.adaptive.currentWindowAdaptiveInfo
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.style.TextAlign
+import androidx.window.core.layout.WindowWidthSizeClass
+import info.proteo.cupcakelims.R
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -35,38 +50,75 @@ fun InstanceListScreen(
 ) {
     val instances by viewModel.knownInstances.collectAsState()
 
+    val instancesEmpty = instances.isEmpty()
+
     Scaffold(
-        topBar = { TopAppBar(title = { Text("Cupcake Instances") }) }
+        topBar = {
+            if (!instancesEmpty) {
+                TopAppBar(title = { Text("Cupcake Instances") })
+            }
+        }
     ) { padding ->
-        Column(modifier = Modifier.fillMaxSize().padding(padding)) {
-            LazyColumn(modifier = Modifier.fillMaxWidth().weight(1f)) {
-                items(instances, key = { it.id }) { instance ->
-                    InstanceRow(
-                        instance = instance,
-                        onClick = {
-                            viewModel.selectInstance(
-                                instance = instance,
-                                onNeedsLogin = { onNeedsLogin(instance.id) },
-                                onSignedIn = onSignedIn
-                            )
-                        },
-                        onRemove = { viewModel.removeInstance(instance) }
+        val isWide = currentWindowAdaptiveInfo().windowSizeClass.windowWidthSizeClass !=
+            WindowWidthSizeClass.COMPACT
+
+        if (instances.isEmpty()) {
+            Box(
+                modifier = Modifier.fillMaxSize().padding(padding).padding(24.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    modifier = Modifier.widthIn(max = 440.dp)
+                ) {
+                    Image(
+                        painter = painterResource(R.drawable.ic_cupcake_logo),
+                        contentDescription = null,
+                        modifier = Modifier.size(140.dp)
                     )
-                    HorizontalDivider()
+                    Text(
+                        "Cupcake",
+                        style = MaterialTheme.typography.headlineMedium,
+                        modifier = Modifier.padding(top = 16.dp)
+                    )
+                    Text(
+                        "Connect to a lab server, or work offline on this device.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.padding(top = 8.dp, bottom = 32.dp)
+                    )
+                    StartActions(
+                        isWide = isWide,
+                        onAddInstance = onAddInstance,
+                        onContinueOffline = { viewModel.continueOffline(onSignedIn) }
+                    )
                 }
             }
-            Column(
-                modifier = Modifier.fillMaxWidth().padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                Button(onClick = onAddInstance, modifier = Modifier.fillMaxWidth()) {
-                    Text("Add Instance")
+        } else {
+            Column(modifier = Modifier.fillMaxSize().padding(padding)) {
+                LazyColumn(modifier = Modifier.fillMaxWidth().weight(1f)) {
+                    items(instances, key = { it.id }) { instance ->
+                        InstanceRow(
+                            instance = instance,
+                            onClick = {
+                                viewModel.selectInstance(
+                                    instance = instance,
+                                    onNeedsLogin = { onNeedsLogin(instance.id) },
+                                    onSignedIn = onSignedIn
+                                )
+                            },
+                            onRemove = { viewModel.removeInstance(instance) }
+                        )
+                        HorizontalDivider()
+                    }
                 }
-                OutlinedButton(
-                    onClick = { viewModel.continueOffline(onSignedIn) },
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text("Continue Offline")
+                Box(modifier = Modifier.fillMaxWidth().padding(16.dp)) {
+                    StartActions(
+                        isWide = isWide,
+                        onAddInstance = onAddInstance,
+                        onContinueOffline = { viewModel.continueOffline(onSignedIn) }
+                    )
                 }
             }
         }
@@ -87,4 +139,37 @@ private fun InstanceRow(instance: KnownInstance, onClick: () -> Unit, onRemove: 
         },
         modifier = Modifier.fillMaxWidth().clickable(onClick = onClick)
     )
+}
+
+@Composable
+private fun StartActions(
+    isWide: Boolean,
+    onAddInstance: () -> Unit,
+    onContinueOffline: () -> Unit
+) {
+    if (isWide) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Button(onClick = onAddInstance, modifier = Modifier.weight(1f)) {
+                Text("Add Instance")
+            }
+            OutlinedButton(onClick = onContinueOffline, modifier = Modifier.weight(1f)) {
+                Text("Continue Offline")
+            }
+        }
+    } else {
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Button(onClick = onAddInstance, modifier = Modifier.fillMaxWidth()) {
+                Text("Add Instance")
+            }
+            OutlinedButton(onClick = onContinueOffline, modifier = Modifier.fillMaxWidth()) {
+                Text("Continue Offline")
+            }
+        }
+    }
 }

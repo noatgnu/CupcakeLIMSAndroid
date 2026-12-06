@@ -3,44 +3,75 @@ package info.proteo.cupcakelims.session.ui
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import androidx.navigation.toRoute
+import dagger.assisted.Assisted
+import dagger.assisted.AssistedFactory
+import dagger.assisted.AssistedInject
 import dagger.hilt.android.lifecycle.HiltViewModel
 import info.proteo.cupcakelims.auth.data.InstanceRepository
 import info.proteo.cupcakelims.core.network.ApiError
+import info.proteo.cupcakelims.core.network.NotificationSocket
+import info.proteo.cupcakelims.core.network.TranscriptionEvent
 import info.proteo.cupcakelims.core.network.userFacingMessage
 import info.proteo.cupcakelims.core.storage.ActiveContext
+import info.proteo.cupcakelims.core.storage.AppearanceStore
 import info.proteo.cupcakelims.core.storage.instanceIdOrNull
-import info.proteo.cupcakelims.navigation.SessionDetailRoute
+import info.proteo.cupcakelims.instrument.data.InstrumentEntity
+import info.proteo.cupcakelims.instrument.data.InstrumentRepository
 import info.proteo.cupcakelims.protocol.data.ProtocolRepository
 import info.proteo.cupcakelims.protocol.data.ProtocolWithSectionsAndSteps
 import info.proteo.cupcakelims.session.data.SessionEntity
 import info.proteo.cupcakelims.session.data.SessionRepository
+import info.proteo.cupcakelims.storage.data.ReagentRepository
+import info.proteo.cupcakelims.transcription.data.ProtocolTranscriptionContext
+import info.proteo.cupcakelims.ui.text.htmlToPlainText
+import info.proteo.cupcakelims.core.storage.TranscriptionStore
+import info.proteo.cupcakelims.transcription.data.OnDeviceTranslator
+import info.proteo.cupcakelims.transcription.data.TranscriptionCoordinator
+import info.proteo.cupcakelims.transcription.data.TranscriptionOutcome
+import info.proteo.cupcakelims.transcription.data.UNPRIMED_FALLBACK_NOTE
+import java.io.File
+import info.proteo.cupcakelims.storage.data.ReagentSuggestion
 import info.proteo.cupcakelims.session.data.StepAnnotationEntity
+import info.proteo.cupcakelims.session.data.TimeKeeperEntity
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.scan
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
 @OptIn(ExperimentalCoroutinesApi::class)
-@HiltViewModel
-class SessionDetailViewModel @Inject constructor(
-    savedStateHandle: SavedStateHandle,
+@HiltViewModel(assistedFactory = SessionDetailViewModel.Factory::class)
+class SessionDetailViewModel @AssistedInject constructor(
+    @Assisted val clientId: String,
     instanceRepository: InstanceRepository,
     private val sessionRepository: SessionRepository,
-    protocolRepository: ProtocolRepository
+    private val protocolRepository: ProtocolRepository,
+    private val instrumentRepository: InstrumentRepository,
+    private val reagentRepository: ReagentRepository,
+    private val transcriptionCoordinator: TranscriptionCoordinator,
+    private val notificationSocket: NotificationSocket,
+    private val onDeviceTranslator: OnDeviceTranslator,
+    private val transcriptionStore: TranscriptionStore,
+    appearanceStore: AppearanceStore
 ) : ViewModel() {
 
-    val clientId: String = savedStateHandle.toRoute<SessionDetailRoute>().clientId
+    @AssistedFactory
+    interface Factory {
+        fun create(clientId: String): SessionDetailViewModel
+    }
+
+    val keepScreenOnEnabled: StateFlow<Boolean> = appearanceStore.keepScreenOn
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
 
     private val activeContext = instanceRepository.activeContext
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), ActiveContext.None)
@@ -135,6 +166,386 @@ class SessionDetailViewModel @Inject constructor(
             result.fold(
                 onSuccess = { noteDialogStepClientId = null },
                 onFailure = { error -> noteErrorMessage = (error as? ApiError)?.userFacingMessage ?: error.message }
+            )
+        }
+    }
+
+    var isSavingPhoto by mutableStateOf(false)
+        private set
+    var photoErrorMessage by mutableStateOf<String?>(null)
+        private set
+
+    fun addPhotoAnnotation(stepClientId: String, bytes: ByteArray) {
+        viewModelScope.launch {
+            isSavingPhoto = true
+            photoErrorMessage = null
+            val instanceId = activeContext.value.instanceIdOrNull()
+            val result = sessionRepository.createImageAnnotation(instanceId, clientId, stepClientId, bytes)
+            isSavingPhoto = false
+            result.fold(
+                onSuccess = {
+                    val sessionServerId = session.value?.serverId
+                    if (sessionServerId != null) sessionRepository.refetchStepAnnotations(instanceId, clientId, sessionServerId)
+                },
+                onFailure = { error -> photoErrorMessage = (error as? ApiError)?.userFacingMessage ?: error.message }
+            )
+        }
+    }
+
+    fun addVideoAnnotation(stepClientId: String, bytes: ByteArray, fileExtension: String) {
+        viewModelScope.launch {
+            isSavingPhoto = true
+            photoErrorMessage = null
+            val instanceId = activeContext.value.instanceIdOrNull()
+            val result = sessionRepository.createVideoAnnotation(instanceId, clientId, stepClientId, bytes, fileExtension)
+            isSavingPhoto = false
+            result.fold(
+                onSuccess = {
+                    val sessionServerId = session.value?.serverId
+                    if (sessionServerId != null) sessionRepository.refetchStepAnnotations(instanceId, clientId, sessionServerId)
+                },
+                onFailure = { error -> photoErrorMessage = (error as? ApiError)?.userFacingMessage ?: error.message }
+            )
+        }
+    }
+
+    var calculatorDialogStepClientId by mutableStateOf<String?>(null)
+        private set
+
+    fun openCalculatorDialog(stepClientId: String) {
+        calculatorDialogStepClientId = stepClientId
+    }
+
+    fun dismissCalculatorDialog() {
+        calculatorDialogStepClientId = null
+    }
+
+    fun saveCalculatorAnnotation(stepClientId: String, historyJson: String) {
+        viewModelScope.launch {
+            val instanceId = activeContext.value.instanceIdOrNull()
+            val result = sessionRepository.createStepAnnotation(instanceId, clientId, stepClientId, historyJson, annotationType = "calculator")
+            calculatorDialogStepClientId = null
+            result.onFailure { error -> errorMessage = (error as? ApiError)?.userFacingMessage ?: error.message }
+        }
+    }
+
+    var molarityDialogStepClientId by mutableStateOf<String?>(null)
+        private set
+
+    fun openMolarityDialog(stepClientId: String) {
+        molarityDialogStepClientId = stepClientId
+    }
+
+    fun dismissMolarityDialog() {
+        molarityDialogStepClientId = null
+    }
+
+    suspend fun searchReagentsWithMolecularWeight(query: String): List<ReagentSuggestion> =
+        reagentRepository.searchReagentsWithMolecularWeight(activeContext.first().instanceIdOrNull(), query)
+
+    fun saveMolarityAnnotation(stepClientId: String, historyJson: String) {
+        viewModelScope.launch {
+            val instanceId = activeContext.value.instanceIdOrNull()
+            val result = sessionRepository.createStepAnnotation(instanceId, clientId, stepClientId, historyJson, annotationType = "mcalculator")
+            molarityDialogStepClientId = null
+            result.onFailure { error -> errorMessage = (error as? ApiError)?.userFacingMessage ?: error.message }
+        }
+    }
+
+    var sketchDialogStepClientId by mutableStateOf<String?>(null)
+        private set
+    var sketchPreview by mutableStateOf<String?>(null)
+        private set
+    var sketchPreviewErrorMessage by mutableStateOf<String?>(null)
+        private set
+
+    fun openSketchDialog(stepClientId: String) {
+        sketchDialogStepClientId = stepClientId
+    }
+
+    fun dismissSketchDialog() {
+        sketchDialogStepClientId = null
+    }
+
+    fun saveSketchAnnotation(stepClientId: String, sketchJsonBytes: ByteArray) {
+        viewModelScope.launch {
+            isSavingPhoto = true
+            val instanceId = activeContext.value.instanceIdOrNull()
+            val result = sessionRepository.createSketchAnnotation(instanceId, clientId, stepClientId, sketchJsonBytes)
+            isSavingPhoto = false
+            sketchDialogStepClientId = null
+            result.fold(
+                onSuccess = {
+                    val sessionServerId = session.value?.serverId
+                    if (sessionServerId != null) sessionRepository.refetchStepAnnotations(instanceId, clientId, sessionServerId)
+                },
+                onFailure = { error -> errorMessage = (error as? ApiError)?.userFacingMessage ?: error.message }
+            )
+        }
+    }
+
+    fun viewSketch(fileUrl: String) {
+        viewModelScope.launch {
+            sketchPreviewErrorMessage = null
+            sessionRepository.fetchSketchData(fileUrl).fold(
+                onSuccess = { json -> sketchPreview = json },
+                onFailure = { error -> sketchPreviewErrorMessage = (error as? ApiError)?.userFacingMessage ?: error.message }
+            )
+        }
+    }
+
+    fun dismissSketchPreview() {
+        sketchPreview = null
+        sketchPreviewErrorMessage = null
+    }
+
+    val bookableInstruments: StateFlow<List<InstrumentEntity>> = activeContext
+        .flatMapLatest { ctx -> instrumentRepository.observeInstruments(ctx.instanceIdOrNull()) }
+        .map { list -> list.filter { it.enabled && it.acceptsBookings } }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    var bookingDialogStepClientId by mutableStateOf<String?>(null)
+        private set
+    var isSavingBookingAnnotation by mutableStateOf(false)
+        private set
+    var bookingAnnotationErrorMessage by mutableStateOf<String?>(null)
+        private set
+
+    fun openBookingDialog(stepClientId: String) {
+        bookingAnnotationErrorMessage = null
+        bookingDialogStepClientId = stepClientId
+    }
+
+    fun dismissBookingDialog() {
+        bookingDialogStepClientId = null
+    }
+
+    fun saveBookingAnnotation(
+        stepClientId: String,
+        instrumentServerId: Long,
+        instrumentName: String,
+        timeStarted: String,
+        timeEnded: String,
+        usageDescription: String
+    ) {
+        viewModelScope.launch {
+            isSavingBookingAnnotation = true
+            bookingAnnotationErrorMessage = null
+            val instanceId = activeContext.value.instanceIdOrNull()
+            val result = sessionRepository.createBookingAnnotation(
+                instanceId, clientId, stepClientId, instrumentServerId, instrumentName, timeStarted, timeEnded, usageDescription
+            )
+            isSavingBookingAnnotation = false
+            result.fold(
+                onSuccess = { bookingDialogStepClientId = null },
+                onFailure = { error -> bookingAnnotationErrorMessage = (error as? ApiError)?.userFacingMessage ?: error.message }
+            )
+        }
+    }
+
+    var captionEditorAnnotation by mutableStateOf<StepAnnotationEntity?>(null)
+        private set
+
+    val transcribingServerIds: StateFlow<Set<Long>> = activeContext
+        .flatMapLatest { ctx -> notificationSocket.transcriptionEvents(ctx.instanceIdOrNull()) }
+        .scan(emptySet<Long>()) { inFlight, event ->
+            when (event) {
+                is TranscriptionEvent.Started -> inFlight + event.annotationServerId
+                is TranscriptionEvent.Completed, is TranscriptionEvent.Failed ->
+                    inFlight - event.annotationServerId
+            }
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptySet())
+
+    val timeKeepers: StateFlow<Map<String, TimeKeeperEntity>> = activeContext
+        .flatMapLatest { ctx -> sessionRepository.observeTimeKeepers(ctx.instanceIdOrNull(), clientId) }
+        .map { list -> list.mapNotNull { tk -> tk.stepClientId?.let { it to tk } }.toMap() }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())
+
+    private var timeKeepersRefreshed = false
+
+    fun refreshTimeKeepers() {
+        if (timeKeepersRefreshed) return
+        val sessionServerId = session.value?.serverId ?: return
+        timeKeepersRefreshed = true
+        viewModelScope.launch {
+            sessionRepository.refetchTimeKeepers(activeContext.first().instanceIdOrNull(), clientId, sessionServerId)
+        }
+    }
+
+    fun startStepTimer(stepClientId: String, durationSeconds: Int) {
+        viewModelScope.launch {
+            val instanceId = activeContext.first().instanceIdOrNull()
+            sessionRepository.startStepTimer(instanceId, clientId, stepClientId, durationSeconds)
+                .onFailure { error -> errorMessage = (error as? ApiError)?.userFacingMessage ?: error.message }
+        }
+    }
+
+    fun stopStepTimer(serverId: Long) {
+        viewModelScope.launch {
+            val instanceId = activeContext.first().instanceIdOrNull()
+            sessionRepository.timeKeeperAction(instanceId, clientId, serverId, "stop_timer")
+                .onFailure { error -> errorMessage = (error as? ApiError)?.userFacingMessage ?: error.message }
+        }
+    }
+
+    fun resetStepTimer(serverId: Long) {
+        viewModelScope.launch {
+            val instanceId = activeContext.first().instanceIdOrNull()
+            sessionRepository.timeKeeperAction(instanceId, clientId, serverId, "reset")
+                .onFailure { error -> errorMessage = (error as? ApiError)?.userFacingMessage ?: error.message }
+        }
+    }
+
+    var retranscribingClientId by mutableStateOf<String?>(null)
+        private set
+    var retranscribeNotice by mutableStateOf<String?>(null)
+        private set
+
+    fun dismissRetranscribeNotice() {
+        retranscribeNotice = null
+    }
+
+    fun retranscribe(annotation: StepAnnotationEntity) {
+        val fileUrl = annotation.fileUrl
+        if (fileUrl.isNullOrBlank()) {
+            retranscribeNotice = "This annotation has no uploaded media to transcribe."
+            return
+        }
+        viewModelScope.launch {
+            retranscribingClientId = annotation.clientId
+            retranscribeNotice = null
+            val instanceId = activeContext.first().instanceIdOrNull()
+            val extension = if (annotation.annotationType == "video") "mp4" else "m4a"
+            val target = File.createTempFile("retranscribe_", ".$extension")
+            try {
+                val downloaded = sessionRepository.downloadAnnotationMedia(fileUrl, target)
+                if (downloaded.isFailure) {
+                    retranscribeNotice = "Couldn't download the recording to transcribe it."
+                    return@launch
+                }
+                val reagentNames = protocolRepository.stepReagentNames(instanceId) +
+                    reagentRepository.cachedReagentNames(instanceId)
+                val outcome = transcriptionCoordinator.transcribe(
+                    target,
+                    protocolVocabulary(reagentNames),
+                    clipDuration = 0.0
+                )
+                when (outcome) {
+                    is TranscriptionOutcome.DeferredToServer -> retranscribeNotice = outcome.reason
+                    is TranscriptionOutcome.OnDevice -> {
+                        val result = sessionRepository.updateTranscription(
+                            instanceId, annotation.clientId, outcome.webVtt
+                        )
+                        retranscribeNotice = result.fold(
+                            onSuccess = {
+                                if (outcome.usedUnprimedFallback) UNPRIMED_FALLBACK_NOTE else "Transcript updated."
+                            },
+                            onFailure = { error -> (error as? ApiError)?.userFacingMessage ?: error.message }
+                        )
+                    }
+                }
+            } finally {
+                target.delete()
+                retranscribingClientId = null
+            }
+        }
+    }
+
+    fun openCaptionEditor(annotation: StepAnnotationEntity) {
+        captionEditorAnnotation = annotation
+    }
+
+    fun dismissCaptionEditor() {
+        captionEditorAnnotation = null
+    }
+
+    fun saveCaptions(clientId: String, vtt: String) {
+        viewModelScope.launch {
+            val instanceId = activeContext.value.instanceIdOrNull()
+            val result = sessionRepository.updateTranscription(instanceId, clientId, vtt)
+            captionEditorAnnotation = null
+            result.onFailure { error -> errorMessage = (error as? ApiError)?.userFacingMessage ?: error.message }
+        }
+    }
+
+    var videoRecorderStepClientId by mutableStateOf<String?>(null)
+        private set
+
+    fun openVideoRecorder(stepClientId: String) {
+        videoRecorderStepClientId = stepClientId
+    }
+
+    fun dismissVideoRecorder() {
+        videoRecorderStepClientId = null
+    }
+
+    fun saveRecordedVideo(stepClientId: String, bytes: ByteArray) {
+        videoRecorderStepClientId = null
+        addVideoAnnotation(stepClientId, bytes, "mp4")
+    }
+
+    var audioDialogStepClientId by mutableStateOf<String?>(null)
+        private set
+
+    fun openAudioDialog(stepClientId: String) {
+        audioDialogStepClientId = stepClientId
+    }
+
+    fun dismissAudioDialog() {
+        audioDialogStepClientId = null
+    }
+
+    val spokenLanguage: StateFlow<String> = transcriptionStore.spokenLanguage
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), "en-US")
+
+    suspend fun translateToEnglish(text: String, sourceLanguageCode: String): Result<String> =
+        onDeviceTranslator.translateToEnglish(text, sourceLanguageCode)
+
+    suspend fun transcribeRecording(file: java.io.File, clipDuration: Double): TranscriptionOutcome {
+        val vocabularyInstanceId = activeContext.first().instanceIdOrNull()
+        val reagentNames = protocolRepository.stepReagentNames(vocabularyInstanceId) +
+            reagentRepository.cachedReagentNames(vocabularyInstanceId)
+        return transcriptionCoordinator.transcribe(file, protocolVocabulary(reagentNames), clipDuration)
+    }
+
+    private fun protocolVocabulary(sessionReagentNames: List<String>): List<String> {
+        val protocols = protocolsWithSections.value
+        return ProtocolTranscriptionContext.vocabulary(
+            protocolTitles = protocols.map { it.protocol.protocolTitle },
+            sectionDescriptions = protocols.flatMap { withSections ->
+                withSections.sections.map { it.section.sectionDescription.orEmpty() }
+            },
+            reagentNames = sessionReagentNames,
+            stepDescriptions = protocols.flatMap { withSections ->
+                withSections.sections.flatMap { section ->
+                    section.steps.map { htmlToPlainText(it.stepDescription) }
+                }
+            }
+        )
+    }
+
+    fun saveAudioAnnotation(
+        stepClientId: String,
+        audioBytes: ByteArray,
+        transcriptionWebVtt: String?,
+        languageCode: String? = null,
+        translationWebVtt: String? = null
+    ) {
+        viewModelScope.launch {
+            isSavingPhoto = true
+            val instanceId = activeContext.value.instanceIdOrNull()
+            val result = sessionRepository.createAudioAnnotation(
+                instanceId, clientId, stepClientId, audioBytes, transcriptionWebVtt, languageCode, translationWebVtt
+            )
+            isSavingPhoto = false
+            audioDialogStepClientId = null
+            result.fold(
+                onSuccess = {
+                    val sessionServerId = session.value?.serverId
+                    if (sessionServerId != null) sessionRepository.refetchStepAnnotations(instanceId, clientId, sessionServerId)
+                },
+                onFailure = { error -> errorMessage = (error as? ApiError)?.userFacingMessage ?: error.message }
             )
         }
     }

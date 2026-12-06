@@ -15,7 +15,8 @@ data class MetadataColumnDto(
     val mandatory: Boolean = false,
     val hidden: Boolean = false,
     val readonly: Boolean = false,
-    val staffOnly: Boolean = false
+    val staffOnly: Boolean = false,
+    val ontologyType: String? = null
 )
 
 @Serializable
@@ -24,14 +25,29 @@ data class MetadataTableDto(
     val name: String? = null,
     val sampleCount: Int = 0,
     val columns: List<MetadataColumnDto> = emptyList(),
-    val canEdit: Boolean = false
+    val canEdit: Boolean = false,
+    val shareToken: String? = null
+)
+
+@Serializable
+data class ShareTokenResponse(val shareToken: String)
+
+@Serializable
+data class RemoveSamplesRequestDto(val sampleIndices: List<Int>)
+
+@Serializable
+data class SamplesRemovedResponseDto(
+    val oldSampleCount: Int,
+    val newSampleCount: Int,
+    val removed: List<Int>
 )
 
 @Serializable
 data class AddMetadataColumnRequest(
     val name: String,
     val type: String,
-    val value: String?
+    val value: String?,
+    val ontologyType: String? = null
 )
 
 @Serializable
@@ -50,7 +66,8 @@ data class CreateMetadataColumnRequest(
     val metadataTable: Long,
     val name: String,
     val type: String,
-    val value: String?
+    val value: String?,
+    val ontologyType: String? = null
 )
 
 @Serializable
@@ -79,6 +96,16 @@ data class MetadataTableTemplateDto(
 )
 
 @Serializable
+data class GroupedColumnTemplateDto(
+    val columnName: String,
+    val columnType: String,
+    val schemaCount: Int = 0,
+    val schemas: List<String> = emptyList(),
+    val templateIds: List<Long> = emptyList(),
+    val sampleTemplate: MetadataColumnTemplateDto? = null
+)
+
+@Serializable
 data class MetadataColumnTemplateDto(
     val id: Long,
     val name: String,
@@ -101,3 +128,53 @@ data class MetadataColumnTemplateDto(
     val canDelete: Boolean = false
 )
 
+@Serializable
+data class SamplePoolDto(
+    val id: Long,
+    val poolName: String,
+    val poolDescription: String? = null,
+    val pooledOnlySamples: List<Int> = emptyList(),
+    val pooledAndIndependentSamples: List<Int> = emptyList(),
+    val isReference: Boolean = false,
+    val sdrfValue: String? = null,
+    val totalSamples: Int = 0
+)
+
+@Serializable
+data class CreateSamplePoolRequest(
+    val metadataTable: Long,
+    val poolName: String,
+    val poolDescription: String?,
+    val pooledOnlySamples: List<Int>,
+    val pooledAndIndependentSamples: List<Int>,
+    val isReference: Boolean
+)
+
+@Serializable
+data class UpdateSamplePoolRequest(
+    val poolName: String,
+    val poolDescription: String?,
+    val pooledOnlySamples: List<Int>,
+    val pooledAndIndependentSamples: List<Int>,
+    val isReference: Boolean
+)
+
+
+@Serializable
+data class ReplaceColumnValueRequest(
+    val oldValue: String,
+    val newValue: String,
+    val updatePools: Boolean
+)
+
+@Serializable
+data class ReplaceColumnValueResponse(
+    val message: String? = null,
+    val oldValue: String? = null,
+    val newValue: String? = null,
+    val defaultValueUpdated: Boolean = false,
+    val modifiersMerged: Int = 0,
+    val modifiersDeleted: Int = 0,
+    val samplesRevertedToDefault: Int = 0,
+    val poolColumnsUpdated: Int = 0
+)

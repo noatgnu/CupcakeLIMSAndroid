@@ -8,10 +8,6 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
 import javax.inject.Singleton
 
-/**
- * Enqueues one-shot sync work — the only way sync ever runs (doc 03 §1: no
- * periodic/background sync, purely event-driven on these specific triggers).
- */
 @Singleton
 class SyncTrigger @Inject constructor(
     @ApplicationContext private val context: Context

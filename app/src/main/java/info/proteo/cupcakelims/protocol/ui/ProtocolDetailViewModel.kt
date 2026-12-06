@@ -3,23 +3,27 @@ package info.proteo.cupcakelims.protocol.ui
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import androidx.navigation.toRoute
+import dagger.assisted.Assisted
+import dagger.assisted.AssistedFactory
+import dagger.assisted.AssistedInject
 import dagger.hilt.android.lifecycle.HiltViewModel
 import info.proteo.cupcakelims.auth.data.InstanceRepository
 import info.proteo.cupcakelims.core.network.ApiError
 import info.proteo.cupcakelims.core.network.userFacingMessage
 import info.proteo.cupcakelims.core.storage.ActiveContext
 import info.proteo.cupcakelims.core.storage.instanceIdOrNull
-import info.proteo.cupcakelims.navigation.ProtocolDetailRoute
+import info.proteo.cupcakelims.protocol.data.ProtocolRatingEntity
 import info.proteo.cupcakelims.protocol.data.ProtocolRepository
 import info.proteo.cupcakelims.protocol.data.ProtocolWithSections
 import info.proteo.cupcakelims.protocol.data.ProtocolSectionEntity
+import info.proteo.cupcakelims.protocolsio.data.ProtocolsIOExportDto
+import info.proteo.cupcakelims.protocolsio.data.ProtocolsIORepository
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
@@ -27,14 +31,18 @@ import kotlinx.coroutines.launch
 import javax.inject.Inject
 
 @OptIn(ExperimentalCoroutinesApi::class)
-@HiltViewModel
-class ProtocolDetailViewModel @Inject constructor(
-    savedStateHandle: SavedStateHandle,
+@HiltViewModel(assistedFactory = ProtocolDetailViewModel.Factory::class)
+class ProtocolDetailViewModel @AssistedInject constructor(
+    @Assisted val clientId: String,
     private val instanceRepository: InstanceRepository,
-    private val protocolRepository: ProtocolRepository
+    private val protocolRepository: ProtocolRepository,
+    private val protocolsIORepository: ProtocolsIORepository
 ) : ViewModel() {
 
-    val clientId: String = savedStateHandle.toRoute<ProtocolDetailRoute>().clientId
+    @AssistedFactory
+    interface Factory {
+        fun create(clientId: String): ProtocolDetailViewModel
+    }
 
     private val activeContext = instanceRepository.activeContext
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), ActiveContext.None)
@@ -132,6 +140,133 @@ class ProtocolDetailViewModel @Inject constructor(
                 onSuccess = { onDeleted() },
                 onFailure = { error -> errorMessage = (error as? ApiError)?.userFacingMessage ?: error.message }
             )
+        }
+    }
+
+    var showRatingDialog by mutableStateOf(false)
+        private set
+    var complexityRating by mutableStateOf(0)
+        private set
+    var durationRating by mutableStateOf(0)
+        private set
+    var isSavingRating by mutableStateOf(false)
+        private set
+    var ratingErrorMessage by mutableStateOf<String?>(null)
+        private set
+
+    fun openRatingDialog() {
+        val protocolServerId = protocolWithSections.value?.protocol?.serverId ?: return
+        ratingErrorMessage = null
+        complexityRating = 0
+        durationRating = 0
+        showRatingDialog = true
+        viewModelScope.launch {
+            val instanceId = activeContext.value.instanceIdOrNull()
+            runCatching { protocolRepository.refetchMyRatings(instanceId) }
+            applyExistingRating(protocolRepository.observeRating(instanceId, protocolServerId).first())
+        }
+    }
+
+    private fun applyExistingRating(rating: ProtocolRatingEntity?) {
+        if (rating == null) return
+        complexityRating = rating.complexityRating
+        durationRating = rating.durationRating
+    }
+
+    fun dismissRatingDialog() {
+        showRatingDialog = false
+    }
+
+    fun onComplexityRatingChange(value: Int) {
+        complexityRating = value
+    }
+
+    fun onDurationRatingChange(value: Int) {
+        durationRating = value
+    }
+
+    fun saveRating() {
+        val protocolServerId = protocolWithSections.value?.protocol?.serverId ?: return
+        viewModelScope.launch {
+            isSavingRating = true
+            ratingErrorMessage = null
+            val instanceId = activeContext.value.instanceIdOrNull()
+            val result = protocolRepository.rateProtocol(
+                instanceId,
+                protocolServerId,
+                complexityRating,
+                durationRating
+            )
+            isSavingRating = false
+            result.fold(
+                onSuccess = { showRatingDialog = false },
+                onFailure = { error ->
+                    ratingErrorMessage = (error as? ApiError)?.userFacingMessage ?: error.message
+                }
+            )
+        }
+    }
+
+    var showProtocolsIOExportDialog by mutableStateOf(false)
+        private set
+    var protocolsIOExportTarget by mutableStateOf("")
+        private set
+    var protocolsIOExportScalingFactor by mutableStateOf("1")
+        private set
+    var isExportingToProtocolsIO by mutableStateOf(false)
+        private set
+    var protocolsIOExportMessage by mutableStateOf<String?>(null)
+        private set
+    var protocolsIOExportError by mutableStateOf<String?>(null)
+        private set
+    var protocolsIOPastExports by mutableStateOf<List<ProtocolsIOExportDto>>(emptyList())
+        private set
+
+    fun openProtocolsIOExportDialog() {
+        protocolsIOExportTarget = ""
+        protocolsIOExportScalingFactor = "1"
+        protocolsIOExportMessage = null
+        protocolsIOExportError = null
+        showProtocolsIOExportDialog = true
+        val protocolServerId = protocolWithSections.value?.protocol?.serverId ?: return
+        viewModelScope.launch {
+            val instanceId = activeContext.value.instanceIdOrNull()
+            protocolsIORepository.exports(instanceId, protocolServerId).fold(
+                onSuccess = { protocolsIOPastExports = it },
+                onFailure = { protocolsIOPastExports = emptyList() }
+            )
+        }
+    }
+
+    fun dismissProtocolsIOExportDialog() {
+        showProtocolsIOExportDialog = false
+    }
+
+    fun onProtocolsIOExportTargetChange(value: String) {
+        protocolsIOExportTarget = value
+    }
+
+    fun onProtocolsIOExportScalingFactorChange(value: String) {
+        protocolsIOExportScalingFactor = value
+    }
+
+    fun exportToProtocolsIO() {
+        val protocolServerId = protocolWithSections.value?.protocol?.serverId ?: return
+        if (protocolsIOExportTarget.isBlank()) return
+        viewModelScope.launch {
+            isExportingToProtocolsIO = true
+            protocolsIOExportError = null
+            val instanceId = activeContext.value.instanceIdOrNull()
+            val scalingFactor = protocolsIOExportScalingFactor.toDoubleOrNull() ?: 1.0
+            protocolsIORepository.exportProtocol(instanceId, protocolServerId, protocolsIOExportTarget.trim(), scalingFactor).fold(
+                onSuccess = { taskId ->
+                    protocolsIOExportMessage = "Export queued (task ${taskId.take(8)}…). Check Async Tasks for progress."
+                },
+                onFailure = { error ->
+                    protocolsIOExportError = (error as? ApiError)?.userFacingMessage ?: error.message
+                }
+            )
+            isExportingToProtocolsIO = false
         }
     }
 }

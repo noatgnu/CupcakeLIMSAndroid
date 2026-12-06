@@ -15,6 +15,11 @@ import info.proteo.cupcakelims.core.storage.ActiveContext
 import info.proteo.cupcakelims.core.storage.instanceIdOrNull
 import info.proteo.cupcakelims.navigation.SectionDetailRoute
 import info.proteo.cupcakelims.protocol.data.ProtocolRepository
+import info.proteo.cupcakelims.protocol.data.ReagentDto
+import info.proteo.cupcakelims.protocol.data.StepReagentEntity
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
 import info.proteo.cupcakelims.protocol.data.ProtocolStepEntity
 import info.proteo.cupcakelims.protocol.data.SectionWithSteps
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -35,6 +40,108 @@ class SectionDetailViewModel @Inject constructor(
 ) : ViewModel() {
 
     val clientId: String = savedStateHandle.toRoute<SectionDetailRoute>().clientId
+
+    var reagentStepClientId by mutableStateOf<String?>(null)
+        private set
+    var reagentName by mutableStateOf("")
+        private set
+    var reagentUnit by mutableStateOf("")
+        private set
+    var reagentQuantity by mutableStateOf("")
+        private set
+    var reagentSuggestions by mutableStateOf<List<ReagentDto>>(emptyList())
+        private set
+    var pickedReagentServerId by mutableStateOf<Long?>(null)
+        private set
+    var isSavingReagent by mutableStateOf(false)
+        private set
+
+    private var reagentSearchJob: Job? = null
+
+    fun stepReagents(stepClientId: String): Flow<List<StepReagentEntity>> =
+        activeContext.flatMapLatest { context ->
+            protocolRepository.observeStepReagents(context.instanceIdOrNull(), stepClientId)
+        }
+
+    fun openAttachReagentDialog(stepClientId: String) {
+        reagentStepClientId = stepClientId
+        reagentName = ""
+        reagentUnit = ""
+        reagentQuantity = ""
+        pickedReagentServerId = null
+        reagentSuggestions = emptyList()
+    }
+
+    fun dismissAttachReagentDialog() {
+        reagentStepClientId = null
+        reagentSearchJob?.cancel()
+    }
+
+    fun onReagentNameChange(value: String) {
+        reagentName = value
+        pickedReagentServerId = null
+        reagentSearchJob?.cancel()
+        if (value.length < 2) {
+            reagentSuggestions = emptyList()
+            return
+        }
+        reagentSearchJob = viewModelScope.launch {
+            delay(300)
+            reagentSuggestions = protocolRepository.searchReagents(
+                activeContext.value.instanceIdOrNull(), value
+            )
+        }
+    }
+
+    fun pickReagentSuggestion(reagent: ReagentDto) {
+        reagentName = reagent.name
+        reagentUnit = reagent.unit
+        pickedReagentServerId = reagent.id
+        reagentSuggestions = emptyList()
+    }
+
+    fun onReagentUnitChange(value: String) {
+        reagentUnit = value
+    }
+
+    fun onReagentQuantityChange(value: String) {
+        reagentQuantity = value
+    }
+
+    val canAttachReagent: Boolean
+        get() = reagentName.isNotBlank() && reagentUnit.isNotBlank() && !isSavingReagent
+
+    fun attachReagent() {
+        val stepClientId = reagentStepClientId ?: return
+        val name = reagentName.trim()
+        if (!canAttachReagent) return
+        viewModelScope.launch {
+            isSavingReagent = true
+            val result = protocolRepository.attachReagentToStep(
+                instanceId = activeContext.value.instanceIdOrNull(),
+                stepClientId = stepClientId,
+                reagentServerId = pickedReagentServerId,
+                reagentName = name,
+                reagentUnit = reagentUnit.trim(),
+                quantity = reagentQuantity.toDoubleOrNull() ?: 0.0,
+                scalable = false,
+                scalableFactor = 1.0
+            )
+            isSavingReagent = false
+            result.fold(
+                onSuccess = { dismissAttachReagentDialog() },
+                onFailure = { error ->
+                    errorMessage = (error as? ApiError)?.userFacingMessage ?: error.message
+                }
+            )
+        }
+    }
+
+    fun detachReagent(clientId: String) {
+        viewModelScope.launch {
+            protocolRepository.deleteStepReagent(activeContext.value.instanceIdOrNull(), clientId)
+        }
+    }
 
     private val activeContext = instanceRepository.activeContext
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), ActiveContext.None)

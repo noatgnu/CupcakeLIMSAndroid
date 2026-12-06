@@ -3,39 +3,61 @@ package info.proteo.cupcakelims.storage.ui
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import androidx.navigation.toRoute
+import dagger.assisted.Assisted
+import dagger.assisted.AssistedFactory
+import dagger.assisted.AssistedInject
 import dagger.hilt.android.lifecycle.HiltViewModel
 import info.proteo.cupcakelims.auth.data.InstanceRepository
 import info.proteo.cupcakelims.core.network.ApiError
 import info.proteo.cupcakelims.core.network.userFacingMessage
 import info.proteo.cupcakelims.core.storage.ActiveContext
+import info.proteo.cupcakelims.core.storage.OntologyPreferencesStore
 import info.proteo.cupcakelims.core.storage.instanceIdOrNull
+import info.proteo.cupcakelims.metadata.data.COLUMN_TEMPLATE_MIN_QUERY_LENGTH
+import info.proteo.cupcakelims.metadata.data.ColumnTemplateChoice
+import info.proteo.cupcakelims.metadata.data.GroupedColumnTemplateDto
 import info.proteo.cupcakelims.metadata.data.MetadataColumnDto
+import info.proteo.cupcakelims.metadata.data.MetadataColumnRepository
+import info.proteo.cupcakelims.metadata.data.MetadataColumnTemplateDto
+import info.proteo.cupcakelims.metadata.data.MetadataOntologySuggester
+import info.proteo.cupcakelims.metadata.data.MetadataValueSuggestion
 import info.proteo.cupcakelims.metadata.data.METADATA_COLUMN_TYPE_OPTIONS
-import info.proteo.cupcakelims.navigation.StoredReagentDetailRoute
+import info.proteo.cupcakelims.metadata.data.resolveColumnTemplateChoice
+import info.proteo.cupcakelims.metadata.ui.AddFieldMode
+import info.proteo.cupcakelims.ontology.data.ColumnTemplateStore
+import info.proteo.cupcakelims.ontology.data.OntologyMatchType
 import info.proteo.cupcakelims.storage.data.ReagentActionEntity
 import info.proteo.cupcakelims.storage.data.ReagentRepository
 import info.proteo.cupcakelims.storage.data.StoredReagentEntity
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
 @OptIn(ExperimentalCoroutinesApi::class)
-@HiltViewModel
-class StoredReagentDetailViewModel @Inject constructor(
-    savedStateHandle: SavedStateHandle,
+@HiltViewModel(assistedFactory = StoredReagentDetailViewModel.Factory::class)
+class StoredReagentDetailViewModel @AssistedInject constructor(
+    @Assisted private val clientId: String,
     instanceRepository: InstanceRepository,
-    private val reagentRepository: ReagentRepository
+    private val reagentRepository: ReagentRepository,
+    private val metadataColumnRepository: MetadataColumnRepository,
+    private val metadataOntologySuggester: MetadataOntologySuggester,
+    private val ontologyPreferencesStore: OntologyPreferencesStore,
+    private val columnTemplateStore: ColumnTemplateStore
 ) : ViewModel() {
 
-    private val clientId: String = savedStateHandle.toRoute<StoredReagentDetailRoute>().clientId
+    @AssistedFactory
+    interface Factory {
+        fun create(clientId: String): StoredReagentDetailViewModel
+    }
 
     private val activeContext = instanceRepository.activeContext
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), ActiveContext.None)
@@ -122,6 +144,28 @@ class StoredReagentDetailViewModel @Inject constructor(
         private set
     var newFieldValue by mutableStateOf("")
         private set
+    var newFieldOntologyType by mutableStateOf<String?>(null)
+        private set
+    var addFieldMode by mutableStateOf(AddFieldMode.MANUAL)
+        private set
+    var columnTemplates by mutableStateOf<List<MetadataColumnTemplateDto>>(emptyList())
+        private set
+    var groupedColumnTemplates by mutableStateOf<List<GroupedColumnTemplateDto>>(emptyList())
+        private set
+    var isLoadingColumnTemplates by mutableStateOf(false)
+        private set
+    var columnTemplateSearch by mutableStateOf("")
+        private set
+    var selectedColumnTemplateId by mutableStateOf<Long?>(null)
+        private set
+    var isOfflineTemplateResults by mutableStateOf(false)
+        private set
+    var schemaPickerGroup by mutableStateOf<GroupedColumnTemplateDto?>(null)
+        private set
+    var newFieldSuggestions by mutableStateOf<List<MetadataValueSuggestion>>(emptyList())
+        private set
+    var isLoadingNewFieldSuggestions by mutableStateOf(false)
+        private set
     var isSavingField by mutableStateOf(false)
         private set
     var fieldDialogErrorMessage by mutableStateOf<String?>(null)
@@ -131,6 +175,18 @@ class StoredReagentDetailViewModel @Inject constructor(
         private set
     var editFieldValue by mutableStateOf("")
         private set
+    var editFieldSuggestions by mutableStateOf<List<MetadataValueSuggestion>>(emptyList())
+        private set
+    var isLoadingEditFieldSuggestions by mutableStateOf(false)
+        private set
+    var editFieldHasOntology by mutableStateOf(false)
+        private set
+    var editFieldMatchType by mutableStateOf(OntologyMatchType.CONTAINS)
+        private set
+
+    private var columnTemplateSearchJob: Job? = null
+    private var newFieldSuggestionJob: Job? = null
+    private var editFieldSuggestionJob: Job? = null
 
     private var metadataRefreshed = false
 
@@ -144,6 +200,10 @@ class StoredReagentDetailViewModel @Inject constructor(
                 }
             }
         }
+    }
+
+    fun refreshMetadata(serverId: Long) {
+        viewModelScope.launch { reloadMetadata(serverId) }
     }
 
     private suspend fun reloadMetadata(serverId: Long) {
@@ -161,16 +221,30 @@ class StoredReagentDetailViewModel @Inject constructor(
         newFieldName = ""
         newFieldType = METADATA_COLUMN_TYPE_OPTIONS.first()
         newFieldValue = ""
+        newFieldOntologyType = null
+        addFieldMode = AddFieldMode.MANUAL
+        columnTemplates = emptyList()
+        groupedColumnTemplates = emptyList()
+        columnTemplateSearch = ""
+        selectedColumnTemplateId = null
+        isOfflineTemplateResults = false
+        schemaPickerGroup = null
+        newFieldSuggestions = emptyList()
+        isLoadingNewFieldSuggestions = false
         fieldDialogErrorMessage = null
         showAddFieldDialog = true
     }
 
     fun dismissAddFieldDialog() {
         showAddFieldDialog = false
+        columnTemplateSearchJob?.cancel()
+        newFieldSuggestionJob?.cancel()
     }
 
     fun onNewFieldNameChange(value: String) {
         newFieldName = value
+        newFieldOntologyType = null
+        scheduleNewFieldSuggestions()
     }
 
     fun onNewFieldTypeChange(value: String) {
@@ -179,6 +253,137 @@ class StoredReagentDetailViewModel @Inject constructor(
 
     fun onNewFieldValueChange(value: String) {
         newFieldValue = value
+        scheduleNewFieldSuggestions()
+    }
+
+    fun selectNewFieldSuggestion(suggestion: MetadataValueSuggestion) {
+        newFieldSuggestionJob?.cancel()
+        newFieldValue = suggestion.formattedValue
+        newFieldSuggestions = emptyList()
+        isLoadingNewFieldSuggestions = false
+    }
+
+    private fun scheduleNewFieldSuggestions() {
+        newFieldSuggestionJob?.cancel()
+        val query = newFieldValue.trim()
+        val name = newFieldName.trim()
+        if (query.length < 2 || name.isBlank()) {
+            newFieldSuggestions = emptyList()
+            isLoadingNewFieldSuggestions = false
+            return
+        }
+        newFieldSuggestionJob = viewModelScope.launch {
+            delay(250)
+            isLoadingNewFieldSuggestions = true
+            val instanceId = activeContext.value.instanceIdOrNull()
+            newFieldSuggestions = metadataOntologySuggester.suggest(
+                instanceId = instanceId,
+                columnId = null,
+                columnName = name,
+                explicitOntologyType = newFieldOntologyType,
+                query = query
+            )
+            isLoadingNewFieldSuggestions = false
+        }
+    }
+
+    fun onAddFieldModeChange(mode: AddFieldMode) {
+        addFieldMode = mode
+        fieldDialogErrorMessage = null
+        if (mode == AddFieldMode.TEMPLATE && groupedColumnTemplates.isEmpty() && !isLoadingColumnTemplates) {
+            loadColumnTemplates()
+        }
+    }
+
+    fun onColumnTemplateSearchChange(value: String) {
+        columnTemplateSearch = value
+        columnTemplateSearchJob?.cancel()
+        columnTemplateSearchJob = viewModelScope.launch {
+            delay(300)
+            loadColumnTemplates()
+        }
+    }
+
+    private fun loadColumnTemplates() {
+        viewModelScope.launch {
+            if (columnTemplateSearch.length < COLUMN_TEMPLATE_MIN_QUERY_LENGTH) {
+                groupedColumnTemplates = emptyList()
+                columnTemplates = emptyList()
+                isOfflineTemplateResults = false
+                return@launch
+            }
+            isLoadingColumnTemplates = true
+            val instanceId = activeContext.value.instanceIdOrNull()
+            metadataColumnRepository.groupedColumnTemplates(instanceId, columnTemplateSearch).fold(
+                onSuccess = { groups ->
+                    groupedColumnTemplates = groups
+                    columnTemplates = emptyList()
+                    isOfflineTemplateResults = false
+                },
+                onFailure = {
+                    groupedColumnTemplates = emptyList()
+                    val offline = columnTemplateStore.search(columnTemplateSearch)
+                    columnTemplates = offline
+                    isOfflineTemplateResults = offline.isNotEmpty()
+                    fieldDialogErrorMessage = null
+                }
+            )
+            isLoadingColumnTemplates = false
+        }
+    }
+
+    fun selectColumnTemplateGroup(group: GroupedColumnTemplateDto) {
+        viewModelScope.launch {
+            val defaultSchema = ontologyPreferencesStore.effectiveSdrfSchema(activeContext.value).first()
+            when (val choice = resolveColumnTemplateChoice(group, defaultSchema)) {
+                is ColumnTemplateChoice.UseTemplate -> applyTemplateToManualForm(choice.template)
+                is ColumnTemplateChoice.UseSchema -> loadAndApplyTemplateFromSchema(choice.columnName, choice.schema)
+                is ColumnTemplateChoice.AskForSchema -> schemaPickerGroup = choice.group
+            }
+        }
+    }
+
+    fun dismissSchemaPicker() {
+        schemaPickerGroup = null
+    }
+
+    fun chooseSchemaForGroup(schema: String) {
+        val group = schemaPickerGroup ?: return
+        schemaPickerGroup = null
+        viewModelScope.launch { loadAndApplyTemplateFromSchema(group.columnName, schema) }
+    }
+
+    private suspend fun loadAndApplyTemplateFromSchema(columnName: String, schema: String) {
+        val instanceId = activeContext.value.instanceIdOrNull()
+        metadataColumnRepository.columnTemplateInSchema(instanceId, columnName, schema).fold(
+            onSuccess = { template ->
+                if (template == null) {
+                    fieldDialogErrorMessage = "No template found for \"$columnName\" in schema \"$schema\"."
+                } else {
+                    applyTemplateToManualForm(template)
+                }
+            },
+            onFailure = { error ->
+                fieldDialogErrorMessage = (error as? ApiError)?.userFacingMessage ?: error.message
+            }
+        )
+    }
+
+    fun selectColumnTemplate(templateId: Long) {
+        selectedColumnTemplateId = templateId
+        val template = columnTemplates.find { it.id == templateId } ?: return
+        applyTemplateToManualForm(template)
+    }
+
+    private fun applyTemplateToManualForm(template: MetadataColumnTemplateDto) {
+        newFieldName = template.columnName
+        newFieldType = template.columnType
+        newFieldOntologyType = template.ontologyType
+        newFieldValue = template.defaultValue.orEmpty()
+        newFieldSuggestions = emptyList()
+        addFieldMode = AddFieldMode.MANUAL
+        fieldDialogErrorMessage = null
+        scheduleNewFieldSuggestions()
     }
 
     fun saveNewField() {
@@ -188,8 +393,16 @@ class StoredReagentDetailViewModel @Inject constructor(
             isSavingField = true
             fieldDialogErrorMessage = null
             val instanceId = activeContext.value.instanceIdOrNull()
+            val resolvedOntology = metadataOntologySuggester
+                .resolveOntologyConfig(newFieldName.trim(), newFieldOntologyType)
+                ?.ontologyType
             val result = reagentRepository.addMetadataColumn(
-                instanceId, serverId, newFieldName.trim(), newFieldType, newFieldValue.trim().ifBlank { null }
+                instanceId,
+                serverId,
+                newFieldName.trim(),
+                newFieldType,
+                newFieldValue.trim().ifBlank { null },
+                resolvedOntology
             )
             isSavingField = false
             result.fold(
@@ -202,15 +415,61 @@ class StoredReagentDetailViewModel @Inject constructor(
     fun openEditFieldDialog(column: MetadataColumnDto) {
         editingColumn = column
         editFieldValue = column.value.orEmpty()
+        editFieldSuggestions = emptyList()
+        isLoadingEditFieldSuggestions = false
+        editFieldMatchType = OntologyMatchType.CONTAINS
+        editFieldHasOntology = false
         fieldDialogErrorMessage = null
+        viewModelScope.launch {
+            editFieldHasOntology = metadataOntologySuggester.resolveOntologyConfig(column.name, column.ontologyType) != null
+        }
     }
 
     fun dismissEditFieldDialog() {
         editingColumn = null
+        editFieldSuggestionJob?.cancel()
     }
 
     fun onEditFieldValueChange(value: String) {
         editFieldValue = value
+        scheduleEditFieldSuggestions()
+    }
+
+    fun onEditFieldMatchTypeChange(matchType: OntologyMatchType) {
+        editFieldMatchType = matchType
+        scheduleEditFieldSuggestions()
+    }
+
+    fun selectEditFieldSuggestion(suggestion: MetadataValueSuggestion) {
+        editFieldSuggestionJob?.cancel()
+        editFieldValue = suggestion.formattedValue
+        editFieldSuggestions = emptyList()
+        isLoadingEditFieldSuggestions = false
+    }
+
+    private fun scheduleEditFieldSuggestions() {
+        editFieldSuggestionJob?.cancel()
+        val column = editingColumn ?: return
+        val query = editFieldValue.trim()
+        if (query.length < 2 || column.readonly) {
+            editFieldSuggestions = emptyList()
+            isLoadingEditFieldSuggestions = false
+            return
+        }
+        editFieldSuggestionJob = viewModelScope.launch {
+            delay(250)
+            isLoadingEditFieldSuggestions = true
+            val instanceId = activeContext.value.instanceIdOrNull()
+            editFieldSuggestions = metadataOntologySuggester.suggest(
+                instanceId = instanceId,
+                columnId = column.id,
+                columnName = column.name,
+                explicitOntologyType = column.ontologyType,
+                query = query,
+                matchType = editFieldMatchType
+            )
+            isLoadingEditFieldSuggestions = false
+        }
     }
 
     fun saveEditedFieldValue() {

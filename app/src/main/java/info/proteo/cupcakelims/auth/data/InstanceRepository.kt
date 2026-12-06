@@ -10,7 +10,6 @@ import java.util.UUID
 import javax.inject.Inject
 import javax.inject.Singleton
 
-/** Known-instance list + which one is active — mirrors `AppSession.ActiveContext`. */
 @Singleton
 class InstanceRepository @Inject constructor(
     private val knownInstanceStore: KnownInstanceStore,
