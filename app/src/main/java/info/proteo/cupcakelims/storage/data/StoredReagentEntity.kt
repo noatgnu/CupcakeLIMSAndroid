@@ -49,6 +49,9 @@ interface StoredReagentDao {
     @Query("SELECT DISTINCT reagentName FROM stored_reagents WHERE reagentName IS NOT NULL AND reagentName != ''")
     suspend fun allReagentNames(): List<String>
 
+    @Query("SELECT * FROM stored_reagents ORDER BY reagentName ASC")
+    suspend fun getAll(): List<StoredReagentEntity>
+
     @Query("SELECT * FROM stored_reagents WHERE clientId = :clientId")
     suspend fun getByClientId(clientId: String): StoredReagentEntity?
 

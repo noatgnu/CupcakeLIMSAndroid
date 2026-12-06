@@ -16,12 +16,13 @@ import info.proteo.cupcakelims.ui.adaptive.TwoPaneListDetail
 
 @Composable
 fun StorageTwoPane(
+    initialParentServerId: Long? = null,
     onBack: (() -> Unit)?,
     onCreateLocation: (Long?) -> Unit,
     onEditLocation: (Long?, Long) -> Unit,
     onCreateReagent: (Long) -> Unit
 ) {
-    var locationStack by rememberSaveable { mutableStateOf(listOf<Long>()) }
+    var locationStack by rememberSaveable { mutableStateOf(listOfNotNull(initialParentServerId)) }
     var selectedReagent by rememberSaveable { mutableStateOf<String?>(null) }
 
     val currentLocation = locationStack.lastOrNull()

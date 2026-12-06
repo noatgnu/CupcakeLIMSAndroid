@@ -3,6 +3,8 @@ package info.proteo.cupcakelims.protocol.ui
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -156,7 +158,7 @@ class SectionDetailViewModel @Inject constructor(
 
     var showAddStepDialog by mutableStateOf(false)
         private set
-    var newStepDescription by mutableStateOf("")
+    var newStepDescription by mutableStateOf(TextFieldValue(""))
         private set
     var newStepMinutes by mutableStateOf("")
         private set
@@ -169,14 +171,14 @@ class SectionDetailViewModel @Inject constructor(
 
     fun openAddStepDialog() {
         editingStepClientId = null
-        newStepDescription = ""
+        newStepDescription = TextFieldValue("")
         newStepMinutes = ""
         showAddStepDialog = true
     }
 
     fun openEditStepDialog(step: ProtocolStepEntity) {
         editingStepClientId = step.clientId
-        newStepDescription = step.stepDescription
+        newStepDescription = TextFieldValue(step.stepDescription)
         newStepMinutes = step.stepDuration?.let { (it / 60).toString() } ?: ""
         showAddStepDialog = true
     }
@@ -185,8 +187,16 @@ class SectionDetailViewModel @Inject constructor(
         showAddStepDialog = false
     }
 
-    fun onNewStepDescriptionChange(value: String) {
+    fun onNewStepDescriptionChange(value: TextFieldValue) {
         newStepDescription = value
+    }
+
+    fun insertReagentToken(token: String) {
+        val current = newStepDescription
+        val range = current.selection
+        val newText = current.text.replaceRange(range.min, range.max, token)
+        val newCursor = range.min + token.length
+        newStepDescription = TextFieldValue(newText, TextRange(newCursor))
     }
 
     fun onNewStepMinutesChange(value: String) {
@@ -194,17 +204,18 @@ class SectionDetailViewModel @Inject constructor(
     }
 
     fun saveStep() {
-        if (newStepDescription.isBlank()) return
+        if (newStepDescription.text.isBlank()) return
         viewModelScope.launch {
             isSaving = true
             errorMessage = null
             val instanceId = activeContext.value.instanceIdOrNull()
             val minutes = newStepMinutes.toIntOrNull()
             val editingClientId = editingStepClientId
+            val description = newStepDescription.text.trim()
             val result = if (editingClientId != null) {
-                protocolRepository.updateStep(instanceId, editingClientId, newStepDescription.trim(), minutes)
+                protocolRepository.updateStep(instanceId, editingClientId, description, minutes)
             } else {
-                protocolRepository.createStep(instanceId, clientId, newStepDescription.trim(), minutes)
+                protocolRepository.createStep(instanceId, clientId, description, minutes)
             }
             isSaving = false
             result.fold(

@@ -54,6 +54,7 @@ fun MainTabsScreen(
     onCreateSession: () -> Unit,
     onEditSession: (String) -> Unit,
     onOpenSessionFolders: (String) -> Unit,
+    onOpenBenchMode: (String) -> Unit = {},
     onManageSessionAccess: (Long) -> Unit,
     onExportSessionToProtocolsIO: (Long) -> Unit,
     onCreateJob: () -> Unit,
@@ -128,6 +129,7 @@ fun MainTabsScreen(
                     onCreateSession = onCreateSession,
                     onEditSession = onEditSession,
                     onOpenFolders = onOpenSessionFolders,
+                    onOpenBenchMode = onOpenBenchMode,
                     onManageAccess = onManageSessionAccess,
                     onExportToProtocolsIO = onExportSessionToProtocolsIO
                 )

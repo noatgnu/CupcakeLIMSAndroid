@@ -7,6 +7,7 @@ import androidx.compose.material3.adaptive.layout.ListDetailPaneScaffold
 import androidx.compose.material3.adaptive.layout.ListDetailPaneScaffoldRole
 import androidx.compose.material3.adaptive.navigation.rememberListDetailPaneScaffoldNavigator
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.rememberCoroutineScope
 import kotlinx.coroutines.launch
 
@@ -29,6 +30,16 @@ fun <T : Any> TwoPaneListDetail(
         }
     }
 
+    LaunchedEffect(selected) {
+        if (selected == null) {
+            if (navigator.canNavigateBack()) {
+                navigator.navigateBack()
+            }
+        } else if (navigator.currentDestination?.pane != ListDetailPaneScaffoldRole.Detail) {
+            navigator.navigateTo(ListDetailPaneScaffoldRole.Detail, selected)
+        }
+    }
+
     ListDetailPaneScaffold(
         directive = navigator.scaffoldDirective,
         value = navigator.scaffoldValue,
@@ -44,8 +55,7 @@ fun <T : Any> TwoPaneListDetail(
         },
         detailPane = {
             AnimatedPane {
-                val current = navigator.currentDestination?.contentKey ?: selected
-                if (current != null) detailPane(current) else emptyDetailPane()
+                if (selected != null) detailPane(selected) else emptyDetailPane()
             }
         }
     )

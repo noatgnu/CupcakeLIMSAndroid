@@ -64,7 +64,8 @@ class ReagentRepositoryTest {
 
         repository = ReagentRepository(
             apiClientProvider, databaseProvider, secureTokenStore, knownInstanceStore, outboxRepository,
-            StorageLocationRepository(apiClientProvider, databaseProvider, secureTokenStore, knownInstanceStore)
+            StorageLocationRepository(apiClientProvider, databaseProvider, secureTokenStore, knownInstanceStore),
+            mockk(relaxed = true)
         )
     }
 

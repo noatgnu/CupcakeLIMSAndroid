@@ -7,8 +7,12 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
@@ -24,10 +28,22 @@ import androidx.hilt.navigation.compose.hiltViewModel
 @Composable
 fun AddInstanceScreen(
     onAdded: (instanceId: String) -> Unit,
+    onBack: (() -> Unit)? = null,
     viewModel: AddInstanceViewModel = hiltViewModel()
 ) {
     Scaffold(
-        topBar = { TopAppBar(title = { Text("Add Instance") }) }
+        topBar = {
+            TopAppBar(
+                title = { Text("Add Instance") },
+                navigationIcon = {
+                    onBack?.let {
+                        IconButton(onClick = it) {
+                            Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Back")
+                        }
+                    }
+                }
+            )
+        }
     ) { padding ->
         Box(
             modifier = Modifier.fillMaxSize().padding(padding),

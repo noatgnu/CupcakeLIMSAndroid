@@ -17,10 +17,12 @@ import info.proteo.cupcakelims.core.network.userFacingMessage
 import info.proteo.cupcakelims.core.storage.ActiveContext
 import info.proteo.cupcakelims.core.storage.AppearanceStore
 import info.proteo.cupcakelims.core.storage.instanceIdOrNull
+import info.proteo.cupcakelims.data.db.CupcakeDatabaseProvider
 import info.proteo.cupcakelims.instrument.data.InstrumentEntity
 import info.proteo.cupcakelims.instrument.data.InstrumentRepository
 import info.proteo.cupcakelims.protocol.data.ProtocolRepository
 import info.proteo.cupcakelims.protocol.data.ProtocolWithSectionsAndSteps
+import info.proteo.cupcakelims.protocol.data.StepReagentEntity
 import info.proteo.cupcakelims.session.data.SessionEntity
 import info.proteo.cupcakelims.session.data.SessionRepository
 import info.proteo.cupcakelims.storage.data.ReagentRepository
@@ -62,6 +64,7 @@ class SessionDetailViewModel @AssistedInject constructor(
     private val notificationSocket: NotificationSocket,
     private val onDeviceTranslator: OnDeviceTranslator,
     private val transcriptionStore: TranscriptionStore,
+    private val databaseProvider: CupcakeDatabaseProvider,
     appearanceStore: AppearanceStore
 ) : ViewModel() {
 
@@ -97,6 +100,11 @@ class SessionDetailViewModel @AssistedInject constructor(
 
     val stepAnnotations: StateFlow<Map<String, List<StepAnnotationEntity>>> = activeContext
         .flatMapLatest { ctx -> sessionRepository.observeStepAnnotations(ctx.instanceIdOrNull(), clientId) }
+        .map { list -> list.groupBy { it.stepClientId } }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())
+
+    val stepReagents: StateFlow<Map<String, List<StepReagentEntity>>> = activeContext
+        .flatMapLatest { ctx -> databaseProvider.databaseFor(ctx.instanceIdOrNull()).stepReagentDao().observeAll() }
         .map { list -> list.groupBy { it.stepClientId } }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())
 

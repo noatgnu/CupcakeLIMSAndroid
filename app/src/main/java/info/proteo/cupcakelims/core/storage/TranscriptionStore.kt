@@ -7,6 +7,8 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import dagger.hilt.android.qualifiers.ApplicationContext
+import info.proteo.cupcakelims.bench.data.BenchWakeWordModelStore
+import info.proteo.cupcakelims.bench.data.BenchWakeWordSensitivity
 import info.proteo.cupcakelims.transcription.data.SpokenLanguages
 import info.proteo.cupcakelims.transcription.data.TranscriptionEngineKind
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -28,6 +30,9 @@ class TranscriptionStore @Inject constructor(
         val ENGINE_KIND = stringPreferencesKey("engine_kind")
         val SPOKEN_LANGUAGE = stringPreferencesKey("spoken_language")
         val VOCABULARY = stringSetPreferencesKey("custom_vocabulary")
+        val WAKE_WORD_ENABLED = booleanPreferencesKey("bench_wake_word_enabled")
+        val WAKE_WORD_PHRASE = stringPreferencesKey("bench_wake_word_phrase")
+        val WAKE_WORD_SENSITIVITY = stringPreferencesKey("bench_wake_word_sensitivity")
         fun overrideEnabled(instanceId: String) = booleanPreferencesKey("engine_override_enabled_$instanceId")
         fun instanceEngine(instanceId: String) = stringPreferencesKey("engine_override_$instanceId")
     }
@@ -86,5 +91,31 @@ class TranscriptionStore @Inject constructor(
         context.transcriptionDataStore.edit { preferences ->
             preferences[Keys.VOCABULARY] = (preferences[Keys.VOCABULARY] ?: emptySet()) - term
         }
+    }
+
+    val wakeWordEnabled: Flow<Boolean> =
+        context.transcriptionDataStore.data.map { it[Keys.WAKE_WORD_ENABLED] ?: false }
+
+    suspend fun setWakeWordEnabled(enabled: Boolean) {
+        context.transcriptionDataStore.edit { it[Keys.WAKE_WORD_ENABLED] = enabled }
+    }
+
+    val wakeWordPhrase: Flow<String> =
+        context.transcriptionDataStore.data.map {
+            it[Keys.WAKE_WORD_PHRASE]?.trim()?.takeIf { s -> s.isNotEmpty() } ?: BenchWakeWordModelStore.DEFAULT_PHRASE
+        }
+
+    suspend fun setWakeWordPhrase(phrase: String) {
+        val cleaned = phrase.trim().ifEmpty { BenchWakeWordModelStore.DEFAULT_PHRASE }
+        context.transcriptionDataStore.edit { it[Keys.WAKE_WORD_PHRASE] = cleaned }
+    }
+
+    val wakeWordSensitivity: Flow<BenchWakeWordSensitivity> =
+        context.transcriptionDataStore.data.map {
+            BenchWakeWordSensitivity.fromWireValue(it[Keys.WAKE_WORD_SENSITIVITY])
+        }
+
+    suspend fun setWakeWordSensitivity(sensitivity: BenchWakeWordSensitivity) {
+        context.transcriptionDataStore.edit { it[Keys.WAKE_WORD_SENSITIVITY] = sensitivity.wireValue }
     }
 }

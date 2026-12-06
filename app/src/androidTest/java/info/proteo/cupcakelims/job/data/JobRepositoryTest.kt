@@ -65,7 +65,14 @@ class JobRepositoryTest {
         val apiClientProvider = ApiClientProvider(OkHttpClient(), json)
         val outboxRepository = OutboxRepository(databaseProvider)
 
-        repository = JobRepository(apiClientProvider, databaseProvider, secureTokenStore, knownInstanceStore, outboxRepository)
+        repository = JobRepository(
+            apiClientProvider,
+            databaseProvider,
+            secureTokenStore,
+            knownInstanceStore,
+            outboxRepository,
+            mockk(relaxed = true)
+        )
     }
 
     @After

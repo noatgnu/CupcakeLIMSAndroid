@@ -58,6 +58,9 @@ interface StepReagentDao {
     @Query("SELECT * FROM step_reagents")
     suspend fun all(): List<StepReagentEntity>
 
+    @Query("SELECT * FROM step_reagents ORDER BY reagentName")
+    fun observeAll(): Flow<List<StepReagentEntity>>
+
     @Query("SELECT DISTINCT reagentName FROM step_reagents")
     suspend fun allReagentNames(): List<String>
 

@@ -17,14 +17,11 @@ import info.proteo.cupcakelims.ui.adaptive.TwoPaneListDetail
 @Composable
 fun AnnotationFoldersTwoPane(
     sessionClientId: String,
+    initialFolderId: Long? = null,
     onBack: () -> Unit
 ) {
-    var openStack by rememberSaveable { mutableStateOf(listOf<Long>()) }
+    var openStack by rememberSaveable { mutableStateOf(listOfNotNull(initialFolderId)) }
     val openFolder = openStack.lastOrNull()
-
-    BackHandler(enabled = openStack.isNotEmpty()) {
-        openStack = openStack.dropLast(1)
-    }
 
     TwoPaneListDetail(
         selected = openFolder,
@@ -43,6 +40,9 @@ fun AnnotationFoldersTwoPane(
             )
         },
         detailPane = { folderId ->
+            BackHandler(enabled = openStack.size > 1) {
+                openStack = openStack.dropLast(1)
+            }
             AnnotationFoldersScreen(
                 sessionClientId = sessionClientId,
                 folderId = folderId,

@@ -7,6 +7,8 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import info.proteo.cupcakelims.auth.data.InstanceRepository
+import info.proteo.cupcakelims.bench.data.BenchWakeWordModelStore
+import info.proteo.cupcakelims.bench.data.BenchWakeWordSensitivity
 import info.proteo.cupcakelims.core.storage.ActiveContext
 import info.proteo.cupcakelims.core.storage.instanceIdOrNull
 import info.proteo.cupcakelims.core.storage.TranscriptionStore
@@ -31,7 +33,8 @@ class TranscriptionSettingsViewModel @Inject constructor(
     private val transcriptionStore: TranscriptionStore,
     instanceRepository: InstanceRepository,
     private val deviceEngine: DeviceSpeechTranscriptionEngine,
-    private val whisperModelStore: WhisperModelStore
+    private val whisperModelStore: WhisperModelStore,
+    private val wakeWordModelStore: BenchWakeWordModelStore
 ) : ViewModel() {
 
     data class ModelRow(
@@ -45,11 +48,57 @@ class TranscriptionSettingsViewModel @Inject constructor(
     var modelError by mutableStateOf<String?>(null)
         private set
 
+    var wakeWordDownloaded by mutableStateOf(wakeWordModelStore.isDownloaded())
+        private set
+    var wakeWordDownloadProgress by mutableStateOf<Float?>(null)
+        private set
+    var wakeWordError by mutableStateOf<String?>(null)
+        private set
+
+    val wakeWordEnabled: StateFlow<Boolean> = transcriptionStore.wakeWordEnabled
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
+
+    val wakeWordPhrase: StateFlow<String> = transcriptionStore.wakeWordPhrase
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), BenchWakeWordModelStore.DEFAULT_PHRASE)
+
+    val wakeWordSensitivity: StateFlow<BenchWakeWordSensitivity> = transcriptionStore.wakeWordSensitivity
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), BenchWakeWordSensitivity.NORMAL_LAB)
+
     fun refreshModels() {
         modelRows = whisperModelStore.variants.map { variant ->
             val existing = modelRows.firstOrNull { it.variant.id == variant.id }
             ModelRow(variant, whisperModelStore.isDownloaded(variant), existing?.progress)
         }
+        wakeWordDownloaded = wakeWordModelStore.isDownloaded()
+    }
+
+    fun downloadWakeWordModel() {
+        wakeWordError = null
+        wakeWordDownloadProgress = 0f
+        viewModelScope.launch {
+            val result = wakeWordModelStore.download { fraction -> wakeWordDownloadProgress = fraction }
+            wakeWordDownloadProgress = null
+            result.onFailure { wakeWordError = "Couldn't download wake-word model: ${it.message}" }
+            wakeWordDownloaded = wakeWordModelStore.isDownloaded()
+        }
+    }
+
+    fun deleteWakeWordModel() {
+        wakeWordModelStore.deleteModel()
+        wakeWordDownloaded = false
+        viewModelScope.launch { transcriptionStore.setWakeWordEnabled(false) }
+    }
+
+    fun setWakeWordEnabled(enabled: Boolean) {
+        viewModelScope.launch { transcriptionStore.setWakeWordEnabled(enabled) }
+    }
+
+    fun setWakeWordPhrase(phrase: String) {
+        viewModelScope.launch { transcriptionStore.setWakeWordPhrase(phrase) }
+    }
+
+    fun setWakeWordSensitivity(sensitivity: BenchWakeWordSensitivity) {
+        viewModelScope.launch { transcriptionStore.setWakeWordSensitivity(sensitivity) }
     }
 
     private fun setProgress(variantId: String, progress: Float?) {

@@ -31,6 +31,7 @@ import androidx.compose.material.icons.outlined.Calculate
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Link
 import androidx.compose.material.icons.outlined.Mic
+import androidx.compose.material.icons.outlined.Mic
 import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.Notes
 import androidx.compose.material.icons.outlined.Photo
@@ -95,6 +96,7 @@ fun SessionDetailScreen(
     onEdit: () -> Unit,
     onDeleted: () -> Unit,
     onOpenFolders: () -> Unit,
+    onOpenBenchMode: () -> Unit = {},
     onManageAccess: (Long) -> Unit,
     onExportToProtocolsIO: (Long) -> Unit,
     viewModel: SessionDetailViewModel = hiltViewModel<SessionDetailViewModel, SessionDetailViewModel.Factory>(
@@ -105,6 +107,7 @@ fun SessionDetailScreen(
     val session by viewModel.session.collectAsState()
     val protocolsWithSections by viewModel.protocolsWithSections.collectAsState()
     val stepAnnotations by viewModel.stepAnnotations.collectAsState()
+    val stepReagents by viewModel.stepReagents.collectAsState()
     val keepScreenOnEnabled by viewModel.keepScreenOnEnabled.collectAsState()
     val spokenLanguage by viewModel.spokenLanguage.collectAsState()
     val transcribingServerIds by viewModel.transcribingServerIds.collectAsState()
@@ -128,6 +131,11 @@ fun SessionDetailScreen(
                     }
                 },
                 actions = {
+                    if (protocolsWithSections.isNotEmpty()) {
+                        IconButton(onClick = onOpenBenchMode) {
+                            Icon(Icons.Outlined.Mic, contentDescription = "Bench Mode")
+                        }
+                    }
                     IconButton(onClick = onOpenFolders) {
                         Icon(Icons.Outlined.Folder, contentDescription = "Folders")
                     }
@@ -217,8 +225,20 @@ fun SessionDetailScreen(
                         )
                         sectionWithSteps.steps.sortedBy { it.order }.forEach { step ->
                             val duration = step.stepDuration?.let { " (${it / 60} min)" } ?: ""
-                            HtmlText(
-                                html = "• ${htmlToPlainText(step.stepDescription)}$duration",
+                            val reagents = stepReagents[step.clientId].orEmpty()
+                            val renderedStep = remember(step.stepDescription, reagents, duration) {
+                                val base = info.proteo.cupcakelims.ui.text.StepTemplateRenderer.renderAnnotated(
+                                    step.stepDescription,
+                                    reagents
+                                )
+                                androidx.compose.ui.text.buildAnnotatedString {
+                                    append("• ")
+                                    append(base)
+                                    append(duration)
+                                }
+                            }
+                            Text(
+                                text = renderedStep,
                                 modifier = Modifier.padding(top = 4.dp, start = 8.dp),
                                 style = MaterialTheme.typography.bodyMedium
                             )

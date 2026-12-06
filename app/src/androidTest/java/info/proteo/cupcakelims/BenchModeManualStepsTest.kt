@@ -1,0 +1,229 @@
+package info.proteo.cupcakelims
+
+import android.graphics.Bitmap
+import androidx.compose.ui.test.SemanticsNodeInteraction
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextClearance
+import androidx.compose.ui.test.performTextInput
+import androidx.hilt.work.HiltWorkerFactory
+import androidx.test.espresso.Espresso
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import androidx.test.uiautomator.UiDevice
+import dagger.hilt.android.testing.HiltAndroidRule
+import dagger.hilt.android.testing.HiltAndroidTest
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import java.io.File
+import java.io.FileOutputStream
+import javax.inject.Inject
+
+@HiltAndroidTest
+@RunWith(AndroidJUnit4::class)
+class BenchModeManualStepsTest {
+
+    @get:Rule(order = 0)
+    val hiltRule = HiltAndroidRule(this)
+
+    @get:Rule(order = 1)
+    val composeRule = createAndroidComposeRule<MainActivity>()
+
+    @Inject
+    lateinit var workerFactory: HiltWorkerFactory
+
+    @Before
+    fun setUp() {
+        hiltRule.inject()
+        initializeTestWorkManager(InstrumentationRegistry.getInstrumentation().targetContext, workerFactory)
+    }
+
+    @Test
+    fun captureBenchModeManualSteps() {
+        signInIfNeeded()
+
+        composeRule.onNodeWithText("Sessions").assertExistsWithWait()
+        composeRule.onNodeWithText("Sessions").performClick()
+
+        if (composeRule.onAllNodesWithText("HEp-3 Dormancy Run 1", substring = true).fetchSemanticsNodes().isEmpty()) {
+            composeRule.waitUntil(10_000) {
+                composeRule.onAllNodesWithText("HEp-3 Dormancy Run 1", substring = true).fetchSemanticsNodes().isNotEmpty() ||
+                    composeRule.onAllNodesWithText("Sync Now").fetchSemanticsNodes().isNotEmpty()
+            }
+            if (composeRule.onAllNodesWithText("HEp-3 Dormancy Run 1", substring = true).fetchSemanticsNodes().isEmpty() &&
+                composeRule.onAllNodesWithText("Sync Now").fetchSemanticsNodes().isNotEmpty()
+            ) {
+                composeRule.onAllNodesWithText("Sync Now").onFirst().performClick()
+            }
+        }
+
+        composeRule.onNode(hasText("HEp-3 Dormancy Run 1", substring = true)).assertExistsWithWait(25_000)
+        composeRule.onNode(hasText("HEp-3 Dormancy Run 1", substring = true)).performClick()
+
+        composeRule.onNodeWithContentDescription("Bench Mode").assertExistsWithWait()
+        composeRule.onNodeWithContentDescription("Bench Mode").performClick()
+
+        composeRule.onNodeWithTag("benchCommandField").assertExistsWithWait()
+        composeRule.waitForIdle()
+        Thread.sleep(600)
+        val isTablet = InstrumentationRegistry.getInstrumentation().targetContext.resources.configuration.smallestScreenWidthDp >= 600
+        if (isTablet) {
+            composeRule.captureManualScreenshot(
+                "gui-android-tablet",
+                "bench-mode-tablet",
+                "On Android tablets, Bench Mode uses a two-pane layout with rich step instructions and timers on the left and live status, hotkeys, notes, and command history on the right."
+            )
+            val context = InstrumentationRegistry.getInstrumentation().targetContext
+            val screenshotsDir = File(context.getExternalFilesDir(null), "manual_screenshots")
+            val device = UiDevice.getInstance(InstrumentationRegistry.getInstrumentation())
+            device.executeShellCommand("rm -rf /sdcard/manual_screenshots_bench_tablet")
+            device.executeShellCommand("cp -r ${screenshotsDir.absolutePath} /sdcard/manual_screenshots_bench_tablet")
+            return
+        }
+        composeRule.captureManualScreenshot(
+            "steps-android",
+            "bench-01-open",
+            "Bench Mode displays the active protocol step, its reagents, an embedded timer, status bar, and push-to-talk controls."
+        )
+
+        val commandField = composeRule.onNodeWithTag("benchCommandField")
+        commandField.performTextInput("Note: pellets lysed cleanly on ice")
+        composeRule.onNodeWithText("Run").performClick()
+        runCatching { Espresso.closeSoftKeyboard() }
+        waitForAnyText("Added note to step")
+
+        commandField.performTextInput("Start 5 minute timer")
+        composeRule.onNodeWithText("Run").performClick()
+        runCatching { Espresso.closeSoftKeyboard() }
+        waitForAnyText("Timer started")
+        Thread.sleep(1000)
+        composeRule.waitForIdle()
+        composeRule.captureManualScreenshot(
+            "steps-android",
+            "bench-02-command-timer",
+            "Voice or typed commands update timers and append timestamped step notes offline, logged in the command audit trail."
+        )
+
+        commandField.performTextInput("Reset timer")
+        composeRule.onNodeWithText("Run").performClick()
+        runCatching { Espresso.closeSoftKeyboard() }
+        waitForAnyText("Timer reset")
+        Thread.sleep(400)
+
+        commandField.performTextInput("Variation: incubated 25 minutes instead of 20")
+        composeRule.onNodeWithText("Run").performClick()
+        runCatching { Espresso.closeSoftKeyboard() }
+        composeRule.onNodeWithText("Confirm").assertExistsWithWait()
+        composeRule.onNodeWithText("Confirm").performScrollTo()
+        Thread.sleep(500)
+        composeRule.waitForIdle()
+        composeRule.captureManualScreenshot(
+            "steps-android",
+            "bench-03-confirmation",
+            "State-changing commands such as variations, reagent deductions, and metadata edits require explicit Confirm or Cancel approval."
+        )
+
+        composeRule.onNodeWithText("Confirm").performClick()
+        Thread.sleep(800)
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithContentDescription("Audio feedback").performClick()
+        composeRule.onNode(hasText("Full Readback", substring = true)).assertExistsWithWait()
+        Thread.sleep(400)
+        composeRule.waitForIdle()
+        captureWindowScreenshotWithPopups(
+            "steps-android",
+            "bench-04-controls-menu"
+        )
+
+        composeRule.onNode(hasText("Full Readback", substring = true)).performClick()
+        composeRule.onNodeWithContentDescription("Back").performClick()
+        composeRule.onNodeWithContentDescription("Back").assertExistsWithWait()
+        composeRule.onNodeWithContentDescription("Back").performClick()
+
+        composeRule.onNodeWithText("More").assertExistsWithWait()
+        composeRule.onNodeWithText("More").performClick()
+        composeRule.onNode(hasText("Transcription")).performScrollTo().performClick()
+        composeRule.onNodeWithText("Bench Mode Wake Word").performScrollTo()
+        composeRule.onNodeWithText("Noisy Fume Hood").performScrollTo()
+        Thread.sleep(500)
+        composeRule.waitForIdle()
+        composeRule.captureManualScreenshot(
+            "steps-android",
+            "bench-05-settings",
+            "Settings > Transcription lets you download the offline sherpa-onnx wake-word model, customize the wake phrase, choose lab noise sensitivity, and add domain vocabulary."
+        )
+
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val screenshotsDir = File(context.getExternalFilesDir(null), "manual_screenshots")
+        val device = UiDevice.getInstance(InstrumentationRegistry.getInstrumentation())
+        device.executeShellCommand("rm -rf /sdcard/manual_screenshots_bench")
+        device.executeShellCommand("cp -r ${screenshotsDir.absolutePath} /sdcard/manual_screenshots_bench")
+    }
+
+    private fun SemanticsNodeInteraction.assertExistsWithWait(timeoutMillis: Long = 15_000) {
+        composeRule.waitUntil(timeoutMillis) {
+            runCatching { fetchSemanticsNode() }.isSuccess
+        }
+    }
+
+    private fun waitForAnyText(substring: String, timeoutMillis: Long = 15_000) {
+        composeRule.waitUntil(timeoutMillis) {
+            composeRule.onAllNodesWithText(substring, substring = true).fetchSemanticsNodes().isNotEmpty()
+        }
+    }
+
+    private fun captureWindowScreenshotWithPopups(lineup: String, name: String) {
+        val bitmap = InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot()
+            ?: error("Could not capture full-window screenshot for $name")
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val lineupDir = File(File(context.getExternalFilesDir(null), "manual_screenshots"), lineup)
+        lineupDir.mkdirs()
+        FileOutputStream(File(lineupDir, "$name.png")).use { stream ->
+            bitmap.compress(Bitmap.CompressFormat.PNG, 100, stream)
+        }
+    }
+
+    private fun signInIfNeeded(
+        baseUrl: String = "http://10.0.2.2:8003/api/v1/",
+        username: String = "testuser",
+        password: String = "testuser123"
+    ) {
+        composeRule.waitUntil(15_000) {
+            composeRule.onAllNodesWithText("Sessions").fetchSemanticsNodes().isNotEmpty() ||
+                composeRule.onAllNodesWithText("Add Instance").fetchSemanticsNodes().isNotEmpty() ||
+                composeRule.onAllNodesWithText("10.0.2.2", substring = true).fetchSemanticsNodes().isNotEmpty()
+        }
+        if (composeRule.onAllNodesWithText("Sessions").fetchSemanticsNodes().isNotEmpty()) {
+            return
+        }
+        if (composeRule.onAllNodesWithText("10.0.2.2", substring = true).fetchSemanticsNodes().isNotEmpty()) {
+            composeRule.onAllNodesWithText("10.0.2.2", substring = true).onFirst().performClick()
+            composeRule.waitUntil(15_000) {
+                composeRule.onAllNodesWithText("Sessions").fetchSemanticsNodes().isNotEmpty() ||
+                    runCatching { composeRule.onNodeWithTag("loginUsernameField").fetchSemanticsNode() }.isSuccess
+            }
+            if (composeRule.onAllNodesWithText("Sessions").fetchSemanticsNodes().isNotEmpty()) {
+                return
+            }
+        } else {
+            composeRule.onNodeWithText("Add Instance").performClick()
+            composeRule.onNodeWithTag("addInstanceBaseUrlField").assertExistsWithWait()
+            composeRule.onNodeWithTag("addInstanceBaseUrlField").performTextInput(baseUrl)
+            composeRule.onNodeWithTag("addInstanceContinueButton").performClick()
+        }
+        composeRule.onNodeWithTag("loginUsernameField").assertExistsWithWait()
+        composeRule.onNodeWithTag("loginUsernameField").performTextInput(username)
+        composeRule.onNodeWithTag("loginPasswordField").performTextInput(password)
+        composeRule.onNodeWithTag("loginSignInButton").performClick()
+    }
+}

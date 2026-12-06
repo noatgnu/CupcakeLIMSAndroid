@@ -1,0 +1,820 @@
+package info.proteo.cupcakelims.bench.ui
+
+import android.Manifest
+import android.view.KeyEvent
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowLeft
+import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.outlined.VolumeOff
+import androidx.compose.material.icons.automirrored.outlined.VolumeUp
+import androidx.compose.material.icons.outlined.CameraAlt
+import androidx.compose.material.icons.outlined.Check
+import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.Mic
+import androidx.compose.material.icons.outlined.Stop
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.VerticalDivider
+import androidx.compose.material3.adaptive.currentWindowAdaptiveInfo
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.core.content.FileProvider
+import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.window.core.layout.WindowWidthSizeClass
+import info.proteo.cupcakelims.bench.data.BenchCommandTrigger
+import info.proteo.cupcakelims.bench.data.BenchFeedbackVerbosity
+import info.proteo.cupcakelims.bench.data.BenchWakeWordSensitivity
+import info.proteo.cupcakelims.session.ui.StepTimerRow
+import info.proteo.cupcakelims.ui.text.StepTemplateRenderer
+import java.io.File
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun BenchModeScreen(
+    sessionClientId: String,
+    onBack: () -> Unit,
+    viewModel: BenchModeViewModel = hiltViewModel<BenchModeViewModel, BenchModeViewModel.Factory> {
+        it.create(sessionClientId)
+    }
+) {
+    val steps by viewModel.orderedSteps.collectAsState()
+    val annotationsByStep by viewModel.stepAnnotations.collectAsState()
+    val timeKeepers by viewModel.timeKeepers.collectAsState()
+    val isListening by viewModel.speechController.isListening.collectAsState()
+    val partialTranscript by viewModel.speechController.partialTranscript.collectAsState()
+    val audioLevel by viewModel.speechController.audioLevel.collectAsState()
+    val speechError by viewModel.speechController.lastError.collectAsState()
+    val wakeWordEnabled by viewModel.wakeWordEnabled.collectAsState()
+    val wakeWordPhrase by viewModel.wakeWordPhrase.collectAsState()
+    val wakeWordSensitivity by viewModel.wakeWordSensitivity.collectAsState()
+    val isWakeWordArmed by viewModel.wakeWordEngine.isArmed.collectAsState()
+    val wakeWordError by viewModel.wakeWordEngine.lastError.collectAsState()
+
+    val view = LocalView.current
+    val context = LocalContext.current
+
+    var pendingPhotoFile by remember { mutableStateOf<File?>(null) }
+
+    val cameraLauncher = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { saved ->
+        val file = pendingPhotoFile
+        pendingPhotoFile = null
+        if (saved && file != null && file.exists()) {
+            val bytes = runCatching { file.readBytes() }.getOrNull()
+            file.delete()
+            if (bytes != null && bytes.isNotEmpty()) {
+                viewModel.onPhotoCaptured(bytes)
+            }
+        }
+    }
+
+    val audioPermLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) {
+            viewModel.togglePushToTalk()
+        }
+    }
+
+    val wakePermLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) {
+            viewModel.setWakeWordEnabled(true)
+            viewModel.setBenchActive(true)
+        }
+    }
+
+    fun launchCameraCapture() {
+        val dir = File(context.cacheDir, "bench_photos").apply { mkdirs() }
+        val file = File(dir, "bench_${System.currentTimeMillis()}.jpg")
+        pendingPhotoFile = file
+        val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+        cameraLauncher.launch(uri)
+    }
+
+    LaunchedEffect(viewModel.photoCaptureRequested) {
+        if (viewModel.photoCaptureRequested) {
+            viewModel.consumePhotoCaptureRequest()
+            launchCameraCapture()
+        }
+    }
+
+    DisposableEffect(view) {
+        view.keepScreenOn = true
+        viewModel.setBenchActive(true)
+        viewModel.mediaButtonTrigger.activate { trigger ->
+            viewModel.handleHardwareTrigger(trigger)
+        }
+        onDispose {
+            view.keepScreenOn = false
+            viewModel.setBenchActive(false)
+            viewModel.mediaButtonTrigger.deactivate()
+            viewModel.speechController.stopListening(deliverPartial = false)
+            viewModel.audioFeedback.stopSpeaking()
+        }
+    }
+
+    val currentEntry = steps.getOrNull(viewModel.currentStepIndex)
+    val isWide = currentWindowAdaptiveInfo().windowSizeClass.windowWidthSizeClass != WindowWidthSizeClass.COMPACT
+
+    Scaffold(
+        modifier = Modifier
+            .fillMaxSize()
+            .onPreviewKeyEvent { keyEvent ->
+                if (keyEvent.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                when (keyEvent.nativeKeyEvent.keyCode) {
+                    KeyEvent.KEYCODE_DPAD_RIGHT -> {
+                        viewModel.handleHardwareTrigger(BenchCommandTrigger.NEXT_STEP)
+                        true
+                    }
+                    KeyEvent.KEYCODE_DPAD_LEFT -> {
+                        viewModel.handleHardwareTrigger(BenchCommandTrigger.PREVIOUS_STEP)
+                        true
+                    }
+                    KeyEvent.KEYCODE_SPACE, KeyEvent.KEYCODE_ENTER -> {
+                        viewModel.handleHardwareTrigger(BenchCommandTrigger.PUSH_TO_TALK_TOGGLE)
+                        true
+                    }
+                    KeyEvent.KEYCODE_T -> {
+                        viewModel.handleHardwareTrigger(BenchCommandTrigger.TOGGLE_TIMER)
+                        true
+                    }
+                    KeyEvent.KEYCODE_C -> {
+                        viewModel.handleHardwareTrigger(BenchCommandTrigger.CONFIRM)
+                        true
+                    }
+                    KeyEvent.KEYCODE_ESCAPE -> {
+                        viewModel.handleHardwareTrigger(BenchCommandTrigger.CANCEL)
+                        true
+                    }
+                    else -> false
+                }
+            },
+        topBar = {
+            TopAppBar(
+                title = { Text("Bench Mode") },
+                navigationIcon = {
+                    IconButton(onClick = onBack) {
+                        Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Back")
+                    }
+                },
+                actions = {
+                    var menuOpen by remember { mutableStateOf(false) }
+                    Box {
+                        IconButton(onClick = { menuOpen = true }) {
+                            Icon(
+                                if (viewModel.verbosity == BenchFeedbackVerbosity.QUIET) {
+                                    Icons.AutoMirrored.Outlined.VolumeOff
+                                } else {
+                                    Icons.AutoMirrored.Outlined.VolumeUp
+                                },
+                                contentDescription = "Audio feedback"
+                            )
+                        }
+                        DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                            BenchFeedbackVerbosity.entries.forEach { option ->
+                                DropdownMenuItem(
+                                    text = {
+                                        Text(if (option == viewModel.verbosity) "• ${option.label}" else option.label)
+                                    },
+                                    onClick = {
+                                        menuOpen = false
+                                        viewModel.onVerbosityChange(option)
+                                    }
+                                )
+                            }
+                            HorizontalDivider()
+                            DropdownMenuItem(
+                                text = {
+                                    Text(
+                                        if (!viewModel.isWakeWordModelDownloaded) {
+                                            "Wake Word (download in Settings)"
+                                        } else if (wakeWordEnabled) {
+                                            "✓ Wake Word (\"$wakeWordPhrase\")"
+                                        } else {
+                                            "Enable Wake Word (\"$wakeWordPhrase\")"
+                                        }
+                                    )
+                                },
+                                enabled = viewModel.isWakeWordModelDownloaded,
+                                onClick = {
+                                    menuOpen = false
+                                    if (!wakeWordEnabled && !viewModel.wakeWordEngine.hasRecordPermission()) {
+                                        wakePermLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                                    } else {
+                                        viewModel.setWakeWordEnabled(!wakeWordEnabled)
+                                    }
+                                }
+                            )
+                            BenchWakeWordSensitivity.entries.forEach { preset ->
+                                DropdownMenuItem(
+                                    text = {
+                                        Text(if (preset == wakeWordSensitivity) "• ${preset.label}" else preset.label)
+                                    },
+                                    onClick = {
+                                        menuOpen = false
+                                        viewModel.setWakeWordSensitivity(preset)
+                                    }
+                                )
+                            }
+                        }
+                    }
+                }
+            )
+        }
+    ) { padding ->
+        Column(modifier = Modifier.fillMaxSize().padding(padding)) {
+            if (currentEntry != null) {
+                val step = currentEntry.step
+                val renderedInstructions = remember(step.stepDescription, viewModel.currentStepReagents) {
+                    StepTemplateRenderer.renderAnnotated(step.stepDescription, viewModel.currentStepReagents)
+                }
+                val stepNotes = annotationsByStep[step.clientId].orEmpty().take(3)
+
+                if (isWide) {
+                    Row(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                        LazyColumn(
+                            modifier = Modifier.weight(1f).fillMaxHeight().padding(horizontal = 20.dp),
+                            verticalArrangement = Arrangement.spacedBy(14.dp)
+                        ) {
+                            item {
+                                Spacer(Modifier.height(6.dp))
+                                BenchStepHeader(
+                                    sectionTitle = currentEntry.sectionTitle,
+                                    stepIndex = viewModel.currentStepIndex,
+                                    totalSteps = steps.size,
+                                    onPrevious = { viewModel.goToPreviousStep() },
+                                    onNext = { viewModel.goToNextStep() }
+                                )
+                            }
+                            item {
+                                BenchInstructionsCard(
+                                    instructions = renderedInstructions,
+                                    isWide = true
+                                )
+                            }
+                            if (viewModel.currentStepReagents.isNotEmpty()) {
+                                item {
+                                    BenchReagentsCard(reagents = viewModel.currentStepReagents)
+                                }
+                            }
+                            item {
+                                Card(modifier = Modifier.fillMaxWidth()) {
+                                    Box(modifier = Modifier.padding(8.dp)) {
+                                        StepTimerRow(
+                                            stepDurationSeconds = step.stepDuration?.takeIf { it > 0 } ?: 60,
+                                            timeKeeper = timeKeepers[step.clientId],
+                                            onStart = { viewModel.startTimer() },
+                                            onStop = { id -> viewModel.stopTimer(id) },
+                                            onReset = { id -> viewModel.resetTimer(id) }
+                                        )
+                                    }
+                                }
+                            }
+                            viewModel.pendingConfirmation?.let { pending ->
+                                item {
+                                    BenchConfirmationCard(
+                                        promptText = pending.promptText,
+                                        onConfirm = { viewModel.commitPendingConfirmation() },
+                                        onCancel = { viewModel.cancelPendingConfirmation() }
+                                    )
+                                }
+                            }
+                            item { Spacer(Modifier.height(8.dp)) }
+                        }
+
+                        VerticalDivider()
+
+                        LazyColumn(
+                            modifier = Modifier
+                                .width(340.dp)
+                                .fillMaxHeight()
+                                .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.22f))
+                                .padding(horizontal = 16.dp),
+                            verticalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            item { Spacer(Modifier.height(6.dp)) }
+                            item {
+                                BenchStatusCard(
+                                    isListening = isListening,
+                                    isWakeWordArmed = isWakeWordArmed,
+                                    wakeWordEnabled = wakeWordEnabled,
+                                    wakeWordPhrase = wakeWordPhrase,
+                                    isWakeWordModelDownloaded = viewModel.isWakeWordModelDownloaded,
+                                    statusBanner = viewModel.statusBanner,
+                                    audioLevel = audioLevel,
+                                    partialTranscript = partialTranscript,
+                                    speechError = speechError,
+                                    wakeWordError = wakeWordError
+                                )
+                            }
+                            item { BenchHotkeysCard() }
+                            if (stepNotes.isNotEmpty()) {
+                                item {
+                                    Text("RECENT STEP NOTES", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.secondary)
+                                }
+                                items(stepNotes, key = { it.clientId }) { note ->
+                                    Surface(
+                                        shape = RoundedCornerShape(8.dp),
+                                        tonalElevation = 1.dp,
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Text(
+                                            note.annotationText?.takeIf { it.isNotBlank() }
+                                                ?: note.transcription?.takeIf { it.isNotBlank() }
+                                                ?: "[${note.annotationType}]",
+                                            modifier = Modifier.padding(10.dp),
+                                            style = MaterialTheme.typography.bodyMedium
+                                        )
+                                    }
+                                }
+                            }
+                            if (viewModel.auditLog.isNotEmpty()) {
+                                item {
+                                    Text("VOICE & COMMAND LOG", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.secondary)
+                                }
+                                items(viewModel.auditLog.take(5), key = { it.id }) { entry ->
+                                    Column {
+                                        Text("\"${entry.transcript}\"", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.secondary)
+                                        Text(
+                                            entry.summary,
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            color = if (entry.isError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface
+                                        )
+                                    }
+                                }
+                            }
+                            item { Spacer(Modifier.height(8.dp)) }
+                        }
+                    }
+                } else {
+                    LazyColumn(
+                        modifier = Modifier.weight(1f).fillMaxWidth().padding(horizontal = 16.dp),
+                        verticalArrangement = Arrangement.spacedBy(14.dp)
+                    ) {
+                        item {
+                            Spacer(Modifier.height(4.dp))
+                            BenchStepHeader(
+                                sectionTitle = currentEntry.sectionTitle,
+                                stepIndex = viewModel.currentStepIndex,
+                                totalSteps = steps.size,
+                                onPrevious = { viewModel.goToPreviousStep() },
+                                onNext = { viewModel.goToNextStep() }
+                            )
+                        }
+                        item {
+                            BenchInstructionsCard(
+                                instructions = renderedInstructions,
+                                isWide = false
+                            )
+                        }
+                        if (viewModel.currentStepReagents.isNotEmpty()) {
+                            item {
+                                BenchReagentsCard(reagents = viewModel.currentStepReagents)
+                            }
+                        }
+                        item {
+                            Card(modifier = Modifier.fillMaxWidth()) {
+                                Box(modifier = Modifier.padding(8.dp)) {
+                                    StepTimerRow(
+                                        stepDurationSeconds = step.stepDuration?.takeIf { it > 0 } ?: 60,
+                                        timeKeeper = timeKeepers[step.clientId],
+                                        onStart = { viewModel.startTimer() },
+                                        onStop = { id -> viewModel.stopTimer(id) },
+                                        onReset = { id -> viewModel.resetTimer(id) }
+                                    )
+                                }
+                            }
+                        }
+                        viewModel.pendingConfirmation?.let { pending ->
+                            item {
+                                BenchConfirmationCard(
+                                    promptText = pending.promptText,
+                                    onConfirm = { viewModel.commitPendingConfirmation() },
+                                    onCancel = { viewModel.cancelPendingConfirmation() }
+                                )
+                            }
+                        }
+                        item {
+                            BenchStatusCard(
+                                isListening = isListening,
+                                isWakeWordArmed = isWakeWordArmed,
+                                wakeWordEnabled = wakeWordEnabled,
+                                wakeWordPhrase = wakeWordPhrase,
+                                isWakeWordModelDownloaded = viewModel.isWakeWordModelDownloaded,
+                                statusBanner = viewModel.statusBanner,
+                                audioLevel = audioLevel,
+                                partialTranscript = partialTranscript,
+                                speechError = speechError,
+                                wakeWordError = wakeWordError
+                            )
+                        }
+                        if (stepNotes.isNotEmpty()) {
+                            item {
+                                Text("RECENT STEP NOTES", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.secondary)
+                            }
+                            items(stepNotes, key = { it.clientId }) { note ->
+                                Surface(
+                                    shape = RoundedCornerShape(8.dp),
+                                    tonalElevation = 1.dp,
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Text(
+                                        note.annotationText?.takeIf { it.isNotBlank() }
+                                            ?: note.transcription?.takeIf { it.isNotBlank() }
+                                            ?: "[${note.annotationType}]",
+                                        modifier = Modifier.padding(10.dp),
+                                        style = MaterialTheme.typography.bodyMedium
+                                    )
+                                }
+                            }
+                        }
+                        if (viewModel.auditLog.isNotEmpty()) {
+                            item {
+                                Text("VOICE & COMMAND LOG", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.secondary)
+                            }
+                            items(viewModel.auditLog.take(5), key = { it.id }) { entry ->
+                                Column {
+                                    Text("\"${entry.transcript}\"", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.secondary)
+                                    Text(
+                                        entry.summary,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = if (entry.isError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface
+                                    )
+                                }
+                            }
+                        }
+                        item { Spacer(Modifier.height(8.dp)) }
+                    }
+                }
+            } else {
+                Box(modifier = Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                    Text("No protocol steps in this session.", color = MaterialTheme.colorScheme.secondary)
+                }
+            }
+
+            HorizontalDivider()
+            if (isWide) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    OutlinedTextField(
+                        value = viewModel.manualCommandText,
+                        onValueChange = viewModel::onManualCommandChange,
+                        modifier = Modifier.weight(1f).testTag("benchCommandField"),
+                        singleLine = true,
+                        placeholder = { Text("Command (e.g. \"Start timer\", \"Note: ...\")") }
+                    )
+                    Button(
+                        onClick = { viewModel.submitManualCommand() },
+                        enabled = viewModel.manualCommandText.isNotBlank()
+                    ) {
+                        Text("Run")
+                    }
+                    Button(
+                        onClick = {
+                            if (viewModel.speechController.hasRecordPermission()) {
+                                viewModel.togglePushToTalk()
+                            } else {
+                                audioPermLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                            }
+                        },
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = if (isListening) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
+                        )
+                    ) {
+                        Icon(if (isListening) Icons.Outlined.Stop else Icons.Outlined.Mic, contentDescription = null)
+                        Spacer(Modifier.width(6.dp))
+                        Text(if (isListening) "Stop Listening" else "Speak (Space)")
+                    }
+                    OutlinedButton(onClick = { launchCameraCapture() }) {
+                        Icon(Icons.Outlined.CameraAlt, contentDescription = "Take photo")
+                    }
+                }
+            } else {
+                Column(modifier = Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        OutlinedTextField(
+                            value = viewModel.manualCommandText,
+                            onValueChange = viewModel::onManualCommandChange,
+                            modifier = Modifier.weight(1f).testTag("benchCommandField"),
+                            singleLine = true,
+                            placeholder = { Text("Command (e.g. \"Start timer\", \"Note: ...\")") }
+                        )
+                        Button(
+                            onClick = { viewModel.submitManualCommand() },
+                            enabled = viewModel.manualCommandText.isNotBlank()
+                        ) {
+                            Text("Run")
+                        }
+                    }
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Button(
+                            onClick = {
+                                if (viewModel.speechController.hasRecordPermission()) {
+                                    viewModel.togglePushToTalk()
+                                } else {
+                                    audioPermLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                                }
+                            },
+                            modifier = Modifier.weight(1f).height(58.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = if (isListening) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
+                            )
+                        ) {
+                            Icon(if (isListening) Icons.Outlined.Stop else Icons.Outlined.Mic, contentDescription = null)
+                            Spacer(Modifier.width(8.dp))
+                            Text(
+                                if (isListening) "Stop Listening" else "Tap to Speak Command",
+                                style = MaterialTheme.typography.titleMedium
+                            )
+                        }
+                        OutlinedButton(
+                            onClick = { launchCameraCapture() },
+                            modifier = Modifier.height(58.dp)
+                        ) {
+                            Icon(Icons.Outlined.CameraAlt, contentDescription = "Take photo")
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun BenchStepHeader(
+    sectionTitle: String,
+    stepIndex: Int,
+    totalSteps: Int,
+    onPrevious: () -> Unit,
+    onNext: () -> Unit
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                sectionTitle,
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.secondary
+            )
+            Text(
+                "Step ${stepIndex + 1} of $totalSteps",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold
+            )
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(onClick = onPrevious, enabled = stepIndex > 0) {
+                Icon(Icons.AutoMirrored.Outlined.KeyboardArrowLeft, contentDescription = "Previous step")
+            }
+            OutlinedButton(onClick = onNext, enabled = stepIndex < totalSteps - 1) {
+                Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, contentDescription = "Next step")
+            }
+        }
+    }
+}
+
+@Composable
+private fun BenchInstructionsCard(
+    instructions: androidx.compose.ui.text.AnnotatedString,
+    isWide: Boolean
+) {
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(12.dp),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        color = MaterialTheme.colorScheme.surface
+    ) {
+        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(
+                "INSTRUCTIONS",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.secondary
+            )
+            if (instructions.text.isBlank()) {
+                Text(
+                    "No instructions provided",
+                    style = MaterialTheme.typography.bodyLarge,
+                    fontStyle = FontStyle.Italic,
+                    color = MaterialTheme.colorScheme.secondary
+                )
+            } else {
+                Text(
+                    text = instructions,
+                    style = if (isWide) MaterialTheme.typography.headlineSmall else MaterialTheme.typography.titleLarge
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun BenchReagentsCard(reagents: List<info.proteo.cupcakelims.protocol.data.StepReagentEntity>) {
+    Card(modifier = Modifier.fillMaxWidth()) {
+        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text("REAGENTS REQUIRED", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.secondary)
+            reagents.forEach { sr ->
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(sr.reagentName, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold)
+                    Text(
+                        "Quantity: ${StepTemplateRenderer.formatQuantity(sr.quantity)} ${sr.reagentUnit}",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.secondary
+                    )
+                    if (sr.scalable) {
+                        val scaled = sr.quantity * sr.scalableFactor
+                        Text(
+                            "Scalable (factor ${StepTemplateRenderer.formatQuantity(sr.scalableFactor)}): ${StepTemplateRenderer.formatQuantity(scaled)} ${sr.reagentUnit}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun BenchConfirmationCard(
+    promptText: String,
+    onConfirm: () -> Unit,
+    onCancel: () -> Unit
+) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.tertiaryContainer)
+    ) {
+        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text(promptText, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Button(onClick = onConfirm, modifier = Modifier.weight(1f)) {
+                    Icon(Icons.Outlined.Check, contentDescription = null)
+                    Spacer(Modifier.width(6.dp))
+                    Text("Confirm")
+                }
+                OutlinedButton(onClick = onCancel, modifier = Modifier.weight(1f)) {
+                    Icon(Icons.Outlined.Close, contentDescription = null)
+                    Spacer(Modifier.width(6.dp))
+                    Text("Cancel")
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun BenchStatusCard(
+    isListening: Boolean,
+    isWakeWordArmed: Boolean,
+    wakeWordEnabled: Boolean,
+    wakeWordPhrase: String,
+    isWakeWordModelDownloaded: Boolean,
+    statusBanner: String,
+    audioLevel: Float,
+    partialTranscript: String,
+    speechError: String?,
+    wakeWordError: String?
+) {
+    Card(modifier = Modifier.fillMaxWidth()) {
+        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Box(
+                    modifier = Modifier
+                        .size(10.dp)
+                        .background(
+                            when {
+                                isListening -> Color.Red
+                                isWakeWordArmed -> Color(0xFF00796B)
+                                else -> Color(0xFF2E7D32)
+                            },
+                            CircleShape
+                        )
+                )
+                Text(
+                    if (isListening) "Listening…" else statusBanner,
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.Medium
+                )
+            }
+            if (wakeWordEnabled) {
+                Text(
+                    when {
+                        isWakeWordArmed -> "Wake word armed: say \"$wakeWordPhrase\""
+                        isWakeWordModelDownloaded -> "Wake word paused while busy"
+                        else -> "Download wake-word model in Settings -> Transcription"
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.secondary
+                )
+            }
+            wakeWordError?.let { err ->
+                Text(err, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+            }
+            if (isListening) {
+                LinearProgressIndicator(progress = { audioLevel }, modifier = Modifier.fillMaxWidth())
+                if (partialTranscript.isNotBlank()) {
+                    Text(partialTranscript, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.secondary)
+                }
+            }
+            speechError?.let { err ->
+                Text(err, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+            }
+        }
+    }
+}
+
+@Composable
+private fun BenchHotkeysCard() {
+    Card(modifier = Modifier.fillMaxWidth()) {
+        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text("HOTKEYS", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.secondary)
+            BenchHotkeyRow("← / →", "Previous / Next step")
+            BenchHotkeyRow("Space", "Start / Stop voice")
+            BenchHotkeyRow("T", "Start / Pause timer")
+            BenchHotkeyRow("C / Esc", "Confirm / Cancel")
+        }
+    }
+}
+
+@Composable
+private fun BenchHotkeyRow(keys: String, action: String) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        Surface(shape = RoundedCornerShape(4.dp), tonalElevation = 2.dp) {
+            Text(
+                keys,
+                style = MaterialTheme.typography.labelSmall,
+                fontFamily = FontFamily.Monospace,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+            )
+        }
+        Text(action, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.secondary)
+    }
+}

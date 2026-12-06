@@ -66,7 +66,14 @@ class InstrumentRepositoryTest {
         val apiClientProvider = ApiClientProvider(OkHttpClient(), json)
         val outboxRepository = OutboxRepository(databaseProvider)
 
-        repository = InstrumentRepository(apiClientProvider, databaseProvider, secureTokenStore, knownInstanceStore, outboxRepository)
+        repository = InstrumentRepository(
+            apiClientProvider,
+            databaseProvider,
+            secureTokenStore,
+            knownInstanceStore,
+            outboxRepository,
+            mockk(relaxed = true)
+        )
     }
 
     @After

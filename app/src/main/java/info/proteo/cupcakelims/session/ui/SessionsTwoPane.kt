@@ -20,6 +20,7 @@ fun SessionsTwoPane(
     onCreateSession: () -> Unit,
     onEditSession: (String) -> Unit,
     onOpenFolders: (String) -> Unit,
+    onOpenBenchMode: (String) -> Unit = {},
     onManageAccess: (Long) -> Unit,
     onExportToProtocolsIO: (Long) -> Unit
 ) {
@@ -42,6 +43,7 @@ fun SessionsTwoPane(
                 onEdit = { onEditSession(clientId) },
                 onDeleted = { selected = null },
                 onOpenFolders = { onOpenFolders(clientId) },
+                onOpenBenchMode = { onOpenBenchMode(clientId) },
                 onManageAccess = onManageAccess,
                 onExportToProtocolsIO = onExportToProtocolsIO
             )

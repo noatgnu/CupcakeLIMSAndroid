@@ -17,6 +17,7 @@ import info.proteo.cupcakelims.auth.ui.AddInstanceScreen
 import info.proteo.cupcakelims.auth.ui.HomeScreen
 import info.proteo.cupcakelims.auth.ui.InstanceListScreen
 import info.proteo.cupcakelims.auth.ui.LoginScreen
+import info.proteo.cupcakelims.bench.ui.BenchModeScreen
 import info.proteo.cupcakelims.instrument.ui.CreateInstrumentScreen
 import info.proteo.cupcakelims.instrument.ui.InstrumentDetailScreen
 import info.proteo.cupcakelims.instrument.ui.InstrumentListScreen
@@ -85,7 +86,8 @@ fun CupcakeNavHost(navController: NavHostController = rememberNavController()) {
                     navController.navigate(LoginRoute(instanceId)) {
                         popUpTo(AddInstanceRoute) { inclusive = true }
                     }
-                }
+                },
+                onBack = { navController.popBackStack() }
             )
         }
 
@@ -111,6 +113,7 @@ fun CupcakeNavHost(navController: NavHostController = rememberNavController()) {
                 onManageSessionAccess = { serverId -> navController.navigate(AccessManagementRoute("session", serverId)) },
                 onExportSessionToProtocolsIO = { serverId -> navController.navigate(ProtocolsIOSessionExportRoute(serverId)) },
                 onOpenSessionFolders = { clientId -> navController.navigate(AnnotationFoldersRoute(clientId)) },
+                onOpenBenchMode = { clientId -> navController.navigate(BenchModeRoute(clientId)) },
                 onCreateJob = { navController.navigate(CreateJobRoute) },
                 onOpenStorageLocation = { serverId -> navController.navigate(StorageLocationRoute(serverId)) },
                 onCreateStorageLocation = { parentServerId ->
@@ -188,6 +191,7 @@ fun CupcakeNavHost(navController: NavHostController = rememberNavController()) {
                 onCreateSession = { navController.navigate(CreateSessionRoute) },
                 onEditSession = { clientId -> navController.navigate(EditSessionRoute(clientId)) },
                 onOpenFolders = { clientId -> navController.navigate(AnnotationFoldersRoute(clientId)) },
+                onOpenBenchMode = { clientId -> navController.navigate(BenchModeRoute(clientId)) },
                 onManageAccess = { serverId -> navController.navigate(AccessManagementRoute("session", serverId)) },
                 onExportToProtocolsIO = { serverId -> navController.navigate(ProtocolsIOSessionExportRoute(serverId)) }
             )
@@ -216,6 +220,7 @@ fun CupcakeNavHost(navController: NavHostController = rememberNavController()) {
                 onEdit = { navController.navigate(EditSessionRoute(route.clientId)) },
                 onDeleted = { navController.popBackStack(SessionListRoute, inclusive = false) },
                 onOpenFolders = { navController.navigate(AnnotationFoldersRoute(route.clientId)) },
+                onOpenBenchMode = { navController.navigate(BenchModeRoute(route.clientId)) },
                 onManageAccess = { serverId -> navController.navigate(AccessManagementRoute("session", serverId)) },
                 onExportToProtocolsIO = { serverId -> navController.navigate(ProtocolsIOSessionExportRoute(serverId)) }
             )
@@ -231,6 +236,15 @@ fun CupcakeNavHost(navController: NavHostController = rememberNavController()) {
         composable<AnnotationFoldersRoute> { backStackEntry ->
             val route = backStackEntry.toRoute<AnnotationFoldersRoute>()
             AnnotationFoldersTwoPane(
+                sessionClientId = route.sessionClientId,
+                initialFolderId = route.folderId,
+                onBack = { navController.popBackStack() }
+            )
+        }
+
+        composable<BenchModeRoute> { backStackEntry ->
+            val route = backStackEntry.toRoute<BenchModeRoute>()
+            BenchModeScreen(
                 sessionClientId = route.sessionClientId,
                 onBack = { navController.popBackStack() }
             )
@@ -421,6 +435,7 @@ fun CupcakeNavHost(navController: NavHostController = rememberNavController()) {
         composable<StorageLocationRoute> { backStackEntry ->
             val route = backStackEntry.toRoute<StorageLocationRoute>()
             StorageTwoPane(
+                initialParentServerId = route.parentServerId,
                 onBack = { navController.popBackStack() },
                 onCreateLocation = { parentServerId -> navController.navigate(CreateStorageLocationRoute(parentServerId)) },
                 onEditLocation = { parentServerId, editingServerId ->

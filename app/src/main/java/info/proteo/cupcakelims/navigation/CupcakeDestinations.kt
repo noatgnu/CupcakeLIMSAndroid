@@ -48,6 +48,9 @@ data class EditSessionRoute(val clientId: String)
 data class AnnotationFoldersRoute(val sessionClientId: String, val folderId: Long? = null)
 
 @Serializable
+data class BenchModeRoute(val sessionClientId: String)
+
+@Serializable
 data object JobListRoute
 
 @Serializable

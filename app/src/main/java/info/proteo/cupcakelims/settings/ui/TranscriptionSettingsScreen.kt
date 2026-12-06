@@ -37,6 +37,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
+import info.proteo.cupcakelims.bench.data.BenchWakeWordSensitivity
 import info.proteo.cupcakelims.transcription.data.SpokenLanguages
 import info.proteo.cupcakelims.transcription.data.TranscriptionEngineKind
 
@@ -52,6 +53,10 @@ fun TranscriptionSettingsScreen(
     val activeInstanceId by viewModel.activeInstanceId.collectAsState()
     val instanceOverrideEnabled by viewModel.instanceOverrideEnabled.collectAsState()
     val instanceEngineKind by viewModel.instanceEngineKind.collectAsState()
+    val wakeWordEnabled by viewModel.wakeWordEnabled.collectAsState()
+    val wakeWordPhrase by viewModel.wakeWordPhrase.collectAsState()
+    val wakeWordSensitivity by viewModel.wakeWordSensitivity.collectAsState()
+    var wakePhraseDraft by remember(wakeWordPhrase) { mutableStateOf(wakeWordPhrase) }
 
     LaunchedEffect(Unit) {
         viewModel.refreshModels()
@@ -194,6 +199,77 @@ fun TranscriptionSettingsScreen(
                             enabled = row.progress == null
                         ) { Text("Download") }
                     }
+                }
+            }
+
+            HorizontalDivider(modifier = Modifier.padding(vertical = 12.dp))
+
+            Text("Bench Mode Wake Word", style = MaterialTheme.typography.titleSmall)
+            Text(
+                "Runs completely on-device while Bench Mode is open using sherpa-onnx keyword spotting.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.secondary,
+                modifier = Modifier.padding(bottom = 8.dp)
+            )
+            viewModel.wakeWordError?.let { err ->
+                Text(err, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+            }
+            Row(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("Offline Wake-Word Model", style = MaterialTheme.typography.bodyMedium)
+                    Text(
+                        when {
+                            viewModel.wakeWordDownloadProgress != null ->
+                                "Downloading… ${(viewModel.wakeWordDownloadProgress!! * 100).toInt()}%"
+                            viewModel.wakeWordDownloaded -> "sherpa-onnx GigaSpeech KWS (~5 MB, Ready)"
+                            else -> "sherpa-onnx GigaSpeech KWS (~15 MB download)"
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.secondary
+                    )
+                }
+                if (viewModel.wakeWordDownloaded) {
+                    TextButton(onClick = viewModel::deleteWakeWordModel) { Text("Delete") }
+                } else {
+                    TextButton(
+                        onClick = viewModel::downloadWakeWordModel,
+                        enabled = viewModel.wakeWordDownloadProgress == null
+                    ) { Text("Download") }
+                }
+            }
+            Row(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    "Enable Wake Word in Bench Mode",
+                    modifier = Modifier.weight(1f),
+                    style = MaterialTheme.typography.bodyMedium
+                )
+                Switch(
+                    checked = wakeWordEnabled,
+                    onCheckedChange = viewModel::setWakeWordEnabled,
+                    enabled = viewModel.wakeWordDownloaded
+                )
+            }
+            Row(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                OutlinedTextField(
+                    value = wakePhraseDraft,
+                    onValueChange = { wakePhraseDraft = it },
+                    label = { Text("Wake phrase (e.g. Hey Cupcake)") },
+                    singleLine = true,
+                    modifier = Modifier.weight(1f)
+                )
+                TextButton(
+                    onClick = { viewModel.setWakeWordPhrase(wakePhraseDraft) },
+                    enabled = wakePhraseDraft.isNotBlank() && wakePhraseDraft.trim() != wakeWordPhrase
+                ) { Text("Save") }
+            }
+            Text("Sensitivity", style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(top = 6.dp))
+            BenchWakeWordSensitivity.entries.forEach { preset ->
+                Row(modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp)) {
+                    FilterChip(
+                        selected = wakeWordSensitivity == preset,
+                        onClick = { viewModel.setWakeWordSensitivity(preset) },
+                        label = { Text(preset.label) }
+                    )
                 }
             }
 

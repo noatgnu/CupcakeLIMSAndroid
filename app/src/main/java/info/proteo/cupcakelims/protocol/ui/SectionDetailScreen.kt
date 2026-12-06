@@ -45,10 +45,12 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.Modifier
-import info.proteo.cupcakelims.ui.text.HtmlText
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import info.proteo.cupcakelims.protocol.data.ProtocolStepEntity
+import info.proteo.cupcakelims.protocol.data.StepReagentEntity
+import info.proteo.cupcakelims.ui.text.StepTemplateRenderer
+import kotlinx.coroutines.flow.emptyFlow
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -78,15 +80,16 @@ fun SectionDetailScreen(
             LazyColumn(modifier = Modifier.fillMaxWidth().weight(1f, fill = true)) {
                 val steps = sectionWithSteps?.steps.orEmpty().sortedBy { it.order }
                 items(steps, key = { it.clientId }) { step ->
+                    val reagents by viewModel.stepReagents(step.clientId)
+                        .collectAsState(initial = emptyList())
                     StepRow(
                         step,
                         isSignedIn,
+                        reagents,
                         onEdit = { viewModel.openEditStepDialog(step) },
                         onDelete = { viewModel.deleteStep(step.clientId) },
                         onAttachReagent = { viewModel.openAttachReagentDialog(step.clientId) }
                     )
-                    val reagents by viewModel.stepReagents(step.clientId)
-                        .collectAsState(initial = emptyList())
                     reagents.forEach { reagent ->
                         ListItem(
                             headlineContent = {
@@ -139,6 +142,9 @@ fun SectionDetailScreen(
 
     if (viewModel.showAddStepDialog) {
         val isEditing = viewModel.editingStepClientId != null
+        var isShowingInsertReagentPicker by remember { mutableStateOf(false) }
+        val editingReagents by (viewModel.editingStepClientId?.let { viewModel.stepReagents(it) } ?: emptyFlow())
+            .collectAsState(initial = emptyList())
         AlertDialog(
             onDismissRequest = viewModel::dismissAddStepDialog,
             title = { Text(if (isEditing) "Edit Step" else "Add Step") },
@@ -150,6 +156,13 @@ fun SectionDetailScreen(
                         label = { Text("Description") },
                         modifier = Modifier.fillMaxWidth()
                     )
+                    TextButton(
+                        onClick = { isShowingInsertReagentPicker = true },
+                        modifier = Modifier.semantics { contentDescription = "insertReagentTokenButton" }
+                    ) {
+                        Icon(Icons.Outlined.Science, contentDescription = null)
+                        Text("Insert Reagent")
+                    }
                     OutlinedTextField(
                         value = viewModel.newStepMinutes,
                         onValueChange = viewModel::onNewStepMinutesChange,
@@ -162,13 +175,85 @@ fun SectionDetailScreen(
             confirmButton = {
                 TextButton(
                     onClick = viewModel::saveStep,
-                    enabled = viewModel.newStepDescription.isNotBlank() && !viewModel.isSaving
+                    enabled = viewModel.newStepDescription.text.isNotBlank() && !viewModel.isSaving
                 ) { Text(if (isEditing) "Save" else "Add") }
             },
             dismissButton = {
                 TextButton(onClick = viewModel::dismissAddStepDialog) { Text("Cancel") }
             }
         )
+        if (isShowingInsertReagentPicker) {
+            InsertReagentTokenDialog(
+                reagents = editingReagents,
+                onInsert = { token ->
+                    viewModel.insertReagentToken(token)
+                    isShowingInsertReagentPicker = false
+                },
+                onDismiss = { isShowingInsertReagentPicker = false }
+            )
+        }
+    }
+}
+
+@Composable
+private fun InsertReagentTokenDialog(
+    reagents: List<StepReagentEntity>,
+    onInsert: (String) -> Unit,
+    onDismiss: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Insert Reagent") },
+        text = {
+            Column(
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+                modifier = Modifier.verticalScroll(rememberScrollState())
+            ) {
+                if (reagents.isEmpty()) {
+                    Text(
+                        "No reagents attached to this step yet.",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                reagents.forEach { reagent ->
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text(reagent.reagentName, style = MaterialTheme.typography.titleSmall)
+                        val id = reagent.serverId
+                        if (id == null) {
+                            Text(
+                                "Syncing… available once this reagent finishes syncing.",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        } else {
+                            ReagentTokenOption("Name", "%$id.name%", onInsert)
+                            ReagentTokenOption("Quantity", "%$id.quantity%", onInsert)
+                            if (reagent.scalable) {
+                                ReagentTokenOption("Scaled Quantity", "%$id.scaled_quantity%", onInsert)
+                            }
+                            ReagentTokenOption("Unit", "%$id.unit%", onInsert)
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) { Text("Close") }
+        }
+    )
+}
+
+@Composable
+private fun ReagentTokenOption(title: String, token: String, onInsert: (String) -> Unit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable { onInsert(token) }
+            .semantics { contentDescription = "reagentTokenOption_$title" },
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        Text(title)
+        Text(token, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 
@@ -238,6 +323,7 @@ private fun AttachReagentDialog(viewModel: SectionDetailViewModel) {
 private fun StepRow(
     step: ProtocolStepEntity,
     isSignedIn: Boolean,
+    reagents: List<StepReagentEntity>,
     onEdit: () -> Unit,
     onDelete: () -> Unit,
     onAttachReagent: () -> Unit
@@ -253,7 +339,7 @@ private fun StepRow(
         step.stepDuration?.let { append(" · ${it / 60} min") }
     }
     ListItem(
-        headlineContent = { HtmlText(step.stepDescription) },
+        headlineContent = { Text(StepTemplateRenderer.renderAnnotated(step.stepDescription, reagents)) },
         supportingContent = { Text(subtitle) },
         trailingContent = {
             Row {
