@@ -39,7 +39,8 @@ class SessionRepository @Inject constructor(
     private val outboxRepository: OutboxRepository,
     private val protocolRepository: ProtocolRepository,
     private val pendingAnnotationFileStorage: PendingAnnotationFileStorage,
-    private val okHttpClient: OkHttpClient
+    private val okHttpClient: OkHttpClient,
+    private val timerAlertScheduler: LocalTimerAlertScheduler
 ) {
     private fun sessionDao(instanceId: String?) = databaseProvider.databaseFor(instanceId).sessionDao()
     private fun protocolDao(instanceId: String?) = databaseProvider.databaseFor(instanceId).protocolDao()
@@ -491,15 +492,37 @@ class SessionRepository @Inject constructor(
         }
         result.onSuccess { page ->
             val dao = timeKeeperDao(instanceId)
-            dao.deleteForSession(sessionClientId)
+            val existing = dao.getForSession(sessionClientId)
+            val incomingServerIds = page.results.map { it.id }.toSet()
+            for (local in existing) {
+                val sid = local.serverId
+                if (sid != null && sid !in incomingServerIds) {
+                    dao.deleteSyncedForSession(sessionClientId)
+                    break
+                }
+            }
             for (dto in page.results) {
-                dao.upsert(dto.toEntity(instanceId, sessionClientId))
+                val stepClientId = dto.step?.let { protocolRepository.getStepByServerId(instanceId, it)?.clientId }
+                val matched = existing.firstOrNull { it.serverId == dto.id }
+                    ?: existing.firstOrNull { it.serverId == null && it.stepClientId == stepClientId }
+                dao.upsert(
+                    dto.toEntity(
+                        instanceId = instanceId,
+                        sessionClientId = sessionClientId,
+                        existingClientId = matched?.clientId
+                    )
+                )
             }
         }
     }
 
-    private suspend fun TimeKeeperDto.toEntity(instanceId: String?, sessionClientId: String): TimeKeeperEntity =
+    private suspend fun TimeKeeperDto.toEntity(
+        instanceId: String?,
+        sessionClientId: String,
+        existingClientId: String? = null
+    ): TimeKeeperEntity =
         TimeKeeperEntity(
+            clientId = existingClientId ?: UUID.randomUUID().toString(),
             serverId = id,
             sessionClientId = sessionClientId,
             stepClientId = step?.let { protocolRepository.getStepByServerId(instanceId, it)?.clientId },
@@ -515,52 +538,122 @@ class SessionRepository @Inject constructor(
         stepClientId: String,
         durationSeconds: Int
     ): Result<Unit> {
-        val baseUrl = resolveBaseUrl(instanceId)
-        val auth = authHeader(instanceId)
-        if (baseUrl == null || auth == null) return Result.failure(ApiError.Transport(IOException("Not signed in")))
-
-        val existing = timeKeeperDao(instanceId).observeForSession(sessionClientId).first()
-            .firstOrNull { it.stepClientId == stepClientId }
-        if (existing != null) return timeKeeperAction(instanceId, sessionClientId, existing.serverId, "start_timer")
-
-        val session = sessionDao(instanceId).getByClientId(sessionClientId)
-        val sessionServerId = session?.serverId
-            ?: return Result.failure(IllegalStateException("Session must be synced before timing a step"))
-        val stepServerId = protocolRepository.getStep(instanceId, stepClientId)?.serverId
-            ?: return Result.failure(IllegalStateException("Step must be synced before timing"))
-
-        return safeApiCall {
-            apiClientProvider.sessionApi(baseUrl).createTimeKeeper(
-                auth,
-                CreateTimeKeeperRequest(sessionServerId, stepServerId, durationSeconds, durationSeconds)
+        val dao = timeKeeperDao(instanceId)
+        val existing = dao.getForSession(sessionClientId).firstOrNull { it.stepClientId == stepClientId }
+        val nowIso = java.time.Instant.now().toString()
+        val updated = if (existing != null) {
+            val remaining = if (existing.currentDuration > 0) existing.currentDuration else durationSeconds
+            existing.copy(started = true, startTime = nowIso, currentDuration = remaining)
+        } else {
+            TimeKeeperEntity(
+                clientId = UUID.randomUUID().toString(),
+                serverId = null,
+                sessionClientId = sessionClientId,
+                stepClientId = stepClientId,
+                started = true,
+                startTime = nowIso,
+                currentDuration = durationSeconds,
+                originalDuration = durationSeconds
             )
-        }.fold(
-            onSuccess = { dto ->
-                timeKeeperDao(instanceId).upsert(dto.toEntity(instanceId, sessionClientId))
-                timeKeeperAction(instanceId, sessionClientId, dto.id, "start_timer")
-            },
-            onFailure = { Result.failure(it) }
-        )
+        }
+        dao.upsert(updated)
+        timerAlertScheduler.schedule(updated.clientId, updated.currentDuration)
+        return trySyncOrEnqueueTimeKeeperAction(instanceId, updated.clientId, "start_timer")
     }
 
-    suspend fun timeKeeperAction(
+    suspend fun stopStepTimer(
         instanceId: String?,
-        sessionClientId: String,
-        serverId: Long,
+        timeKeeperClientId: String
+    ): Result<Unit> {
+        val dao = timeKeeperDao(instanceId)
+        val existing = dao.getByClientId(timeKeeperClientId) ?: return Result.success(Unit)
+        val nowMillis = System.currentTimeMillis()
+        val remaining = if (existing.started && existing.startTime != null) {
+            val startMillis = runCatching { java.time.Instant.parse(existing.startTime).toEpochMilli() }.getOrNull()
+            if (startMillis != null) {
+                val elapsed = ((nowMillis - startMillis) / 1000L).toInt()
+                (existing.currentDuration - elapsed).coerceAtLeast(0)
+            } else {
+                existing.currentDuration
+            }
+        } else {
+            existing.currentDuration
+        }
+        dao.upsert(existing.copy(started = false, startTime = null, currentDuration = remaining))
+        timerAlertScheduler.cancel(timeKeeperClientId)
+        return trySyncOrEnqueueTimeKeeperAction(instanceId, timeKeeperClientId, "stop_timer")
+    }
+
+    suspend fun resetStepTimer(
+        instanceId: String?,
+        timeKeeperClientId: String
+    ): Result<Unit> {
+        val dao = timeKeeperDao(instanceId)
+        val existing = dao.getByClientId(timeKeeperClientId) ?: return Result.success(Unit)
+        dao.upsert(existing.copy(started = false, startTime = null, currentDuration = existing.originalDuration))
+        timerAlertScheduler.cancel(timeKeeperClientId)
+        return trySyncOrEnqueueTimeKeeperAction(instanceId, timeKeeperClientId, "reset")
+    }
+
+    private suspend fun trySyncOrEnqueueTimeKeeperAction(
+        instanceId: String?,
+        timeKeeperClientId: String,
         action: String
     ): Result<Unit> {
-        val baseUrl = resolveBaseUrl(instanceId)
-        val auth = authHeader(instanceId)
-        if (baseUrl == null || auth == null) return Result.failure(ApiError.Transport(IOException("Not signed in")))
+        return try {
+            syncLocalTimeKeeperAction(instanceId, timeKeeperClientId, action)
+            Result.success(Unit)
+        } catch (_: SyncDependencyException) {
+            outboxRepository.enqueue(instanceId, OutboxOperationType.SYNC_TIME_KEEPER_ACTION, timeKeeperClientId, action)
+            Result.success(Unit)
+        } catch (_: IOException) {
+            outboxRepository.enqueue(instanceId, OutboxOperationType.SYNC_TIME_KEEPER_ACTION, timeKeeperClientId, action)
+            Result.success(Unit)
+        } catch (error: ApiError.Transport) {
+            outboxRepository.enqueue(instanceId, OutboxOperationType.SYNC_TIME_KEEPER_ACTION, timeKeeperClientId, action)
+            Result.success(Unit)
+        } catch (error: Exception) {
+            Result.failure(error)
+        }
+    }
 
-        return safeApiCall {
-            apiClientProvider.sessionApi(baseUrl).timeKeeperAction(auth, serverId, action)
-        }.fold(
-            onSuccess = { response ->
-                timeKeeperDao(instanceId).upsert(response.timeKeeper.toEntity(instanceId, sessionClientId))
-                Result.success(Unit)
-            },
-            onFailure = { Result.failure(it) }
+    suspend fun syncLocalTimeKeeperAction(
+        instanceId: String?,
+        timeKeeperClientId: String,
+        action: String
+    ) {
+        val dao = timeKeeperDao(instanceId)
+        val local = dao.getByClientId(timeKeeperClientId) ?: return
+        val baseUrl = resolveBaseUrl(instanceId) ?: throw IOException("No server configured")
+        val auth = authHeader(instanceId) ?: throw IOException("Not signed in")
+        val api = apiClientProvider.sessionApi(baseUrl)
+
+        var serverId = local.serverId
+        if (serverId == null) {
+            val sessionServerId = sessionDao(instanceId).getByClientId(local.sessionClientId)?.serverId
+                ?: throw SyncDependencyException("Waiting for session to sync first")
+            val stepServerId = local.stepClientId?.let { protocolRepository.getStep(instanceId, it)?.serverId }
+                ?: throw SyncDependencyException("Waiting for step to sync first")
+            val created = api.createTimeKeeper(
+                auth,
+                CreateTimeKeeperRequest(
+                    session = sessionServerId,
+                    step = stepServerId,
+                    currentDuration = local.currentDuration,
+                    originalDuration = local.originalDuration
+                )
+            )
+            serverId = created.id
+            dao.upsert(local.copy(serverId = created.id))
+        }
+
+        val response = api.timeKeeperAction(auth, serverId, action)
+        dao.upsert(
+            response.timeKeeper.toEntity(
+                instanceId = instanceId,
+                sessionClientId = local.sessionClientId,
+                existingClientId = local.clientId
+            )
         )
     }
 

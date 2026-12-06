@@ -40,8 +40,8 @@ fun StepTimerRow(
     stepDurationSeconds: Int,
     timeKeeper: TimeKeeperEntity?,
     onStart: () -> Unit,
-    onStop: (Long) -> Unit,
-    onReset: (Long) -> Unit
+    onStop: (String) -> Unit,
+    onReset: (String) -> Unit
 ) {
     var tick by remember { mutableIntStateOf(0) }
     LaunchedEffect(timeKeeper?.started, timeKeeper?.startTime) {
@@ -68,14 +68,14 @@ fun StepTimerRow(
             style = MaterialTheme.typography.bodyMedium
         )
         if (timeKeeper?.started == true) {
-            TextButton(onClick = { onStop(timeKeeper.serverId) }) { Text("Stop") }
+            TextButton(onClick = { onStop(timeKeeper.clientId) }) { Text("Stop") }
         } else {
             TextButton(onClick = onStart) {
                 Text(if (timeKeeper == null) "Start Timer" else "Resume")
             }
         }
         if (timeKeeper != null) {
-            TextButton(onClick = { onReset(timeKeeper.serverId) }) { Text("Reset") }
+            TextButton(onClick = { onReset(timeKeeper.clientId) }) { Text("Reset") }
         }
     }
 }

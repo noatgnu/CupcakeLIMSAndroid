@@ -1,0 +1,48 @@
+package info.proteo.cupcakelims.metadata.data
+
+import androidx.room.Dao
+import androidx.room.Entity
+import androidx.room.Insert
+import androidx.room.OnConflictStrategy
+import androidx.room.PrimaryKey
+import androidx.room.Query
+import kotlinx.serialization.Serializable
+
+@Entity(tableName = "cached_metadata_tables")
+data class CachedMetadataTableEntity(
+    @PrimaryKey val cacheKey: String,
+    val tableId: Long,
+    val payloadJson: String
+)
+
+@Dao
+interface CachedMetadataTableDao {
+    @Query("SELECT * FROM cached_metadata_tables WHERE cacheKey = :cacheKey")
+    suspend fun getByKey(cacheKey: String): CachedMetadataTableEntity?
+
+    @Query("SELECT * FROM cached_metadata_tables")
+    suspend fun getAll(): List<CachedMetadataTableEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(entity: CachedMetadataTableEntity)
+}
+
+@Serializable
+data class QueuedMetadataValueUpdatePayload(
+    val scope: String,
+    val ownerServerId: Long,
+    val columnId: Long,
+    val value: String
+)
+
+@Serializable
+data class QueuedAddMetadataColumnPayload(
+    val scope: String,
+    val ownerServerId: Long,
+    val tableId: Long,
+    val name: String,
+    val type: String,
+    val value: String? = null,
+    val ontologyType: String? = null,
+    val localColumnId: Long
+)

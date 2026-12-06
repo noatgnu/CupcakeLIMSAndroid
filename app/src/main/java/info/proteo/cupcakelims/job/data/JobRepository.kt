@@ -15,16 +15,21 @@ import info.proteo.cupcakelims.metadata.data.CreateMetadataTableTemplateRequest
 import info.proteo.cupcakelims.metadata.data.MetadataColumnDto
 import info.proteo.cupcakelims.metadata.data.GroupedColumnTemplateDto
 import info.proteo.cupcakelims.metadata.data.MetadataColumnTemplateDto
+import info.proteo.cupcakelims.metadata.data.MetadataTableCacheStore
 import info.proteo.cupcakelims.metadata.data.MetadataTableDto
 import info.proteo.cupcakelims.metadata.data.MetadataTableTemplateDto
 import info.proteo.cupcakelims.metadata.data.CreateSamplePoolRequest
 import info.proteo.cupcakelims.metadata.data.PatchMetadataColumnValueRequest
+import info.proteo.cupcakelims.metadata.data.QueuedAddMetadataColumnPayload
+import info.proteo.cupcakelims.metadata.data.QueuedMetadataValueUpdatePayload
 import info.proteo.cupcakelims.metadata.data.RemoveSamplesRequestDto
 import info.proteo.cupcakelims.metadata.data.SamplePoolDto
 import info.proteo.cupcakelims.metadata.data.SamplesRemovedResponseDto
 import info.proteo.cupcakelims.metadata.data.UpdateSamplePoolRequest
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
 import java.io.IOException
 import java.util.UUID
 import javax.inject.Inject
@@ -36,8 +41,10 @@ class JobRepository @Inject constructor(
     private val databaseProvider: CupcakeDatabaseProvider,
     private val secureTokenStore: SecureTokenStore,
     private val knownInstanceStore: KnownInstanceStore,
-    private val outboxRepository: OutboxRepository
+    private val outboxRepository: OutboxRepository,
+    private val metadataTableCacheStore: MetadataTableCacheStore
 ) {
+    private val outboxJson = Json { ignoreUnknownKeys = true }
     private fun jobDao(instanceId: String?) = databaseProvider.databaseFor(instanceId).jobDao()
 
     fun observeJobs(instanceId: String?): Flow<List<JobEntity>> = jobDao(instanceId).observeAll()
@@ -347,11 +354,29 @@ class JobRepository @Inject constructor(
     }
 
     suspend fun fetchMetadataTable(instanceId: String?, tableId: Long): Result<MetadataTableDto> {
+        val cacheKey = MetadataTableCacheStore.tableKey(tableId)
         val baseUrl = resolveBaseUrl(instanceId)
         val auth = authHeader(instanceId)
-        if (baseUrl == null || auth == null) return Result.failure(ApiError.Transport(IOException("Not signed in")))
+        if (baseUrl == null || auth == null) {
+            val cached = metadataTableCacheStore.loadTable(instanceId, cacheKey)
+            return cached?.let { Result.success(it) }
+                ?: Result.failure(ApiError.Transport(IOException("Not signed in")))
+        }
 
-        return safeApiCall { apiClientProvider.metadataApi(baseUrl).getMetadataTable(auth, tableId) }
+        return safeApiCall { apiClientProvider.metadataApi(baseUrl).getMetadataTable(auth, tableId) }.fold(
+            onSuccess = { dto ->
+                metadataTableCacheStore.saveTable(instanceId, cacheKey, dto)
+                Result.success(metadataTableCacheStore.loadTable(instanceId, cacheKey) ?: dto)
+            },
+            onFailure = { error ->
+                if (error is ApiError.Transport) {
+                    metadataTableCacheStore.loadTable(instanceId, cacheKey)?.let { Result.success(it) }
+                        ?: Result.failure(error)
+                } else {
+                    Result.failure(error)
+                }
+            }
+        )
     }
 
     suspend fun generateMetadataTableShareToken(instanceId: String?, tableId: Long): Result<String> {
@@ -381,24 +406,130 @@ class JobRepository @Inject constructor(
     }
 
     suspend fun addMetadataColumn(instanceId: String?, tableId: Long, name: String, type: String, value: String?): Result<MetadataColumnDto> {
+        val cacheKey = MetadataTableCacheStore.tableKey(tableId)
         val baseUrl = resolveBaseUrl(instanceId)
         val auth = authHeader(instanceId)
-        if (baseUrl == null || auth == null) return Result.failure(ApiError.Transport(IOException("Not signed in")))
+        if (baseUrl == null || auth == null) {
+            return queueLocalAddColumn(instanceId, cacheKey, tableId, name, type, value)
+        }
 
         return safeApiCall {
             apiClientProvider.metadataApi(baseUrl).createMetadataColumn(auth, CreateMetadataColumnRequest(tableId, name, type, value))
-        }
+        }.fold(
+            onSuccess = { dto ->
+                metadataTableCacheStore.appendServerColumn(instanceId, cacheKey, dto)
+                Result.success(dto)
+            },
+            onFailure = { error ->
+                if (error is ApiError.Transport) {
+                    queueLocalAddColumn(instanceId, cacheKey, tableId, name, type, value)
+                } else {
+                    Result.failure(error)
+                }
+            }
+        )
+    }
+
+    private suspend fun queueLocalAddColumn(
+        instanceId: String?,
+        cacheKey: String,
+        tableId: Long,
+        name: String,
+        type: String,
+        value: String?
+    ): Result<MetadataColumnDto> {
+        val localColumn = metadataTableCacheStore.applyLocalAddColumn(
+            instanceId = instanceId,
+            cacheKey = cacheKey,
+            tableId = tableId,
+            name = name,
+            type = type,
+            value = value,
+            ontologyType = null
+        )
+        val payload = QueuedAddMetadataColumnPayload(
+            scope = MetadataTableCacheStore.SCOPE_TABLE,
+            ownerServerId = tableId,
+            tableId = tableId,
+            name = name,
+            type = type,
+            value = value,
+            localColumnId = localColumn.id
+        )
+        outboxRepository.enqueue(
+            instanceId = instanceId,
+            operationType = OutboxOperationType.ADD_METADATA_COLUMN,
+            relatedClientId = UUID.randomUUID().toString(),
+            payloadJson = outboxJson.encodeToString(payload)
+        )
+        return Result.success(localColumn)
     }
 
     suspend fun updateMetadataColumnValue(instanceId: String?, columnId: Long, value: String): Result<Unit> {
+        metadataTableCacheStore.applyLocalColumnValueUpdate(instanceId, cacheKey = null, columnId = columnId, value = value)
         val baseUrl = resolveBaseUrl(instanceId)
         val auth = authHeader(instanceId)
-        if (baseUrl == null || auth == null) return Result.failure(ApiError.Transport(IOException("Not signed in")))
+        if (columnId < 0 || baseUrl == null || auth == null) {
+            enqueueColumnValueUpdate(instanceId, columnId, value)
+            return Result.success(Unit)
+        }
 
         val result = safeApiCall {
             apiClientProvider.metadataApi(baseUrl).updateMetadataColumn(auth, columnId, PatchMetadataColumnValueRequest(value))
         }
-        return result.map { }
+        return result.fold(
+            onSuccess = { Result.success(Unit) },
+            onFailure = { error ->
+                if (error is ApiError.Transport) {
+                    enqueueColumnValueUpdate(instanceId, columnId, value)
+                    Result.success(Unit)
+                } else {
+                    Result.failure(error)
+                }
+            }
+        )
+    }
+
+    private suspend fun enqueueColumnValueUpdate(instanceId: String?, columnId: Long, value: String) {
+        val payload = QueuedMetadataValueUpdatePayload(
+            scope = MetadataTableCacheStore.SCOPE_TABLE,
+            ownerServerId = 0L,
+            columnId = columnId,
+            value = value
+        )
+        outboxRepository.enqueue(
+            instanceId = instanceId,
+            operationType = OutboxOperationType.UPDATE_METADATA_COLUMN_VALUE,
+            relatedClientId = UUID.randomUUID().toString(),
+            payloadJson = outboxJson.encodeToString(payload)
+        )
+    }
+
+    suspend fun syncQueuedAddMetadataColumn(instanceId: String?, payload: QueuedAddMetadataColumnPayload): Long {
+        val baseUrl = resolveBaseUrl(instanceId) ?: throw IOException("No server configured")
+        val auth = authHeader(instanceId) ?: throw IOException("Not signed in")
+        val cacheKey = MetadataTableCacheStore.tableKey(payload.tableId)
+        val latestValue = metadataTableCacheStore.currentLocalColumnValue(instanceId, cacheKey, payload.localColumnId) ?: payload.value
+        val dto = apiClientProvider.metadataApi(baseUrl).createMetadataColumn(
+            auth,
+            CreateMetadataColumnRequest(payload.tableId, payload.name, payload.type, latestValue, payload.ontologyType)
+        )
+        metadataTableCacheStore.replaceLocalColumn(instanceId, cacheKey, payload.localColumnId, dto)
+        return dto.id
+    }
+
+    suspend fun syncQueuedUpdateMetadataColumnValue(instanceId: String?, payload: QueuedMetadataValueUpdatePayload) {
+        if (payload.columnId < 0) {
+            throw SyncDependencyException("Waiting for metadata column to sync first")
+        }
+        val baseUrl = resolveBaseUrl(instanceId) ?: throw IOException("No server configured")
+        val auth = authHeader(instanceId) ?: throw IOException("Not signed in")
+        apiClientProvider.metadataApi(baseUrl).updateMetadataColumn(
+            auth,
+            payload.columnId,
+            PatchMetadataColumnValueRequest(payload.value)
+        )
+        metadataTableCacheStore.applyLocalColumnValueUpdate(instanceId, cacheKey = null, columnId = payload.columnId, value = payload.value)
     }
 
     suspend fun removeMetadataColumn(instanceId: String?, columnId: Long): Result<Unit> {

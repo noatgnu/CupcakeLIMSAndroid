@@ -227,8 +227,8 @@ fun SessionDetailScreen(
                                     stepDurationSeconds = duration,
                                     timeKeeper = timeKeepers[step.clientId],
                                     onStart = { viewModel.startStepTimer(step.clientId, duration) },
-                                    onStop = { serverId -> viewModel.stopStepTimer(serverId) },
-                                    onReset = { serverId -> viewModel.resetStepTimer(serverId) }
+                                    onStop = { tkClientId -> viewModel.stopStepTimer(tkClientId) },
+                                    onReset = { tkClientId -> viewModel.resetStepTimer(tkClientId) }
                                 )
                             }
                             val annotations = stepAnnotations[step.clientId].orEmpty()

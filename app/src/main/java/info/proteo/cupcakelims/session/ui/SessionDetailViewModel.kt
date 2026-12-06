@@ -381,18 +381,18 @@ class SessionDetailViewModel @AssistedInject constructor(
         }
     }
 
-    fun stopStepTimer(serverId: Long) {
+    fun stopStepTimer(timeKeeperClientId: String) {
         viewModelScope.launch {
             val instanceId = activeContext.first().instanceIdOrNull()
-            sessionRepository.timeKeeperAction(instanceId, clientId, serverId, "stop_timer")
+            sessionRepository.stopStepTimer(instanceId, timeKeeperClientId)
                 .onFailure { error -> errorMessage = (error as? ApiError)?.userFacingMessage ?: error.message }
         }
     }
 
-    fun resetStepTimer(serverId: Long) {
+    fun resetStepTimer(timeKeeperClientId: String) {
         viewModelScope.launch {
             val instanceId = activeContext.first().instanceIdOrNull()
-            sessionRepository.timeKeeperAction(instanceId, clientId, serverId, "reset")
+            sessionRepository.resetStepTimer(instanceId, timeKeeperClientId)
                 .onFailure { error -> errorMessage = (error as? ApiError)?.userFacingMessage ?: error.message }
         }
     }

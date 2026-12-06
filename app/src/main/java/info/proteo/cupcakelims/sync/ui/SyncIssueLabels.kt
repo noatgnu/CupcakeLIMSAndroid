@@ -16,6 +16,11 @@ internal fun operationLabel(operationType: String): String =
         OutboxOperationType.CREATE_FILE_ANNOTATION -> "Upload attachment"
         OutboxOperationType.CREATE_PROJECT -> "Create project"
         OutboxOperationType.CREATE_STEP_REAGENT -> "Attach reagent to step"
+        OutboxOperationType.SYNC_TIME_KEEPER_ACTION -> "Sync timer"
+        OutboxOperationType.CREATE_FAVOURITE_METADATA_OPTION -> "Save favourite metadata value"
+        OutboxOperationType.DELETE_FAVOURITE_METADATA_OPTION -> "Delete favourite metadata value"
+        OutboxOperationType.UPDATE_METADATA_COLUMN_VALUE -> "Update metadata value"
+        OutboxOperationType.ADD_METADATA_COLUMN -> "Add metadata column"
         null -> "Pending change"
     }
 

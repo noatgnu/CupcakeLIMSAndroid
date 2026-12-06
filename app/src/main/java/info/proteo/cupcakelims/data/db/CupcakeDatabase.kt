@@ -13,6 +13,10 @@ import info.proteo.cupcakelims.job.data.JobDao
 import info.proteo.cupcakelims.job.data.JobEntity
 import info.proteo.cupcakelims.labgroup.data.LabGroupDao
 import info.proteo.cupcakelims.labgroup.data.LabGroupEntity
+import info.proteo.cupcakelims.metadata.data.CachedMetadataTableDao
+import info.proteo.cupcakelims.metadata.data.CachedMetadataTableEntity
+import info.proteo.cupcakelims.metadata.data.FavouriteMetadataOptionDao
+import info.proteo.cupcakelims.metadata.data.FavouriteMetadataOptionEntity
 import info.proteo.cupcakelims.protocol.data.ProtocolDao
 import info.proteo.cupcakelims.protocol.data.ProtocolEntity
 import info.proteo.cupcakelims.protocol.data.ProtocolSectionDao
@@ -57,9 +61,11 @@ import info.proteo.cupcakelims.storage.data.StoredReagentEntity
         ProjectEntity::class,
         TimeKeeperEntity::class,
         StepReagentEntity::class,
-        ProtocolRatingEntity::class
+        ProtocolRatingEntity::class,
+        FavouriteMetadataOptionEntity::class,
+        CachedMetadataTableEntity::class
     ],
-    version = 22,
+    version = 23,
     exportSchema = true
 )
 @TypeConverters(Converters::class)
@@ -85,4 +91,6 @@ abstract class CupcakeDatabase : RoomDatabase() {
     abstract fun storedReagentDao(): StoredReagentDao
     abstract fun reagentActionDao(): ReagentActionDao
     abstract fun stepAnnotationDao(): StepAnnotationDao
+    abstract fun favouriteMetadataOptionDao(): FavouriteMetadataOptionDao
+    abstract fun cachedMetadataTableDao(): CachedMetadataTableDao
 }

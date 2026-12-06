@@ -12,10 +12,15 @@ import info.proteo.cupcakelims.data.sync.OutboxRepository
 import info.proteo.cupcakelims.data.sync.SyncDependencyException
 import info.proteo.cupcakelims.metadata.data.AddMetadataColumnRequest
 import info.proteo.cupcakelims.metadata.data.MetadataColumnDto
+import info.proteo.cupcakelims.metadata.data.MetadataTableCacheStore
 import info.proteo.cupcakelims.metadata.data.MetadataTableDto
+import info.proteo.cupcakelims.metadata.data.QueuedAddMetadataColumnPayload
+import info.proteo.cupcakelims.metadata.data.QueuedMetadataValueUpdatePayload
 import info.proteo.cupcakelims.metadata.data.UpdateMetadataValueRequest
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
 import java.io.IOException
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -31,8 +36,10 @@ class InstrumentRepository @Inject constructor(
     private val databaseProvider: CupcakeDatabaseProvider,
     private val secureTokenStore: SecureTokenStore,
     private val knownInstanceStore: KnownInstanceStore,
-    private val outboxRepository: OutboxRepository
+    private val outboxRepository: OutboxRepository,
+    private val metadataTableCacheStore: MetadataTableCacheStore
 ) {
+    private val outboxJson = Json { ignoreUnknownKeys = true }
     private fun instrumentDao(instanceId: String?) = databaseProvider.databaseFor(instanceId).instrumentDao()
     private fun bookingDao(instanceId: String?) = databaseProvider.databaseFor(instanceId).bookingDao()
 
@@ -295,11 +302,28 @@ class InstrumentRepository @Inject constructor(
     }
 
     suspend fun fetchMetadataTable(instanceId: String?, serverId: Long): Result<MetadataTableDto> {
+        val cacheKey = MetadataTableCacheStore.instrumentKey(serverId)
         val baseUrl = resolveBaseUrl(instanceId)
         val auth = authHeader(instanceId)
-        if (baseUrl == null || auth == null) return Result.failure(ApiError.Transport(IOException("Not signed in")))
+        if (baseUrl == null || auth == null) {
+            return metadataTableCacheStore.loadTable(instanceId, cacheKey)?.let { Result.success(it) }
+                ?: Result.failure(ApiError.Transport(IOException("Not signed in")))
+        }
 
-        return safeApiCall { apiClientProvider.instrumentApi(baseUrl).getInstrumentMetadata(auth, serverId) }
+        return safeApiCall { apiClientProvider.instrumentApi(baseUrl).getInstrumentMetadata(auth, serverId) }.fold(
+            onSuccess = { dto ->
+                metadataTableCacheStore.saveTable(instanceId, cacheKey, dto)
+                Result.success(metadataTableCacheStore.loadTable(instanceId, cacheKey) ?: dto)
+            },
+            onFailure = { error ->
+                if (error is ApiError.Transport) {
+                    metadataTableCacheStore.loadTable(instanceId, cacheKey)?.let { Result.success(it) }
+                        ?: Result.failure(error)
+                } else {
+                    Result.failure(error)
+                }
+            }
+        )
     }
 
     suspend fun addMetadataColumn(
@@ -310,14 +334,67 @@ class InstrumentRepository @Inject constructor(
         value: String?,
         ontologyType: String? = null
     ): Result<MetadataColumnDto> {
+        val cacheKey = MetadataTableCacheStore.instrumentKey(serverId)
         val baseUrl = resolveBaseUrl(instanceId)
         val auth = authHeader(instanceId)
-        if (baseUrl == null || auth == null) return Result.failure(ApiError.Transport(IOException("Not signed in")))
+        if (baseUrl == null || auth == null) {
+            return queueLocalAddColumn(instanceId, cacheKey, serverId, name, type, value, ontologyType)
+        }
 
         return safeApiCall {
             apiClientProvider.instrumentApi(baseUrl)
                 .addInstrumentMetadataColumn(auth, serverId, AddMetadataColumnRequest(name, type, value, ontologyType))
-        }.map { it.column }
+        }.map { it.column }.fold(
+            onSuccess = { dto ->
+                metadataTableCacheStore.appendServerColumn(instanceId, cacheKey, dto)
+                Result.success(dto)
+            },
+            onFailure = { error ->
+                if (error is ApiError.Transport) {
+                    queueLocalAddColumn(instanceId, cacheKey, serverId, name, type, value, ontologyType)
+                } else {
+                    Result.failure(error)
+                }
+            }
+        )
+    }
+
+    private suspend fun queueLocalAddColumn(
+        instanceId: String?,
+        cacheKey: String,
+        serverId: Long,
+        name: String,
+        type: String,
+        value: String?,
+        ontologyType: String?
+    ): Result<MetadataColumnDto> {
+        val cachedTableId = metadataTableCacheStore.loadTable(instanceId, cacheKey)?.id ?: 0L
+        val localColumn = metadataTableCacheStore.applyLocalAddColumn(
+            instanceId = instanceId,
+            cacheKey = cacheKey,
+            tableId = cachedTableId,
+            name = name,
+            type = type,
+            value = value,
+            ontologyType = ontologyType
+        )
+        val payload = QueuedAddMetadataColumnPayload(
+            scope = MetadataTableCacheStore.SCOPE_INSTRUMENT,
+            ownerServerId = serverId,
+            tableId = cachedTableId,
+            name = name,
+            type = type,
+            value = value,
+            ontologyType = ontologyType,
+            localColumnId = localColumn.id
+        )
+        outboxRepository.enqueue(
+            instanceId = instanceId,
+            operationType = OutboxOperationType.ADD_METADATA_COLUMN,
+            relatedClientId = UUID.randomUUID().toString(),
+            payloadJson = outboxJson.encodeToString(payload)
+        )
+        return Result.success(localColumn)
     }
 
     suspend fun removeMetadataColumn(instanceId: String?, serverId: Long, columnId: Long): Result<Unit> {
@@ -329,12 +406,77 @@ class InstrumentRepository @Inject constructor(
     }
 
     suspend fun updateMetadataValue(instanceId: String?, serverId: Long, columnId: Long, value: String): Result<Unit> {
+        val cacheKey = MetadataTableCacheStore.instrumentKey(serverId)
+        metadataTableCacheStore.applyLocalColumnValueUpdate(instanceId, cacheKey, columnId, value)
         val baseUrl = resolveBaseUrl(instanceId)
         val auth = authHeader(instanceId)
-        if (baseUrl == null || auth == null) return Result.failure(ApiError.Transport(IOException("Not signed in")))
+        if (columnId < 0 || baseUrl == null || auth == null) {
+            enqueueValueUpdate(instanceId, serverId, columnId, value)
+            return Result.success(Unit)
+        }
 
         return safeApiCall {
             apiClientProvider.instrumentApi(baseUrl).updateInstrumentMetadataValue(auth, serverId, UpdateMetadataValueRequest(columnId, value))
+        }.fold(
+            onSuccess = { Result.success(Unit) },
+            onFailure = { error ->
+                if (error is ApiError.Transport) {
+                    enqueueValueUpdate(instanceId, serverId, columnId, value)
+                    Result.success(Unit)
+                } else {
+                    Result.failure(error)
+                }
+            }
+        )
+    }
+
+    private suspend fun enqueueValueUpdate(instanceId: String?, serverId: Long, columnId: Long, value: String) {
+        val payload = QueuedMetadataValueUpdatePayload(
+            scope = MetadataTableCacheStore.SCOPE_INSTRUMENT,
+            ownerServerId = serverId,
+            columnId = columnId,
+            value = value
+        )
+        outboxRepository.enqueue(
+            instanceId = instanceId,
+            operationType = OutboxOperationType.UPDATE_METADATA_COLUMN_VALUE,
+            relatedClientId = UUID.randomUUID().toString(),
+            payloadJson = outboxJson.encodeToString(payload)
+        )
+    }
+
+    suspend fun syncQueuedAddMetadataColumn(instanceId: String?, payload: QueuedAddMetadataColumnPayload): Long {
+        val baseUrl = resolveBaseUrl(instanceId) ?: throw IOException("No server configured")
+        val auth = authHeader(instanceId) ?: throw IOException("Not signed in")
+        val cacheKey = MetadataTableCacheStore.instrumentKey(payload.ownerServerId)
+        val latestValue = metadataTableCacheStore.currentLocalColumnValue(instanceId, cacheKey, payload.localColumnId) ?: payload.value
+        val dto = apiClientProvider.instrumentApi(baseUrl)
+            .addInstrumentMetadataColumn(
+                auth,
+                payload.ownerServerId,
+                AddMetadataColumnRequest(payload.name, payload.type, latestValue, payload.ontologyType)
+            )
+            .column
+        metadataTableCacheStore.replaceLocalColumn(instanceId, cacheKey, payload.localColumnId, dto)
+        return dto.id
+    }
+
+    suspend fun syncQueuedUpdateMetadataValue(instanceId: String?, payload: QueuedMetadataValueUpdatePayload) {
+        if (payload.columnId < 0) {
+            throw SyncDependencyException("Waiting for metadata column to sync first")
         }
+        val baseUrl = resolveBaseUrl(instanceId) ?: throw IOException("No server configured")
+        val auth = authHeader(instanceId) ?: throw IOException("Not signed in")
+        apiClientProvider.instrumentApi(baseUrl).updateInstrumentMetadataValue(
+            auth,
+            payload.ownerServerId,
+            UpdateMetadataValueRequest(payload.columnId, payload.value)
+        )
+        metadataTableCacheStore.applyLocalColumnValueUpdate(
+            instanceId,
+            MetadataTableCacheStore.instrumentKey(payload.ownerServerId),
+            payload.columnId,
+            payload.value
+        )
     }
 }

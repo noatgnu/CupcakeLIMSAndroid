@@ -11,6 +11,7 @@ data class OutboxEntity(
     @PrimaryKey val id: String,
     val operationType: String,
     val relatedClientId: String,
+    val payloadJson: String? = null,
     val status: String = "pending",
     val retryCount: Int = 0,
     val lastError: String? = null,
@@ -40,6 +41,9 @@ interface OutboxDao {
 
     @Query("UPDATE outbox SET status = 'failed', lastError = :error WHERE id = :id")
     suspend fun markFailed(id: String, error: String?)
+
+    @Query("UPDATE outbox SET payloadJson = :payloadJson WHERE id = :id")
+    suspend fun updatePayload(id: String, payloadJson: String)
 
     @Query("DELETE FROM outbox WHERE id = :id")
     suspend fun delete(id: String)

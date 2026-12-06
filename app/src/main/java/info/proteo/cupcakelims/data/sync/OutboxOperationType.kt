@@ -12,7 +12,12 @@ enum class OutboxOperationType(val wireValue: String) {
     CREATE_TEXT_ANNOTATION("createTextAnnotation"),
     CREATE_FILE_ANNOTATION("createFileAnnotation"),
     CREATE_PROJECT("createProject"),
-    CREATE_STEP_REAGENT("createStepReagent");
+    CREATE_STEP_REAGENT("createStepReagent"),
+    SYNC_TIME_KEEPER_ACTION("syncTimeKeeperAction"),
+    CREATE_FAVOURITE_METADATA_OPTION("createFavouriteMetadataOption"),
+    DELETE_FAVOURITE_METADATA_OPTION("deleteFavouriteMetadataOption"),
+    UPDATE_METADATA_COLUMN_VALUE("updateMetadataColumnValue"),
+    ADD_METADATA_COLUMN("addMetadataColumn");
 
     companion object {
         fun fromWireValue(value: String): OutboxOperationType =

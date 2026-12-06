@@ -70,7 +70,7 @@ class MetadataOntologySuggester @Inject constructor(
         if (baseUrl != null && auth != null) {
             val online = runCatching {
                 var dtos: List<OntologySuggestionDto> = emptyList()
-                if (columnId != null && !explicitOntologyType.isNullOrBlank()) {
+                if (columnId != null && columnId > 0 && !explicitOntologyType.isNullOrBlank()) {
                     val searchType = if (matchType == OntologyMatchType.STARTS_WITH) "istartswith" else "icontains"
                     dtos = apiClientProvider.metadataApi(baseUrl)
                         .columnOntologySuggestions(auth, columnId, trimmed, limit, searchType)
