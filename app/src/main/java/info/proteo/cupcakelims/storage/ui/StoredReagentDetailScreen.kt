@@ -1,5 +1,8 @@
 package info.proteo.cupcakelims.storage.ui
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -11,34 +14,60 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.Link
+import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.ArrowBack
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import info.proteo.cupcakelims.metadata.ui.AddMetadataFieldDialog
 import info.proteo.cupcakelims.metadata.ui.EditMetadataValueDialog
 import info.proteo.cupcakelims.metadata.ui.MetadataFieldsSection
+import info.proteo.cupcakelims.storage.data.CupcakeScanPayloadParser
 import info.proteo.cupcakelims.storage.data.ReagentActionEntity
+import info.proteo.cupcakelims.storage.data.StoredReagentEntity
+import kotlinx.coroutines.launch
+
+private fun accessSummaryText(reagent: StoredReagentEntity): String {
+    if (!reagent.shareable) return "Private"
+    if (reagent.accessAll) return "Everyone"
+    val groups = CupcakeScanPayloadParser.parseIdCsv(reagent.accessLabGroupsCsv)
+    val users = CupcakeScanPayloadParser.parseIdCsv(reagent.accessUsersCsv)
+    val parts = buildList {
+        if (groups.isNotEmpty()) add("${groups.size} lab group(s)")
+        if (users.isNotEmpty()) add("${users.size} user(s)")
+    }
+    return if (parts.isEmpty()) "Shareable (Owner only)" else parts.joinToString(", ")
+}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -50,16 +79,43 @@ fun StoredReagentDetailScreen(
         creationCallback = { factory -> factory.create(clientId) }
     )
 ) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val snackbarHostState = remember { SnackbarHostState() }
     val reagent by viewModel.reagent.collectAsState()
     val actions by viewModel.actions.collectAsState()
+    val allLocations by viewModel.allLocations.collectAsState()
+    val labGroups by viewModel.labGroups.collectAsState()
 
     Scaffold(
+        snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
             TopAppBar(
                 title = { Text(reagent?.reagentName ?: "Reagent") },
-                navigationIcon = { IconButton(onClick = onBack) {
+                navigationIcon = {
+                    IconButton(onClick = onBack) {
                         Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Back")
-                    } }
+                    }
+                },
+                actions = {
+                    if (reagent != null) {
+                        viewModel.shareUrl?.let { link ->
+                            IconButton(onClick = {
+                                val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                clipboard.setPrimaryClip(ClipData.newPlainText("Reagent Link", link))
+                                scope.launch { snackbarHostState.showSnackbar("Share link copied to clipboard") }
+                            }) {
+                                Icon(Icons.Outlined.Link, contentDescription = "Copy share link")
+                            }
+                        }
+                        IconButton(onClick = viewModel::openAccessDialog) {
+                            Icon(Icons.Outlined.Lock, contentDescription = "Manage access")
+                        }
+                        IconButton(onClick = viewModel::openEditDialog) {
+                            Icon(Icons.Outlined.Edit, contentDescription = "Edit reagent")
+                        }
+                    }
+                }
             )
         }
     ) { padding ->
@@ -68,51 +124,165 @@ fun StoredReagentDetailScreen(
             modifier = Modifier.fillMaxSize().padding(padding),
             contentAlignment = Alignment.TopCenter
         ) {
-        Column(modifier = Modifier.widthIn(max = 600.dp).fillMaxWidth().padding(16.dp).verticalScroll(rememberScrollState())) {
-            Text("Quantity: ${current.quantity} ${current.reagentUnit}", modifier = Modifier.padding(bottom = 4.dp))
-            Text(
-                "Current Quantity: ${current.currentQuantity ?: current.quantity} ${current.reagentUnit}",
-                modifier = Modifier.padding(bottom = 4.dp)
-            )
-            current.barcode?.takeIf { it.isNotBlank() }?.let {
-                Text("Barcode: $it", modifier = Modifier.padding(bottom = 4.dp))
-            }
-            current.expirationDate?.takeIf { it.isNotBlank() }?.let {
-                Text("Expires: $it", modifier = Modifier.padding(bottom = 4.dp))
-            }
-            current.notes?.takeIf { it.isNotBlank() }?.let {
-                Text(it, modifier = Modifier.padding(top = 8.dp, bottom = 8.dp))
-            }
-
-            HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
-            Text("History", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(bottom = 8.dp))
-            if (actions.isEmpty()) {
-                Text("No actions recorded.", color = MaterialTheme.colorScheme.secondary, modifier = Modifier.padding(bottom = 8.dp))
-            }
-            actions.forEach { action ->
-                ReagentActionRow(action, current.reagentUnit)
-                HorizontalDivider()
-            }
-            Button(
-                onClick = viewModel::openActionDialog,
-                modifier = Modifier.padding(top = 16.dp)
+            Column(
+                modifier = Modifier
+                    .widthIn(max = 600.dp)
+                    .fillMaxWidth()
+                    .padding(16.dp)
+                    .verticalScroll(rememberScrollState())
             ) {
-                Text("Record Action")
-            }
+                current.pngBase64?.takeIf { it.isNotBlank() }?.let { encoded ->
+                    Base64ImagePreview(
+                        pngBase64 = encoded,
+                        contentDescription = current.reagentName,
+                        modifier = Modifier.padding(bottom = 12.dp)
+                    )
+                }
+                viewModel.locationBreadcrumb?.takeIf { it.isNotBlank() }?.let { path ->
+                    Text(
+                        "Location: $path",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.secondary,
+                        modifier = Modifier.padding(bottom = 4.dp)
+                    )
+                }
+                Text("Quantity: ${current.quantity} ${current.reagentUnit}", modifier = Modifier.padding(bottom = 4.dp))
+                Text(
+                    "Current Quantity: ${current.currentQuantity ?: current.quantity} ${current.reagentUnit}",
+                    modifier = Modifier.padding(bottom = 4.dp)
+                )
+                current.molecularWeight?.let { mw ->
+                    Text("Molecular Weight: $mw g/mol", modifier = Modifier.padding(bottom = 4.dp))
+                }
+                current.barcode?.takeIf { it.isNotBlank() }?.let { code ->
+                    Text(
+                        "Barcode: $code",
+                        fontFamily = FontFamily.Monospace,
+                        modifier = Modifier.padding(bottom = 4.dp)
+                    )
+                }
+                current.expirationDate?.takeIf { it.isNotBlank() }?.let {
+                    Text("Expires: $it", modifier = Modifier.padding(bottom = 4.dp))
+                }
+                current.lowStockThreshold?.let { threshold ->
+                    Text("Low Stock Threshold: $threshold ${current.reagentUnit}", modifier = Modifier.padding(bottom = 4.dp))
+                }
+                Text(
+                    "Access: ${accessSummaryText(current)}",
+                    color = MaterialTheme.colorScheme.secondary,
+                    modifier = Modifier.padding(bottom = 4.dp)
+                )
+                current.notes?.takeIf { it.isNotBlank() }?.let {
+                    Text(it, modifier = Modifier.padding(top = 8.dp, bottom = 8.dp))
+                }
 
-            HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
-            MetadataFieldsSection(
-                metadataTableId = current.metadataTableId,
-                columns = viewModel.metadataColumns,
-                canEdit = viewModel.canEditMetadata,
-                isLoading = viewModel.isLoadingMetadata,
-                errorMessage = viewModel.metadataErrorMessage,
-                onAddField = viewModel::openAddFieldDialog,
-                onEditField = viewModel::openEditFieldDialog,
-                onDeleteField = viewModel::deleteMetadataField,
-                onColumnsChanged = { current.serverId?.let(viewModel::refreshMetadata) }
+                HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
+                Text("History", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(bottom = 8.dp))
+                if (actions.isEmpty()) {
+                    Text("No actions recorded.", color = MaterialTheme.colorScheme.secondary, modifier = Modifier.padding(bottom = 8.dp))
+                }
+                actions.forEach { action ->
+                    ReagentActionRow(action, current.reagentUnit)
+                    HorizontalDivider()
+                }
+                Button(
+                    onClick = viewModel::openActionDialog,
+                    modifier = Modifier.padding(top = 16.dp)
+                ) {
+                    Text("Record Action")
+                }
+
+                HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
+                MetadataFieldsSection(
+                    metadataTableId = current.metadataTableId,
+                    columns = viewModel.metadataColumns,
+                    canEdit = viewModel.canEditMetadata,
+                    isLoading = viewModel.isLoadingMetadata,
+                    errorMessage = viewModel.metadataErrorMessage,
+                    onAddField = viewModel::openAddFieldDialog,
+                    onEditField = viewModel::openEditFieldDialog,
+                    onDeleteField = viewModel::deleteMetadataField,
+                    onColumnsChanged = { current.serverId?.let(viewModel::refreshMetadata) }
+                )
+
+                if (current.serverId != null) {
+                    HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
+                    Text("Documents", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(bottom = 8.dp))
+                    if (viewModel.documents.isEmpty()) {
+                        Text("No documents yet.", color = MaterialTheme.colorScheme.secondary, modifier = Modifier.padding(bottom = 8.dp))
+                    } else {
+                        viewModel.documents.forEach { doc ->
+                            ListItem(
+                                headlineContent = { Text(doc.annotationText ?: "Document #${doc.id}") },
+                                supportingContent = { doc.folderName?.let { Text(it) } },
+                                trailingContent = {
+                                    IconButton(onClick = { viewModel.deleteDocument(doc.id) }) {
+                                        Icon(Icons.Outlined.Delete, contentDescription = "Delete document")
+                                    }
+                                }
+                            )
+                            HorizontalDivider()
+                        }
+                    }
+
+                    HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
+                    Text("Notifications", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(bottom = 8.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("Low Stock Alerts")
+                        Switch(
+                            checked = viewModel.subscription?.notifyOnLowStock ?: false,
+                            onCheckedChange = { checked ->
+                                viewModel.updateSubscription(checked, viewModel.subscription?.notifyOnExpiry ?: false)
+                            }
+                        )
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("Expiry Alerts")
+                        Switch(
+                            checked = viewModel.subscription?.notifyOnExpiry ?: false,
+                            onCheckedChange = { checked ->
+                                viewModel.updateSubscription(viewModel.subscription?.notifyOnLowStock ?: false, checked)
+                            }
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    if (viewModel.showEditDialog) {
+        reagent?.let { current ->
+            EditStoredReagentDialog(
+                reagent = current,
+                allLocations = allLocations,
+                isSaving = viewModel.isSavingEdit,
+                errorMessage = viewModel.editErrorMessage,
+                onSave = viewModel::saveEdits,
+                onDelete = { viewModel.deleteReagent(onBack) },
+                onDismiss = viewModel::dismissEditDialog
             )
         }
+    }
+
+    if (viewModel.showAccessDialog) {
+        reagent?.let { current ->
+            StoredReagentAccessDialog(
+                reagent = current,
+                labGroups = labGroups,
+                searchedUsers = viewModel.searchedUsers,
+                isSaving = viewModel.isSavingEdit,
+                onSearchUsers = viewModel::searchUsers,
+                onSave = viewModel::saveAccess,
+                onDismiss = viewModel::dismissAccessDialog
+            )
         }
     }
 

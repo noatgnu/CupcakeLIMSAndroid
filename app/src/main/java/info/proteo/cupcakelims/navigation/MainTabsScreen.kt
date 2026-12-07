@@ -62,7 +62,8 @@ fun MainTabsScreen(
     onCreateStorageLocation: (Long?) -> Unit,
     onEditStorageLocation: (Long?, Long) -> Unit,
     onOpenReagent: (String) -> Unit,
-    onCreateReagent: (Long) -> Unit,
+    onCreateReagent: (Long, String?) -> Unit,
+    onOpenInstrument: (Long) -> Unit = {},
     onOpenProjects: () -> Unit,
     onOpenSyncIssues: () -> Unit,
     onOpenAsyncTasks: () -> Unit,
@@ -141,7 +142,8 @@ fun MainTabsScreen(
                     onBack = null,
                     onCreateLocation = onCreateStorageLocation,
                     onEditLocation = onEditStorageLocation,
-                    onCreateReagent = onCreateReagent
+                    onCreateReagent = onCreateReagent,
+                    onOpenInstrument = onOpenInstrument
                 )
                 MainTab.MORE -> HomeScreen(
                     showWorkspaceShortcuts = false,

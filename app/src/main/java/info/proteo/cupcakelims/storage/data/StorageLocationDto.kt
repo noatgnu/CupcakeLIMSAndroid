@@ -11,7 +11,9 @@ data class StorageLocationDto(
     val storedAt: Long? = null,
     val storedAtName: String? = null,
     val canDelete: Boolean = false,
-    val userUsername: String? = null
+    val userUsername: String? = null,
+    val accessLabGroups: List<Long> = emptyList(),
+    val pngBase64: String? = null
 )
 
 @Serializable
@@ -20,4 +22,9 @@ data class CreateStorageLocationRequest(
     val objectType: String,
     val objectDescription: String?,
     val storedAt: Long?
+)
+
+@Serializable
+data class UpdateStorageLocationAccessRequest(
+    val accessLabGroups: List<Long>
 )

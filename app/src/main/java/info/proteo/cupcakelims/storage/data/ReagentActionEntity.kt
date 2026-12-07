@@ -28,6 +28,9 @@ data class ReagentActionEntity(
     val actionType: String,
     val quantity: Double,
     val notes: String? = null,
+    val sessionServerId: Long? = null,
+    val stepServerId: Long? = null,
+    val stepReagentServerId: Long? = null,
     val createdAt: Long
 )
 

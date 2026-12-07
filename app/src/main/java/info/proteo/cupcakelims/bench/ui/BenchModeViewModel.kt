@@ -774,12 +774,21 @@ class BenchModeViewModel @AssistedInject constructor(
             val instanceId = activeContext.first().instanceIdOrNull()
             when (pending) {
                 is PendingBenchMutation.DeductReagent -> {
+                    val stored = reagentRepository.getStoredReagent(instanceId, pending.storedReagentClientId)
+                    val activeStep = orderedSteps.value.getOrNull(currentStepIndex)?.step
+                    val matchedStepReagent = currentStepReagents.firstOrNull { sr ->
+                        (stored?.reagentServerId != null && sr.reagentServerId == stored.reagentServerId) ||
+                            sr.reagentName.equals(pending.reagentName, ignoreCase = true)
+                    }
                     reagentRepository.recordAction(
                         instanceId = instanceId,
                         storedReagentClientId = pending.storedReagentClientId,
                         actionType = "reserve",
                         quantity = pending.quantity,
-                        notes = "Bench voice command: ${pending.transcript}"
+                        notes = "Bench voice command: ${pending.transcript}",
+                        sessionServerId = session.value?.serverId,
+                        stepServerId = activeStep?.serverId,
+                        stepReagentServerId = matchedStepReagent?.serverId
                     )
                     val summary = "Reserved ${pending.quantity} ${pending.unit} of ${pending.reagentName}."
                     statusBanner = summary

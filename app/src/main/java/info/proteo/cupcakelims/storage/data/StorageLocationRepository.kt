@@ -7,6 +7,9 @@ import info.proteo.cupcakelims.core.network.safeApiCall
 import info.proteo.cupcakelims.core.storage.KnownInstanceStore
 import info.proteo.cupcakelims.core.storage.SecureTokenStore
 import info.proteo.cupcakelims.data.db.CupcakeDatabaseProvider
+import info.proteo.cupcakelims.data.sync.OutboxOperationType
+import info.proteo.cupcakelims.data.sync.OutboxRepository
+import info.proteo.cupcakelims.data.sync.SyncDependencyException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import java.io.IOException
@@ -18,15 +21,24 @@ class StorageLocationRepository @Inject constructor(
     private val apiClientProvider: ApiClientProvider,
     private val databaseProvider: CupcakeDatabaseProvider,
     private val secureTokenStore: SecureTokenStore,
-    private val knownInstanceStore: KnownInstanceStore
+    private val knownInstanceStore: KnownInstanceStore,
+    private val outboxRepository: OutboxRepository
 ) {
     private fun locationDao(instanceId: String?) = databaseProvider.databaseFor(instanceId).storageLocationDao()
 
     fun observeChildren(instanceId: String?, parentId: Long?): Flow<List<StorageLocationEntity>> =
         locationDao(instanceId).observeChildren(parentId)
 
+    fun observeAll(instanceId: String?): Flow<List<StorageLocationEntity>> =
+        locationDao(instanceId).observeAll()
+
+    suspend fun getAll(instanceId: String?): List<StorageLocationEntity> =
+        locationDao(instanceId).getAll()
+
     suspend fun getLocation(instanceId: String?, serverId: Long): StorageLocationEntity? =
         locationDao(instanceId).getByServerId(serverId)
+
+    suspend fun baseUrl(instanceId: String?): String? = resolveBaseUrl(instanceId)
 
     suspend fun breadcrumb(instanceId: String?, serverId: Long?): String? {
         var current = resolveLocation(instanceId, serverId ?: return null) ?: return null
@@ -69,7 +81,9 @@ class StorageLocationRepository @Inject constructor(
         parentId = dto.storedAt,
         parentName = dto.storedAtName,
         canDelete = dto.canDelete,
-        userUsername = dto.userUsername
+        userUsername = dto.userUsername,
+        accessLabGroupsCsv = CupcakeScanPayloadParser.formatIdCsv(dto.accessLabGroups),
+        pngBase64 = dto.pngBase64
     )
 
     suspend fun createLocation(
@@ -113,6 +127,52 @@ class StorageLocationRepository @Inject constructor(
             onSuccess = { dto -> locationDao(instanceId).upsert(dtoToEntity(dto)); Result.success(Unit) },
             onFailure = { Result.failure(it) }
         )
+    }
+
+    suspend fun updateLocationAccess(
+        instanceId: String?,
+        serverId: Long,
+        accessLabGroups: List<Long>
+    ): Result<Unit> {
+        val existing = locationDao(instanceId).getByServerId(serverId)
+        if (existing != null) {
+            locationDao(instanceId).upsert(
+                existing.copy(accessLabGroupsCsv = CupcakeScanPayloadParser.formatIdCsv(accessLabGroups))
+            )
+        }
+        val baseUrl = resolveBaseUrl(instanceId)
+        val auth = authHeader(instanceId)
+        if (baseUrl == null || auth == null) {
+            outboxRepository.enqueue(instanceId, OutboxOperationType.UPDATE_STORAGE_LOCATION_ACCESS, serverId.toString())
+            return Result.success(Unit)
+        }
+
+        val result = safeApiCall {
+            apiClientProvider.storageLocationApi(baseUrl)
+                .updateLocationAccess(auth, serverId, UpdateStorageLocationAccessRequest(accessLabGroups))
+        }
+        return result.fold(
+            onSuccess = { dto -> locationDao(instanceId).upsert(dtoToEntity(dto)); Result.success(Unit) },
+            onFailure = { error ->
+                if (error is ApiError.Transport) {
+                    outboxRepository.enqueue(instanceId, OutboxOperationType.UPDATE_STORAGE_LOCATION_ACCESS, serverId.toString())
+                    Result.success(Unit)
+                } else {
+                    Result.failure(error)
+                }
+            }
+        )
+    }
+
+    suspend fun syncLocallyUpdatedLocationAccess(instanceId: String?, serverId: Long) {
+        val dao = locationDao(instanceId)
+        val entity = dao.getByServerId(serverId) ?: return
+        val baseUrl = resolveBaseUrl(instanceId) ?: throw SyncDependencyException("No server configured")
+        val auth = authHeader(instanceId) ?: throw SyncDependencyException("Not signed in")
+        val accessGroups = CupcakeScanPayloadParser.parseIdCsv(entity.accessLabGroupsCsv)
+        val dto = apiClientProvider.storageLocationApi(baseUrl)
+            .updateLocationAccess(auth, serverId, UpdateStorageLocationAccessRequest(accessGroups))
+        dao.upsert(dtoToEntity(dto))
     }
 
     suspend fun refetchChildren(instanceId: String?, parentId: Long?) {

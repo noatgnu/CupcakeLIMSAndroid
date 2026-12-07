@@ -1,5 +1,8 @@
 package info.proteo.cupcakelims.instrument.ui
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -25,8 +28,11 @@ import androidx.compose.material3.Switch
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.Link
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -35,9 +41,11 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
@@ -47,6 +55,7 @@ import info.proteo.cupcakelims.instrument.data.MaintenanceLogDto
 import info.proteo.cupcakelims.metadata.ui.AddMetadataFieldDialog
 import info.proteo.cupcakelims.metadata.ui.EditMetadataValueDialog
 import info.proteo.cupcakelims.metadata.ui.MetadataFieldsSection
+import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Locale
 import java.util.TimeZone
@@ -62,6 +71,9 @@ fun InstrumentDetailScreen(
         creationCallback = { factory -> factory.create(serverId) }
     )
 ) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val snackbarHostState = remember { SnackbarHostState() }
     val instrument by viewModel.instrument.collectAsState()
     val bookings by viewModel.bookings.collectAsState()
     val dateFormat = remember { SimpleDateFormat("MMM d, yyyy HH:mm", Locale.getDefault()) }
@@ -70,6 +82,7 @@ fun InstrumentDetailScreen(
     }
 
     Scaffold(
+        snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
             TopAppBar(
                 title = { Text(instrument?.name ?: "Instrument") },
@@ -79,6 +92,13 @@ fun InstrumentDetailScreen(
                     }
                 },
                 actions = {
+                    IconButton(onClick = {
+                        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                        clipboard.setPrimaryClip(ClipData.newPlainText("Instrument Link", viewModel.shareUrl()))
+                        scope.launch { snackbarHostState.showSnackbar("Share link copied to clipboard") }
+                    }) {
+                        Icon(Icons.Outlined.Link, contentDescription = "Copy share link")
+                    }
                     IconButton(onClick = { onEdit(viewModel.serverId) }) {
                         Icon(Icons.Outlined.Edit, contentDescription = "Edit")
                     }

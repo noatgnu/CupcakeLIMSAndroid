@@ -12,5 +12,7 @@ data class StorageLocationEntity(
     val parentId: Long? = null,
     val parentName: String? = null,
     val canDelete: Boolean = false,
-    val userUsername: String? = null
+    val userUsername: String? = null,
+    val accessLabGroupsCsv: String = "",
+    val pngBase64: String? = null
 )

@@ -5,6 +5,9 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import info.proteo.cupcakelims.storage.data.CupcakeScanPayload
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -68,7 +71,32 @@ import info.proteo.cupcakelims.session.ui.SessionListScreen
 import info.proteo.cupcakelims.session.ui.SessionsTwoPane
 
 @Composable
-fun CupcakeNavHost(navController: NavHostController = rememberNavController()) {
+fun CupcakeNavHost(
+    navController: NavHostController = rememberNavController(),
+    deepLinkResolver: DeepLinkResolverViewModel = hiltViewModel()
+) {
+    val pendingDeepLink by deepLinkResolver.dispatcher.pending.collectAsState()
+    LaunchedEffect(pendingDeepLink) {
+        val payload = deepLinkResolver.dispatcher.consume() ?: return@LaunchedEffect
+        when (payload) {
+            is CupcakeScanPayload.StoredReagent -> {
+                val clientId = deepLinkResolver.resolveReagentClientId(payload.serverId)
+                if (clientId != null) {
+                    navController.navigate(StoredReagentDetailRoute(clientId))
+                } else if (payload.storageObjectServerId != null) {
+                    navController.navigate(StorageLocationRoute(payload.storageObjectServerId))
+                }
+            }
+            is CupcakeScanPayload.StorageObject -> {
+                navController.navigate(StorageLocationRoute(payload.serverId))
+            }
+            is CupcakeScanPayload.Instrument -> {
+                navController.navigate(InstrumentDetailRoute(payload.serverId))
+            }
+            else -> Unit
+        }
+    }
+
     NavHost(navController = navController, startDestination = SplashRoute) {
         composable<SplashRoute> { SplashGate(navController) }
 
@@ -123,9 +151,10 @@ fun CupcakeNavHost(navController: NavHostController = rememberNavController()) {
                     navController.navigate(CreateStorageLocationRoute(parentServerId, editingServerId))
                 },
                 onOpenReagent = { clientId -> navController.navigate(StoredReagentDetailRoute(clientId)) },
-                onCreateReagent = { locationServerId ->
-                    navController.navigate(CreateStoredReagentRoute(locationServerId))
+                onCreateReagent = { locationServerId, initialBarcode ->
+                    navController.navigate(CreateStoredReagentRoute(locationServerId, initialBarcode))
                 },
+                onOpenInstrument = { serverId -> navController.navigate(InstrumentDetailRoute(serverId)) },
                 onOpenProjects = { navController.navigate(ProjectListRoute) },
                 onOpenSyncIssues = { navController.navigate(SyncIssuesRoute) },
                 onOpenAsyncTasks = { navController.navigate(AsyncTaskCenterRoute) },
@@ -441,7 +470,10 @@ fun CupcakeNavHost(navController: NavHostController = rememberNavController()) {
                 onEditLocation = { parentServerId, editingServerId ->
                     navController.navigate(CreateStorageLocationRoute(parentServerId, editingServerId))
                 },
-                onCreateReagent = { locationServerId -> navController.navigate(CreateStoredReagentRoute(locationServerId)) }
+                onCreateReagent = { locationServerId, initialBarcode ->
+                    navController.navigate(CreateStoredReagentRoute(locationServerId, initialBarcode))
+                },
+                onOpenInstrument = { serverId -> navController.navigate(InstrumentDetailRoute(serverId)) }
             )
         }
 

@@ -46,4 +46,11 @@ interface StorageLocationApi {
         @Path("id") id: Long,
         @Body body: CreateStorageLocationRequest
     ): StorageLocationDto
+
+    @PATCH("storage-objects/{id}/")
+    suspend fun updateLocationAccess(
+        @Header("Authorization") authorization: String,
+        @Path("id") id: Long,
+        @Body body: UpdateStorageLocationAccessRequest
+    ): StorageLocationDto
 }

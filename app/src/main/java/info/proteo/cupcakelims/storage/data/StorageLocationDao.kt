@@ -14,6 +14,12 @@ interface StorageLocationDao {
     )
     fun observeChildren(parentId: Long?): Flow<List<StorageLocationEntity>>
 
+    @Query("SELECT * FROM storage_locations ORDER BY name ASC")
+    fun observeAll(): Flow<List<StorageLocationEntity>>
+
+    @Query("SELECT * FROM storage_locations ORDER BY name ASC")
+    suspend fun getAll(): List<StorageLocationEntity>
+
     @Query("SELECT * FROM storage_locations WHERE serverId = :serverId")
     suspend fun getByServerId(serverId: Long): StorageLocationEntity?
 

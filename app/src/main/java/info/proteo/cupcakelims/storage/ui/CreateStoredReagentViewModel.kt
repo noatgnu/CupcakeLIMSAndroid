@@ -13,7 +13,10 @@ import info.proteo.cupcakelims.core.network.ApiError
 import info.proteo.cupcakelims.core.network.userFacingMessage
 import info.proteo.cupcakelims.core.storage.instanceIdOrNull
 import info.proteo.cupcakelims.navigation.CreateStoredReagentRoute
+import info.proteo.cupcakelims.storage.data.ReagentDto
 import info.proteo.cupcakelims.storage.data.ReagentRepository
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import javax.inject.Inject
@@ -29,9 +32,12 @@ class CreateStoredReagentViewModel @Inject constructor(
     private val reagentRepository: ReagentRepository
 ) : ViewModel() {
 
-    private val locationServerId: Long = savedStateHandle.toRoute<CreateStoredReagentRoute>().locationServerId
+    private val route: CreateStoredReagentRoute = savedStateHandle.toRoute<CreateStoredReagentRoute>()
+    private val locationServerId: Long = route.locationServerId
 
     var name by mutableStateOf("")
+        private set
+    var nameSuggestions by mutableStateOf<List<ReagentDto>>(emptyList())
         private set
     var unit by mutableStateOf(REAGENT_UNIT_OPTIONS.first())
         private set
@@ -39,7 +45,7 @@ class CreateStoredReagentViewModel @Inject constructor(
         private set
     var molecularWeight by mutableStateOf("")
         private set
-    var barcode by mutableStateOf("")
+    var barcode by mutableStateOf(route.initialBarcode.orEmpty())
         private set
     var hasExpirationDate by mutableStateOf(false)
         private set
@@ -53,16 +59,41 @@ class CreateStoredReagentViewModel @Inject constructor(
         private set
     var shareable by mutableStateOf(true)
         private set
+    var accessAll by mutableStateOf(false)
+        private set
+    var pngBase64 by mutableStateOf<String?>(null)
+        private set
     var isSaving by mutableStateOf(false)
         private set
     var errorMessage by mutableStateOf<String?>(null)
         private set
+
+    private var suggestionJob: Job? = null
 
     val canSave: Boolean
         get() = name.isNotBlank() && unit.isNotBlank() && (quantity.toDoubleOrNull()?.let { it > 0 } == true)
 
     fun onNameChange(value: String) {
         name = value
+        suggestionJob?.cancel()
+        if (value.trim().length < 2) {
+            nameSuggestions = emptyList()
+            return
+        }
+        suggestionJob = viewModelScope.launch {
+            delay(200)
+            val instanceId = instanceRepository.activeContext.first().instanceIdOrNull()
+            nameSuggestions = reagentRepository.searchCatalogReagents(instanceId, value.trim())
+        }
+    }
+
+    fun selectReagentSuggestion(suggestion: ReagentDto) {
+        suggestionJob?.cancel()
+        name = suggestion.name
+        if (suggestion.unit in REAGENT_UNIT_OPTIONS) {
+            unit = suggestion.unit
+        }
+        nameSuggestions = emptyList()
     }
 
     fun onUnitChange(value: String) {
@@ -103,6 +134,15 @@ class CreateStoredReagentViewModel @Inject constructor(
 
     fun onShareableChange(value: Boolean) {
         shareable = value
+        if (!value) accessAll = false
+    }
+
+    fun onAccessAllChange(value: Boolean) {
+        accessAll = value
+    }
+
+    fun onPngBase64Change(value: String?) {
+        pngBase64 = value
     }
 
     fun save(onSaved: () -> Unit) {
@@ -121,6 +161,8 @@ class CreateStoredReagentViewModel @Inject constructor(
                 notes = notes.trim().ifBlank { null },
                 barcode = barcode.trim().ifBlank { null },
                 shareable = shareable,
+                accessAll = if (shareable) accessAll else false,
+                pngBase64 = pngBase64,
                 expirationDate = if (hasExpirationDate) expirationDate.ifBlank { null } else null,
                 lowStockThreshold = lowStockThreshold.toDoubleOrNull(),
                 notifyOnLowStock = notifyOnLowStock

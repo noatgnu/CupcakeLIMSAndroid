@@ -9,12 +9,15 @@ import dagger.assisted.Assisted
 import dagger.assisted.AssistedFactory
 import dagger.assisted.AssistedInject
 import dagger.hilt.android.lifecycle.HiltViewModel
+import info.proteo.cupcakelims.access.data.UserDto
 import info.proteo.cupcakelims.auth.data.InstanceRepository
 import info.proteo.cupcakelims.core.network.ApiError
 import info.proteo.cupcakelims.core.network.userFacingMessage
 import info.proteo.cupcakelims.core.storage.ActiveContext
 import info.proteo.cupcakelims.core.storage.OntologyPreferencesStore
 import info.proteo.cupcakelims.core.storage.instanceIdOrNull
+import info.proteo.cupcakelims.labgroup.data.LabGroupEntity
+import info.proteo.cupcakelims.labgroup.data.LabGroupRepository
 import info.proteo.cupcakelims.metadata.data.COLUMN_TEMPLATE_MIN_QUERY_LENGTH
 import info.proteo.cupcakelims.metadata.data.ColumnTemplateChoice
 import info.proteo.cupcakelims.metadata.data.GroupedColumnTemplateDto
@@ -28,8 +31,13 @@ import info.proteo.cupcakelims.metadata.data.resolveColumnTemplateChoice
 import info.proteo.cupcakelims.metadata.ui.AddFieldMode
 import info.proteo.cupcakelims.ontology.data.ColumnTemplateStore
 import info.proteo.cupcakelims.ontology.data.OntologyMatchType
+import info.proteo.cupcakelims.storage.data.CupcakeScanPayloadParser
 import info.proteo.cupcakelims.storage.data.ReagentActionEntity
 import info.proteo.cupcakelims.storage.data.ReagentRepository
+import info.proteo.cupcakelims.storage.data.ReagentSubscriptionDto
+import info.proteo.cupcakelims.storage.data.StorageLocationEntity
+import info.proteo.cupcakelims.storage.data.StorageLocationRepository
+import info.proteo.cupcakelims.storage.data.StoredReagentAnnotationDto
 import info.proteo.cupcakelims.storage.data.StoredReagentEntity
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
@@ -48,6 +56,8 @@ class StoredReagentDetailViewModel @AssistedInject constructor(
     @Assisted private val clientId: String,
     instanceRepository: InstanceRepository,
     private val reagentRepository: ReagentRepository,
+    private val storageLocationRepository: StorageLocationRepository,
+    private val labGroupRepository: LabGroupRepository,
     private val metadataColumnRepository: MetadataColumnRepository,
     private val metadataOntologySuggester: MetadataOntologySuggester,
     private val ontologyPreferencesStore: OntologyPreferencesStore,
@@ -69,6 +79,33 @@ class StoredReagentDetailViewModel @AssistedInject constructor(
     val actions: StateFlow<List<ReagentActionEntity>> = activeContext
         .flatMapLatest { ctx -> reagentRepository.observeReagentActions(ctx.instanceIdOrNull(), clientId) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    val allLocations: StateFlow<List<StorageLocationEntity>> = activeContext
+        .flatMapLatest { ctx -> storageLocationRepository.observeAll(ctx.instanceIdOrNull()) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    val labGroups: StateFlow<List<LabGroupEntity>> = activeContext
+        .flatMapLatest { ctx -> labGroupRepository.observeLabGroups(ctx.instanceIdOrNull()) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    var locationBreadcrumb by mutableStateOf<String?>(null)
+        private set
+    var shareUrl by mutableStateOf<String?>(null)
+        private set
+    var showEditDialog by mutableStateOf(false)
+        private set
+    var showAccessDialog by mutableStateOf(false)
+        private set
+    var isSavingEdit by mutableStateOf(false)
+        private set
+    var editErrorMessage by mutableStateOf<String?>(null)
+        private set
+    var searchedUsers by mutableStateOf<List<UserDto>>(emptyList())
+        private set
+    var documents by mutableStateOf<List<StoredReagentAnnotationDto>>(emptyList())
+        private set
+    var subscription by mutableStateOf<ReagentSubscriptionDto?>(null)
+        private set
 
     var showActionDialog by mutableStateOf(false)
         private set
@@ -189,16 +226,164 @@ class StoredReagentDetailViewModel @AssistedInject constructor(
     private var editFieldSuggestionJob: Job? = null
 
     private var metadataRefreshed = false
+    private var extrasRefreshedForServerId: Long? = null
 
     init {
         viewModelScope.launch {
             reagent.collect { entity ->
+                val instanceId = activeContext.value.instanceIdOrNull()
+                if (entity != null) {
+                    locationBreadcrumb = storageLocationRepository.breadcrumb(instanceId, entity.storageLocationServerId)
+                    val baseUrl = reagentRepository.baseUrl(instanceId)
+                    shareUrl = entity.serverId?.let { id ->
+                        CupcakeScanPayloadParser.shareUrlForStoredReagent(baseUrl, id, entity.storageLocationServerId)
+                    }
+                }
                 val serverId = entity?.serverId
                 if (serverId != null && entity.metadataTableId != null && !metadataRefreshed) {
                     metadataRefreshed = true
                     reloadMetadata(serverId)
                 }
+                if (serverId != null && extrasRefreshedForServerId != serverId) {
+                    extrasRefreshedForServerId = serverId
+                    reagentRepository.fetchDocuments(instanceId, serverId).onSuccess { documents = it }
+                    subscription = reagentRepository.fetchMySubscription(instanceId, serverId)
+                }
             }
+        }
+    }
+
+    fun openEditDialog() {
+        editErrorMessage = null
+        showEditDialog = true
+    }
+
+    fun dismissEditDialog() {
+        showEditDialog = false
+    }
+
+    fun openAccessDialog() {
+        editErrorMessage = null
+        searchedUsers = emptyList()
+        showAccessDialog = true
+    }
+
+    fun dismissAccessDialog() {
+        showAccessDialog = false
+    }
+
+    fun searchUsers(query: String) {
+        viewModelScope.launch {
+            val instanceId = activeContext.value.instanceIdOrNull()
+            searchedUsers = reagentRepository.searchUsers(instanceId, query)
+        }
+    }
+
+    fun saveEdits(
+        storageLocationServerId: Long,
+        molecularWeight: Double?,
+        notes: String?,
+        barcode: String?,
+        shareable: Boolean,
+        accessAll: Boolean,
+        pngBase64: String?,
+        expirationDate: String?,
+        lowStockThreshold: Double?,
+        notifyOnLowStock: Boolean
+    ) {
+        val current = reagent.value ?: return
+        viewModelScope.launch {
+            isSavingEdit = true
+            editErrorMessage = null
+            val instanceId = activeContext.value.instanceIdOrNull()
+            val result = reagentRepository.updateStoredReagent(
+                instanceId = instanceId,
+                clientId = clientId,
+                storageLocationServerId = storageLocationServerId,
+                molecularWeight = molecularWeight,
+                notes = notes,
+                barcode = barcode,
+                shareable = shareable,
+                accessAll = accessAll,
+                accessUsers = CupcakeScanPayloadParser.parseIdCsv(current.accessUsersCsv),
+                accessLabGroups = CupcakeScanPayloadParser.parseIdCsv(current.accessLabGroupsCsv),
+                pngBase64 = pngBase64,
+                expirationDate = expirationDate,
+                lowStockThreshold = lowStockThreshold,
+                notifyOnLowStock = notifyOnLowStock
+            )
+            isSavingEdit = false
+            result.fold(
+                onSuccess = { showEditDialog = false },
+                onFailure = { err -> editErrorMessage = (err as? ApiError)?.userFacingMessage ?: err.message }
+            )
+        }
+    }
+
+    fun saveAccess(shareable: Boolean, accessAll: Boolean, accessLabGroups: List<Long>, accessUsers: List<Long>) {
+        val current = reagent.value ?: return
+        viewModelScope.launch {
+            isSavingEdit = true
+            editErrorMessage = null
+            val instanceId = activeContext.value.instanceIdOrNull()
+            val result = reagentRepository.updateStoredReagent(
+                instanceId = instanceId,
+                clientId = clientId,
+                storageLocationServerId = current.storageLocationServerId,
+                molecularWeight = current.molecularWeight,
+                notes = current.notes,
+                barcode = current.barcode,
+                shareable = shareable,
+                accessAll = accessAll,
+                accessUsers = accessUsers,
+                accessLabGroups = accessLabGroups,
+                pngBase64 = current.pngBase64,
+                expirationDate = current.expirationDate,
+                lowStockThreshold = current.lowStockThreshold,
+                notifyOnLowStock = current.notifyOnLowStock
+            )
+            isSavingEdit = false
+            result.fold(
+                onSuccess = { showAccessDialog = false },
+                onFailure = { err -> editErrorMessage = (err as? ApiError)?.userFacingMessage ?: err.message }
+            )
+        }
+    }
+
+    fun deleteReagent(onDeleted: () -> Unit) {
+        viewModelScope.launch {
+            isSavingEdit = true
+            val instanceId = activeContext.value.instanceIdOrNull()
+            val result = reagentRepository.deleteStoredReagent(instanceId, clientId)
+            isSavingEdit = false
+            result.fold(
+                onSuccess = { showEditDialog = false; onDeleted() },
+                onFailure = { err -> editErrorMessage = (err as? ApiError)?.userFacingMessage ?: err.message }
+            )
+        }
+    }
+
+    fun deleteDocument(junctionId: Long) {
+        val serverId = reagent.value?.serverId ?: return
+        viewModelScope.launch {
+            val instanceId = activeContext.value.instanceIdOrNull()
+            reagentRepository.deleteDocument(instanceId, junctionId).onSuccess {
+                reagentRepository.fetchDocuments(instanceId, serverId).onSuccess { documents = it }
+            }
+        }
+    }
+
+    fun updateSubscription(notifyOnLowStock: Boolean, notifyOnExpiry: Boolean) {
+        val serverId = reagent.value?.serverId ?: return
+        viewModelScope.launch {
+            val instanceId = activeContext.value.instanceIdOrNull()
+            reagentRepository.upsertSubscription(
+                instanceId = instanceId,
+                storedReagentServerId = serverId,
+                existingId = subscription?.id,
+                notifyOnLowStock = notifyOnLowStock,
+                notifyOnExpiry = notifyOnExpiry
+            ).onSuccess { subscription = it }
         }
     }
 

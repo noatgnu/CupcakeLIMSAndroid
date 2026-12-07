@@ -62,6 +62,18 @@
                 <data
                     android:host="oauth-callback"
                     android:scheme="cupcake" />
+                <data
+                    android:host="reagent"
+                    android:scheme="cupcake" />
+                <data
+                    android:host="storage"
+                    android:scheme="cupcake" />
+                <data
+                    android:host="instrument"
+                    android:scheme="cupcake" />
+                <data
+                    android:host="action"
+                    android:scheme="cupcake" />
             </intent-filter>
         </activity>
     </application>

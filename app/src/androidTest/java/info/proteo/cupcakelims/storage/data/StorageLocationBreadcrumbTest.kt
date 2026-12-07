@@ -9,6 +9,7 @@ import info.proteo.cupcakelims.core.storage.KnownInstanceStore
 import info.proteo.cupcakelims.core.storage.SecureTokenStore
 import info.proteo.cupcakelims.data.db.CupcakeDatabase
 import info.proteo.cupcakelims.data.db.CupcakeDatabaseProvider
+import info.proteo.cupcakelims.data.sync.OutboxRepository
 import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.flow.flowOf
@@ -59,7 +60,8 @@ class StorageLocationBreadcrumbTest {
             namingStrategy = JsonNamingStrategy.SnakeCase
         }
         repository = StorageLocationRepository(
-            ApiClientProvider(OkHttpClient(), json), databaseProvider, secureTokenStore, knownInstanceStore
+            ApiClientProvider(OkHttpClient(), json), databaseProvider, secureTokenStore, knownInstanceStore,
+            OutboxRepository(databaseProvider)
         )
     }
 

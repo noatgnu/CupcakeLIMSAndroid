@@ -118,6 +118,7 @@ dependencies {
     implementation(libs.coil.compose)
     implementation(libs.mlkit.translate)
     implementation(libs.mlkit.text.recognition)
+    implementation(libs.mlkit.barcode.scanning)
 
     implementation(libs.androidx.camera.core)
     implementation(libs.androidx.camera.camera2)

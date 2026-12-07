@@ -1,43 +1,60 @@
 package info.proteo.cupcakelims.storage.ui
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material3.Button
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.ListItem
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
-import androidx.compose.material.icons.outlined.Inventory2
-import androidx.compose.material.icons.outlined.Science
 import androidx.compose.material.icons.outlined.CreateNewFolder
 import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.Inventory2
+import androidx.compose.material.icons.outlined.Link
+import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material.icons.outlined.QrCodeScanner
+import androidx.compose.material.icons.outlined.Science
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.ListItem
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import info.proteo.cupcakelims.ui.search.ListSearchField
-import info.proteo.cupcakelims.ui.search.filterBySearch
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import info.proteo.cupcakelims.storage.data.StorageLocationEntity
 import info.proteo.cupcakelims.storage.data.StoredReagentEntity
+import info.proteo.cupcakelims.ui.search.ListSearchField
+import info.proteo.cupcakelims.ui.search.filterBySearch
+import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -48,20 +65,74 @@ fun StorageLocationScreen(
     onCreateLocation: (Long?) -> Unit,
     onEditLocation: (Long?, Long) -> Unit,
     onOpenReagent: (String) -> Unit,
-    onCreateReagent: (Long) -> Unit,
+    onCreateReagent: (Long, String?) -> Unit,
+    onOpenInstrument: ((Long) -> Unit)? = null,
     viewModel: StorageLocationViewModel = hiltViewModel<StorageLocationViewModel, StorageLocationViewModel.Factory>(
         key = "storage_${parentServerId ?: "root"}",
         creationCallback = { factory -> factory.create(parentServerId) }
     )
 ) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val snackbarHostState = remember { SnackbarHostState() }
+
     val children by viewModel.children.collectAsState()
+    val allLocations by viewModel.allLocations.collectAsState()
     val reagents by viewModel.reagents.collectAsState()
+    val allReagents by viewModel.allReagents.collectAsState()
+    val labGroups by viewModel.labGroups.collectAsState()
+
+    LaunchedEffect(viewModel.accessErrorMessage) {
+        val message = viewModel.accessErrorMessage ?: return@LaunchedEffect
+        snackbarHostState.showSnackbar(message)
+        viewModel.dismissAccessError()
+    }
+
     var searchQuery by rememberSaveable { mutableStateOf("") }
+    var includeSubStorage by rememberSaveable { mutableStateOf(false) }
+    var showBarcodeScanner by remember { mutableStateOf(false) }
+    var unmatchedBarcode by remember { mutableStateOf<String?>(null) }
+
+    val locationBreadcrumbs = remember(allLocations) {
+        buildLocationLabels(allLocations).toMap()
+    }
+
+    val descendantLocationIds = remember(parentServerId, includeSubStorage, allLocations) {
+        if (parentServerId == null) {
+            allLocations.map { it.serverId }.toSet()
+        } else if (!includeSubStorage) {
+            setOf(parentServerId)
+        } else {
+            val visited = mutableSetOf(parentServerId)
+            val queue = ArrayDeque<Long>()
+            queue.add(parentServerId)
+            while (queue.isNotEmpty()) {
+                val next = queue.removeFirst()
+                allLocations.filter { it.parentId == next }.forEach { child ->
+                    if (visited.add(child.serverId)) queue.add(child.serverId)
+                }
+            }
+            visited
+        }
+    }
+
+    val scopedReagents = remember(parentServerId, includeSubStorage, searchQuery, reagents, allReagents, descendantLocationIds) {
+        when {
+            parentServerId == null && searchQuery.isBlank() -> emptyList()
+            parentServerId == null -> allReagents
+            includeSubStorage -> allReagents.filter { it.storageLocationServerId in descendantLocationIds }
+            else -> reagents
+        }
+    }
+
     val visibleChildren = filterBySearch(children, searchQuery) { listOf(it.name, it.description, it.objectType) }
-    val visibleReagents = filterBySearch(reagents, searchQuery) { listOf(it.reagentName, it.reagentUnit) }
+    val visibleReagents = filterBySearch(scopedReagents, searchQuery) {
+        listOf(it.reagentName, it.reagentUnit, it.barcode, it.notes)
+    }
     val current = viewModel.currentLocation
 
     Scaffold(
+        snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
             TopAppBar(
                 title = { Text(current?.name ?: "Storage") },
@@ -73,16 +144,29 @@ fun StorageLocationScreen(
                     }
                 },
                 actions = {
+                    IconButton(onClick = { showBarcodeScanner = true }) {
+                        Icon(Icons.Outlined.QrCodeScanner, contentDescription = "Scan barcode")
+                    }
                     IconButton(onClick = { onCreateLocation(viewModel.parentServerId) }) {
                         Icon(Icons.Outlined.CreateNewFolder, contentDescription = "New location")
                     }
                     viewModel.parentServerId?.let { parent ->
-                        IconButton(onClick = { onCreateReagent(parent) }) {
+                        IconButton(onClick = { onCreateReagent(parent, null) }) {
                             Icon(Icons.Outlined.Science, contentDescription = "Add reagent")
                         }
-                    }
-                    if (viewModel.parentServerId != null) {
-                        IconButton(onClick = { onEditLocation(current?.parentId, viewModel.parentServerId) }) {
+                        viewModel.shareUrl?.let { link ->
+                            IconButton(onClick = {
+                                val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                clipboard.setPrimaryClip(ClipData.newPlainText("Storage Link", link))
+                                scope.launch { snackbarHostState.showSnackbar("Share link copied to clipboard") }
+                            }) {
+                                Icon(Icons.Outlined.Link, contentDescription = "Copy share link")
+                            }
+                        }
+                        IconButton(onClick = viewModel::openAccessDialog) {
+                            Icon(Icons.Outlined.Lock, contentDescription = "Manage access")
+                        }
+                        IconButton(onClick = { onEditLocation(current?.parentId, parent) }) {
                             Icon(Icons.Outlined.Edit, contentDescription = "Edit location")
                         }
                     }
@@ -94,12 +178,27 @@ fun StorageLocationScreen(
             current?.description?.takeIf { it.isNotBlank() }?.let {
                 Text(it, modifier = Modifier.padding(16.dp))
             }
-            ListSearchField(
-                value = searchQuery,
-                onValueChange = { searchQuery = it },
-                placeholder = "Search this location",
-                testTag = "storageSearchField"
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(end = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    ListSearchField(
+                        value = searchQuery,
+                        onValueChange = { searchQuery = it },
+                        placeholder = if (parentServerId == null) "Search locations, reagents, barcodes" else "Search reagents or barcodes",
+                        testTag = "storageSearchField"
+                    )
+                }
+                if (parentServerId != null) {
+                    FilterChip(
+                        selected = includeSubStorage,
+                        onClick = { includeSubStorage = !includeSubStorage },
+                        label = { Text("Nested") }
+                    )
+                }
+            }
             if (searchQuery.isNotBlank() && visibleChildren.isEmpty() && visibleReagents.isEmpty()) {
                 Text(
                     "No matches for \"${searchQuery.trim()}\".",
@@ -112,10 +211,10 @@ fun StorageLocationScreen(
                     StorageLocationRow(location, onClick = { onOpenLocation(location.serverId) })
                     HorizontalDivider()
                 }
-                if (viewModel.parentServerId != null) {
+                if (viewModel.parentServerId != null || searchQuery.isNotBlank()) {
                     item(key = "reagents-header") {
                         Text(
-                            "Reagents",
+                            if (includeSubStorage || viewModel.parentServerId == null) "Reagents (including nested)" else "Reagents",
                             style = MaterialTheme.typography.titleMedium,
                             modifier = Modifier.padding(16.dp)
                         )
@@ -130,12 +229,83 @@ fun StorageLocationScreen(
                         }
                     }
                     items(visibleReagents, key = { "reagent-${it.clientId}" }) { reagent ->
-                        StoredReagentRow(reagent, onClick = { onOpenReagent(reagent.clientId) })
+                        val path = if ((includeSubStorage || viewModel.parentServerId == null) &&
+                            reagent.storageLocationServerId != viewModel.parentServerId
+                        ) {
+                            locationBreadcrumbs[reagent.storageLocationServerId]
+                        } else null
+                        StoredReagentRow(reagent, path, onClick = { onOpenReagent(reagent.clientId) })
                         HorizontalDivider()
                     }
                 }
             }
         }
+    }
+
+    if (showBarcodeScanner) {
+        BarcodeScannerDialog(
+            title = "Scan Barcode or QR Label",
+            onDetected = { raw ->
+                viewModel.resolveScannedPayload(raw) { result ->
+                    when (result) {
+                        is StorageScanResult.OpenReagent -> onOpenReagent(result.clientId)
+                        is StorageScanResult.OpenLocation -> onOpenLocation(result.serverId)
+                        is StorageScanResult.OpenInstrument -> onOpenInstrument?.invoke(result.serverId)
+                        is StorageScanResult.FilterByBarcode -> {
+                            searchQuery = result.barcode
+                            includeSubStorage = true
+                            if (result.unmatched) {
+                                unmatchedBarcode = result.barcode
+                            }
+                        }
+                    }
+                }
+            },
+            onDismiss = { showBarcodeScanner = false }
+        )
+    }
+
+    if (viewModel.showAccessDialog && current != null) {
+        StorageAccessDialog(
+            location = current,
+            labGroups = labGroups,
+            isSaving = viewModel.isSavingAccess,
+            onSave = viewModel::saveLocationAccess,
+            onDismiss = viewModel::dismissAccessDialog
+        )
+    }
+
+    unmatchedBarcode?.let { code ->
+        AlertDialog(
+            onDismissRequest = { unmatchedBarcode = null },
+            title = { Text("No Reagent Found") },
+            text = {
+                Text(
+                    if (parentServerId != null) {
+                        "No cached reagent matched barcode \"$code\". Register a new reagent in ${current?.name ?: "this location"}?"
+                    } else {
+                        "No cached reagent matched barcode \"$code\". Open a storage location to register a new reagent with this barcode."
+                    }
+                )
+            },
+            confirmButton = {
+                if (parentServerId != null) {
+                    TextButton(onClick = {
+                        unmatchedBarcode = null
+                        onCreateReagent(parentServerId, code)
+                    }) {
+                        Text("Add Reagent")
+                    }
+                } else {
+                    TextButton(onClick = { unmatchedBarcode = null }) { Text("OK") }
+                }
+            },
+            dismissButton = {
+                if (parentServerId != null) {
+                    TextButton(onClick = { unmatchedBarcode = null }) { Text("Cancel") }
+                }
+            }
+        )
     }
 }
 
@@ -150,7 +320,11 @@ private fun StorageLocationRow(location: StorageLocationEntity, onClick: () -> U
 }
 
 @Composable
-private fun StoredReagentRow(reagent: StoredReagentEntity, onClick: () -> Unit) {
+private fun StoredReagentRow(
+    reagent: StoredReagentEntity,
+    storagePath: String?,
+    onClick: () -> Unit
+) {
     val subtitle = buildString {
         append("${reagent.quantity} ${reagent.reagentUnit}")
         if (reagent.currentQuantity != null && reagent.currentQuantity != reagent.quantity) {
@@ -165,7 +339,17 @@ private fun StoredReagentRow(reagent: StoredReagentEntity, onClick: () -> Unit) 
     ListItem(
         headlineContent = { Text(reagent.reagentName) },
         leadingContent = { Icon(Icons.Outlined.Science, contentDescription = null) },
-        supportingContent = { Text(subtitle, color = subtitleColor) },
+        supportingContent = {
+            Column {
+                storagePath?.let {
+                    Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                Text(subtitle, color = subtitleColor)
+                reagent.barcode?.takeIf { it.isNotBlank() }?.let { code ->
+                    Text(code, style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace)
+                }
+            }
+        },
         modifier = Modifier.fillMaxWidth().clickable(onClick = onClick)
     )
 }

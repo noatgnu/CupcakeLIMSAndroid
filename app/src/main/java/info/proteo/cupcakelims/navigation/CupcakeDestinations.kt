@@ -144,7 +144,7 @@ data class StorageLocationRoute(val parentServerId: Long? = null)
 data class CreateStorageLocationRoute(val parentServerId: Long? = null, val editingServerId: Long? = null)
 
 @Serializable
-data class CreateStoredReagentRoute(val locationServerId: Long)
+data class CreateStoredReagentRoute(val locationServerId: Long, val initialBarcode: String? = null)
 
 @Serializable
 data class StoredReagentDetailRoute(val clientId: String)

@@ -32,6 +32,7 @@ import info.proteo.cupcakelims.metadata.data.resolveColumnTemplateChoice
 import info.proteo.cupcakelims.metadata.ui.AddFieldMode
 import info.proteo.cupcakelims.ontology.data.ColumnTemplateStore
 import info.proteo.cupcakelims.ontology.data.OntologyMatchType
+import info.proteo.cupcakelims.storage.data.CupcakeScanPayloadParser
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -73,6 +74,11 @@ class InstrumentDetailViewModel @AssistedInject constructor(
     val bookings: StateFlow<List<BookingEntity>> = activeContext
         .flatMapLatest { ctx -> instrumentRepository.observeBookings(ctx.instanceIdOrNull(), serverId) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    fun shareUrl(): String {
+        val baseUrl = (activeContext.value as? ActiveContext.Instance)?.instance?.baseUrl
+        return CupcakeScanPayloadParser.shareUrlForInstrument(baseUrl, serverId)
+    }
 
     private var bookingsRefreshed = false
 

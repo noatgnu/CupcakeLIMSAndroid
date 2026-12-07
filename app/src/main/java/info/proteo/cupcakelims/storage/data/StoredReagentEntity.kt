@@ -34,6 +34,10 @@ data class StoredReagentEntity(
     val notes: String? = null,
     val barcode: String? = null,
     val shareable: Boolean = true,
+    val accessAll: Boolean = false,
+    val accessUsersCsv: String = "",
+    val accessLabGroupsCsv: String = "",
+    val pngBase64: String? = null,
     val expirationDate: String? = null,
     val lowStockThreshold: Double? = null,
     val notifyOnLowStock: Boolean = false,
@@ -50,7 +54,16 @@ interface StoredReagentDao {
     suspend fun allReagentNames(): List<String>
 
     @Query("SELECT * FROM stored_reagents ORDER BY reagentName ASC")
+    fun observeAll(): Flow<List<StoredReagentEntity>>
+
+    @Query("SELECT * FROM stored_reagents ORDER BY reagentName ASC")
     suspend fun getAll(): List<StoredReagentEntity>
+
+    @Query("SELECT * FROM stored_reagents WHERE LOWER(barcode) = LOWER(:barcode) ORDER BY reagentName ASC")
+    suspend fun findByBarcode(barcode: String): List<StoredReagentEntity>
+
+    @Query("DELETE FROM stored_reagents WHERE clientId = :clientId")
+    suspend fun deleteByClientId(clientId: String)
 
     @Query("SELECT * FROM stored_reagents WHERE clientId = :clientId")
     suspend fun getByClientId(clientId: String): StoredReagentEntity?

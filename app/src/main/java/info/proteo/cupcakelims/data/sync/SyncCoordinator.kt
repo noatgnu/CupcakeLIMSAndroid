@@ -11,6 +11,7 @@ import info.proteo.cupcakelims.project.data.ProjectRepository
 import info.proteo.cupcakelims.protocol.data.ProtocolRepository
 import info.proteo.cupcakelims.session.data.SessionRepository
 import info.proteo.cupcakelims.storage.data.ReagentRepository
+import info.proteo.cupcakelims.storage.data.StorageLocationRepository
 import kotlinx.serialization.json.Json
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -24,6 +25,7 @@ class SyncCoordinator @Inject constructor(
     private val labGroupRepository: LabGroupRepository,
     private val instrumentRepository: InstrumentRepository,
     private val reagentRepository: ReagentRepository,
+    private val storageLocationRepository: StorageLocationRepository,
     private val projectRepository: ProjectRepository,
     private val favouriteMetadataOptionRepository: FavouriteMetadataOptionRepository
 ) {
@@ -51,6 +53,16 @@ class SyncCoordinator @Inject constructor(
                     instrumentRepository.syncLocallyCreatedBooking(instanceId, entry.relatedClientId)
                 OutboxOperationType.CREATE_STORED_REAGENT ->
                     reagentRepository.syncLocallyCreatedStoredReagent(instanceId, entry.relatedClientId)
+                OutboxOperationType.UPDATE_STORED_REAGENT ->
+                    reagentRepository.syncLocallyUpdatedStoredReagent(instanceId, entry.relatedClientId)
+                OutboxOperationType.DELETE_STORED_REAGENT -> {
+                    val serverId = entry.payloadJson?.toLongOrNull() ?: return@replayPending
+                    reagentRepository.syncDeletedStoredReagent(instanceId, serverId)
+                }
+                OutboxOperationType.UPDATE_STORAGE_LOCATION_ACCESS -> {
+                    val serverId = entry.relatedClientId.toLongOrNull() ?: return@replayPending
+                    storageLocationRepository.syncLocallyUpdatedLocationAccess(instanceId, serverId)
+                }
                 OutboxOperationType.CREATE_REAGENT_ACTION ->
                     reagentRepository.syncLocallyCreatedReagentAction(instanceId, entry.relatedClientId)
                 OutboxOperationType.CREATE_TEXT_ANNOTATION ->

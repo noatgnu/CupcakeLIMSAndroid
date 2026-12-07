@@ -29,6 +29,10 @@ data class StoredReagentDto(
     val notes: String? = null,
     val barcode: String? = null,
     val shareable: Boolean = true,
+    val accessAll: Boolean = false,
+    val accessUsers: List<Long> = emptyList(),
+    val accessLabGroups: List<Long> = emptyList(),
+    val pngBase64: String? = null,
     val expirationDate: String? = null,
     val lowStockThreshold: Double? = null,
     val notifyOnLowStock: Boolean = false,
@@ -44,6 +48,8 @@ data class CreateStoredReagentRequest(
     val notes: String?,
     val barcode: String?,
     val shareable: Boolean,
+    val accessAll: Boolean = false,
+    val pngBase64: String? = null,
     val expirationDate: String?,
     val lowStockThreshold: Double?,
     val notifyOnLowStock: Boolean
@@ -60,7 +66,10 @@ data class ReagentActionDto(
     val reagent: Long,
     val actionType: String = "add",
     val quantity: Double = 0.0,
-    val notes: String? = null
+    val notes: String? = null,
+    val session: Long? = null,
+    val step: Long? = null,
+    val stepReagent: Long? = null
 )
 
 @Serializable
@@ -68,5 +77,49 @@ data class CreateReagentActionRequest(
     val reagent: Long,
     val actionType: String,
     val quantity: Double,
-    val notes: String?
+    val notes: String?,
+    val session: Long? = null,
+    val step: Long? = null,
+    val stepReagent: Long? = null
+)
+
+@Serializable
+data class StoredReagentFolderDto(
+    val id: Long,
+    val folderName: String
+)
+
+@Serializable
+data class StoredReagentAnnotationDto(
+    val id: Long,
+    val storedReagent: Long,
+    val annotation: Long? = null,
+    val annotationText: String? = null,
+    val annotationType: String? = null,
+    val folder: Long? = null,
+    val folderName: String? = null,
+    val fileUrl: String? = null,
+    val createdAt: String? = null
+)
+
+@Serializable
+data class ReagentSubscriptionDto(
+    val id: Long,
+    val user: Long? = null,
+    val storedReagent: Long,
+    val notifyOnLowStock: Boolean = true,
+    val notifyOnExpiry: Boolean = true
+)
+
+@Serializable
+data class CreateReagentSubscriptionRequest(
+    val storedReagent: Long,
+    val notifyOnLowStock: Boolean,
+    val notifyOnExpiry: Boolean
+)
+
+@Serializable
+data class UpdateReagentSubscriptionRequest(
+    val notifyOnLowStock: Boolean,
+    val notifyOnExpiry: Boolean
 )

@@ -11,6 +11,7 @@ import androidx.compose.runtime.getValue
 import androidx.hilt.navigation.compose.hiltViewModel
 import dagger.hilt.android.AndroidEntryPoint
 import info.proteo.cupcakelims.auth.data.OrcidRedirectDispatcher
+import info.proteo.cupcakelims.navigation.AppDeepLinkDispatcher
 import info.proteo.cupcakelims.navigation.CupcakeNavHost
 import info.proteo.cupcakelims.ui.keyboard.SuppressInitialKeyboard
 import info.proteo.cupcakelims.ui.theme.AppThemeViewModel
@@ -22,6 +23,9 @@ class MainActivity : ComponentActivity() {
 
     @Inject
     lateinit var orcidRedirectDispatcher: OrcidRedirectDispatcher
+
+    @Inject
+    lateinit var deepLinkDispatcher: AppDeepLinkDispatcher
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -53,6 +57,8 @@ class MainActivity : ComponentActivity() {
         intent.data?.let { uri ->
             if (uri.scheme == "cupcake" && uri.host == "oauth-callback") {
                 orcidRedirectDispatcher.handle(uri)
+            } else {
+                deepLinkDispatcher.handle(uri)
             }
         }
     }

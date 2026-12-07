@@ -10,8 +10,14 @@ import dagger.assisted.AssistedFactory
 import dagger.assisted.AssistedInject
 import dagger.hilt.android.lifecycle.HiltViewModel
 import info.proteo.cupcakelims.auth.data.InstanceRepository
+import info.proteo.cupcakelims.core.network.ApiError
+import info.proteo.cupcakelims.core.network.userFacingMessage
 import info.proteo.cupcakelims.core.storage.ActiveContext
 import info.proteo.cupcakelims.core.storage.instanceIdOrNull
+import info.proteo.cupcakelims.labgroup.data.LabGroupEntity
+import info.proteo.cupcakelims.labgroup.data.LabGroupRepository
+import info.proteo.cupcakelims.storage.data.CupcakeScanPayload
+import info.proteo.cupcakelims.storage.data.CupcakeScanPayloadParser
 import info.proteo.cupcakelims.storage.data.ReagentRepository
 import info.proteo.cupcakelims.storage.data.StorageLocationEntity
 import info.proteo.cupcakelims.storage.data.StorageLocationRepository
@@ -24,7 +30,13 @@ import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
-import javax.inject.Inject
+
+sealed interface StorageScanResult {
+    data class OpenReagent(val clientId: String) : StorageScanResult
+    data class OpenLocation(val serverId: Long) : StorageScanResult
+    data class OpenInstrument(val serverId: Long) : StorageScanResult
+    data class FilterByBarcode(val barcode: String, val unmatched: Boolean) : StorageScanResult
+}
 
 @OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel(assistedFactory = StorageLocationViewModel.Factory::class)
@@ -32,7 +44,8 @@ class StorageLocationViewModel @AssistedInject constructor(
     @Assisted val parentServerId: Long?,
     instanceRepository: InstanceRepository,
     private val locationRepository: StorageLocationRepository,
-    private val reagentRepository: ReagentRepository
+    private val reagentRepository: ReagentRepository,
+    private val labGroupRepository: LabGroupRepository
 ) : ViewModel() {
 
     @AssistedFactory
@@ -47,6 +60,10 @@ class StorageLocationViewModel @AssistedInject constructor(
         .flatMapLatest { ctx -> locationRepository.observeChildren(ctx.instanceIdOrNull(), parentServerId) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
+    val allLocations: StateFlow<List<StorageLocationEntity>> = activeContext
+        .flatMapLatest { ctx -> locationRepository.observeAll(ctx.instanceIdOrNull()) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
     val reagents: StateFlow<List<StoredReagentEntity>> = activeContext
         .flatMapLatest { ctx ->
             val locationId = parentServerId
@@ -54,7 +71,23 @@ class StorageLocationViewModel @AssistedInject constructor(
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
+    val allReagents: StateFlow<List<StoredReagentEntity>> = activeContext
+        .flatMapLatest { ctx -> reagentRepository.observeAllStoredReagents(ctx.instanceIdOrNull()) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    val labGroups: StateFlow<List<LabGroupEntity>> = activeContext
+        .flatMapLatest { ctx -> labGroupRepository.observeLabGroups(ctx.instanceIdOrNull()) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
     var currentLocation by mutableStateOf<StorageLocationEntity?>(null)
+        private set
+    var shareUrl by mutableStateOf<String?>(null)
+        private set
+    var showAccessDialog by mutableStateOf(false)
+        private set
+    var isSavingAccess by mutableStateOf(false)
+        private set
+    var accessErrorMessage by mutableStateOf<String?>(null)
         private set
 
     private var refreshed = false
@@ -65,10 +98,75 @@ class StorageLocationViewModel @AssistedInject constructor(
             if (!refreshed) {
                 if (parentServerId != null) {
                     currentLocation = locationRepository.getLocation(instanceId, parentServerId)
+                    val baseUrl = locationRepository.baseUrl(instanceId)
+                    shareUrl = CupcakeScanPayloadParser.shareUrlForStorageObject(baseUrl, parentServerId)
                     reagentRepository.refetchStoredReagents(instanceId, parentServerId)
                 }
                 locationRepository.refetchChildren(instanceId, parentServerId)
                 refreshed = true
+            }
+        }
+    }
+
+    fun openAccessDialog() {
+        showAccessDialog = true
+    }
+
+    fun dismissAccessDialog() {
+        showAccessDialog = false
+    }
+
+    fun saveLocationAccess(labGroupIds: List<Long>) {
+        val locationId = parentServerId ?: return
+        viewModelScope.launch {
+            isSavingAccess = true
+            accessErrorMessage = null
+            val instanceId = activeContext.value.instanceIdOrNull()
+            locationRepository.updateLocationAccess(instanceId, locationId, labGroupIds)
+                .onSuccess {
+                    currentLocation = locationRepository.getLocation(instanceId, locationId)
+                    showAccessDialog = false
+                }
+                .onFailure { error ->
+                    accessErrorMessage = (error as? ApiError)?.userFacingMessage ?: error.message
+                }
+            isSavingAccess = false
+        }
+    }
+
+    fun dismissAccessError() {
+        accessErrorMessage = null
+    }
+
+    fun resolveScannedPayload(raw: String, onResult: (StorageScanResult) -> Unit) {
+        val payload = CupcakeScanPayloadParser.parse(raw) ?: return
+        viewModelScope.launch {
+            val instanceId = activeContext.value.instanceIdOrNull()
+            when (payload) {
+                is CupcakeScanPayload.StoredReagent -> {
+                    val entity = reagentRepository.fetchStoredReagentByServerId(instanceId, payload.serverId)
+                    if (entity != null) {
+                        onResult(StorageScanResult.OpenReagent(entity.clientId))
+                    } else if (payload.storageObjectServerId != null) {
+                        onResult(StorageScanResult.OpenLocation(payload.storageObjectServerId))
+                    }
+                }
+                is CupcakeScanPayload.StorageObject -> {
+                    onResult(StorageScanResult.OpenLocation(payload.serverId))
+                }
+                is CupcakeScanPayload.Instrument -> {
+                    onResult(StorageScanResult.OpenInstrument(payload.serverId))
+                }
+                is CupcakeScanPayload.Barcode -> {
+                    val matches = reagentRepository.findByBarcode(instanceId, payload.value)
+                    if (matches.size == 1) {
+                        onResult(StorageScanResult.OpenReagent(matches.first().clientId))
+                    } else {
+                        onResult(StorageScanResult.FilterByBarcode(payload.value, unmatched = matches.isEmpty()))
+                    }
+                }
+                is CupcakeScanPayload.BenchAction,
+                is CupcakeScanPayload.SessionAnnotation -> Unit
             }
         }
     }

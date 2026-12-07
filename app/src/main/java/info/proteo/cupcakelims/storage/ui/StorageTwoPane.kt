@@ -20,7 +20,8 @@ fun StorageTwoPane(
     onBack: (() -> Unit)?,
     onCreateLocation: (Long?) -> Unit,
     onEditLocation: (Long?, Long) -> Unit,
-    onCreateReagent: (Long) -> Unit
+    onCreateReagent: (Long, String?) -> Unit,
+    onOpenInstrument: ((Long) -> Unit)? = null
 ) {
     var locationStack by rememberSaveable { mutableStateOf(listOfNotNull(initialParentServerId)) }
     var selectedReagent by rememberSaveable { mutableStateOf<String?>(null) }
@@ -50,7 +51,8 @@ fun StorageTwoPane(
                 onCreateLocation = onCreateLocation,
                 onEditLocation = onEditLocation,
                 onOpenReagent = onSelect,
-                onCreateReagent = onCreateReagent
+                onCreateReagent = onCreateReagent,
+                onOpenInstrument = onOpenInstrument
             )
         },
         detailPane = { clientId ->

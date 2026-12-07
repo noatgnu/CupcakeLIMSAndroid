@@ -28,6 +28,7 @@ kotlinxCoroutinesTest = "1.11.0"
 mockk = "1.14.11"
 mlkitTranslate = "17.0.3"
 mlkitTextRecognition = "16.0.1"
+mlkitBarcodeScanning = "17.3.0"
 material3Adaptive = "1.2.0"
 turbine = "1.2.0"
 coil = "2.7.0"
@@ -82,6 +83,7 @@ androidx-work-testing = { group = "androidx.work", name = "work-testing", versio
 hilt-android-testing = { group = "com.google.dagger", name = "hilt-android-testing", version.ref = "hilt" }
 mlkit-translate = { group = "com.google.mlkit", name = "translate", version.ref = "mlkitTranslate" }
 mlkit-text-recognition = { group = "com.google.mlkit", name = "text-recognition", version.ref = "mlkitTextRecognition" }
+mlkit-barcode-scanning = { group = "com.google.mlkit", name = "barcode-scanning", version.ref = "mlkitBarcodeScanning" }
 mockk = { group = "io.mockk", name = "mockk", version.ref = "mockk" }
 mockk-android = { group = "io.mockk", name = "mockk-android", version.ref = "mockk" }
 turbine = { group = "app.cash.turbine", name = "turbine", version.ref = "turbine" }
