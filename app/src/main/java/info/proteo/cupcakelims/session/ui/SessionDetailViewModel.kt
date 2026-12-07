@@ -12,6 +12,7 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import info.proteo.cupcakelims.auth.data.InstanceRepository
 import info.proteo.cupcakelims.core.network.ApiError
 import info.proteo.cupcakelims.core.network.NotificationSocket
+import info.proteo.cupcakelims.core.network.TimeKeeperEvent
 import info.proteo.cupcakelims.core.network.TranscriptionEvent
 import info.proteo.cupcakelims.core.network.userFacingMessage
 import info.proteo.cupcakelims.core.storage.ActiveContext
@@ -142,6 +143,17 @@ class SessionDetailViewModel @AssistedInject constructor(
                 }
             }
         }
+        viewModelScope.launch {
+            activeContext.flatMapLatest { ctx -> notificationSocket.timeKeeperEvents(ctx.instanceIdOrNull()) }
+                .collect { event -> onTimeKeeperEvent(event) }
+        }
+    }
+
+    private suspend fun onTimeKeeperEvent(event: TimeKeeperEvent) {
+        val sessionServerId = session.value?.serverId ?: return
+        if (event.sessionServerId != sessionServerId) return
+        val instanceId = activeContext.value.instanceIdOrNull()
+        sessionRepository.refetchTimeKeepers(instanceId, clientId, sessionServerId)
     }
 
     fun toggleHideScratched() {

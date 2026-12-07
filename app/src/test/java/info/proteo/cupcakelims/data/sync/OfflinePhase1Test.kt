@@ -20,6 +20,19 @@ import info.proteo.cupcakelims.metadata.data.MetadataTableCacheStore
 import info.proteo.cupcakelims.metadata.data.MetadataTableDto
 import info.proteo.cupcakelims.metadata.data.QueuedMetadataValueUpdatePayload
 import info.proteo.cupcakelims.protocol.data.PaginatedResponse
+import info.proteo.cupcakelims.protocol.data.ProtocolRepository
+import info.proteo.cupcakelims.protocol.data.ProtocolStepEntity
+import info.proteo.cupcakelims.session.data.CreateTimeKeeperRequest
+import info.proteo.cupcakelims.session.data.LocalTimerAlertScheduler
+import info.proteo.cupcakelims.session.data.PendingAnnotationFileStorage
+import info.proteo.cupcakelims.session.data.SessionApi
+import info.proteo.cupcakelims.session.data.SessionDao
+import info.proteo.cupcakelims.session.data.SessionEntity
+import info.proteo.cupcakelims.session.data.SessionRepository
+import info.proteo.cupcakelims.session.data.TimeKeeperActionResponse
+import info.proteo.cupcakelims.session.data.TimeKeeperDao
+import info.proteo.cupcakelims.session.data.TimeKeeperDto
+import info.proteo.cupcakelims.session.data.TimeKeeperEntity
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
@@ -28,8 +41,10 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import okhttp3.OkHttpClient
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.IOException
@@ -213,5 +228,233 @@ class OfflinePhase1Test {
 
         val afterOfflineCreate = repo.fetchPersonalFavourites("inst-1", "organism").getOrThrow()
         assertEquals(2, afterOfflineCreate.size)
+    }
+
+    @Test
+    fun `online timer start stop reset sync directly to the server without touching the outbox`() = runTest {
+        val sessions = mutableMapOf<String, SessionEntity>()
+        val sessionDao = mockk<SessionDao>(relaxed = true)
+        coEvery { sessionDao.getByClientId(any()) } answers { sessions[firstArg()] }
+
+        val timeKeepers = mutableMapOf<String, TimeKeeperEntity>()
+        val timeKeeperDao = mockk<TimeKeeperDao>()
+        coEvery { timeKeeperDao.getForSession(any()) } answers {
+            timeKeepers.values.filter { it.sessionClientId == firstArg() }
+        }
+        coEvery { timeKeeperDao.getByClientId(any()) } answers { timeKeepers[firstArg()] }
+        coEvery { timeKeeperDao.upsert(any()) } answers {
+            val entity = firstArg<TimeKeeperEntity>()
+            timeKeepers[entity.clientId] = entity
+        }
+
+        val outboxEntries = mutableListOf<OutboxEntity>()
+        val outboxDao = mockk<OutboxDao>(relaxed = true)
+        coEvery { outboxDao.maxSequence() } answers { outboxEntries.maxOfOrNull { it.sequence } }
+        coEvery { outboxDao.insert(any()) } answers { outboxEntries.add(firstArg()) }
+
+        val db = mockk<CupcakeDatabase> {
+            every { sessionDao() } returns sessionDao
+            every { timeKeeperDao() } returns timeKeeperDao
+            every { outboxDao() } returns outboxDao
+        }
+        val provider = mockk<CupcakeDatabaseProvider> { every { databaseFor(any()) } returns db }
+
+        val sessionApi = mockk<SessionApi>()
+        coEvery { sessionApi.createTimeKeeper(any(), any<CreateTimeKeeperRequest>()) } answers {
+            val request = secondArg<CreateTimeKeeperRequest>()
+            TimeKeeperDto(
+                id = 999L,
+                session = request.session,
+                step = request.step,
+                started = false,
+                currentDuration = request.currentDuration,
+                originalDuration = request.originalDuration
+            )
+        }
+        coEvery { sessionApi.timeKeeperAction(any(), 999L, "start_timer") } returns TimeKeeperActionResponse(
+            timeKeeper = TimeKeeperDto(id = 999L, session = 100L, step = 200L, started = true, startTime = "2026-01-01T00:00:00Z", currentDuration = 1200, originalDuration = 1200)
+        )
+        coEvery { sessionApi.timeKeeperAction(any(), 999L, "stop_timer") } returns TimeKeeperActionResponse(
+            timeKeeper = TimeKeeperDto(id = 999L, session = 100L, step = 200L, started = false, currentDuration = 1150, originalDuration = 1200)
+        )
+        coEvery { sessionApi.timeKeeperAction(any(), 999L, "reset") } returns TimeKeeperActionResponse(
+            timeKeeper = TimeKeeperDto(id = 999L, session = 100L, step = 200L, started = false, currentDuration = 1200, originalDuration = 1200)
+        )
+
+        val apiProvider = mockk<ApiClientProvider> { every { sessionApi(any()) } returns sessionApi }
+        val tokenStore = mockk<SecureTokenStore> { every { deviceToken("inst-1") } returns "tok" }
+        val instanceStore = mockk<KnownInstanceStore> {
+            every { instances } returns flowOf(listOf(KnownInstance("inst-1", "Lab", "https://example.test/api/v1/")))
+        }
+        val protocolRepository = mockk<ProtocolRepository>()
+        val step = ProtocolStepEntity(clientId = "step-1", serverId = 200L, sectionClientId = "sec-1", stepDescription = "Incubate")
+        coEvery { protocolRepository.getStep("inst-1", "step-1") } returns step
+        coEvery { protocolRepository.getStepByServerId("inst-1", 200L) } returns step
+
+        val outboxRepo = OutboxRepository(provider)
+        val repo = SessionRepository(
+            apiClientProvider = apiProvider,
+            databaseProvider = provider,
+            secureTokenStore = tokenStore,
+            knownInstanceStore = instanceStore,
+            outboxRepository = outboxRepo,
+            protocolRepository = protocolRepository,
+            pendingAnnotationFileStorage = mockk<PendingAnnotationFileStorage>(relaxed = true),
+            okHttpClient = OkHttpClient(),
+            timerAlertScheduler = mockk<LocalTimerAlertScheduler>(relaxed = true)
+        )
+
+        sessions["sess-1"] = SessionEntity(clientId = "sess-1", serverId = 100L, createdAt = 0L)
+
+        val startResult = repo.startStepTimer(
+            instanceId = "inst-1",
+            sessionClientId = "sess-1",
+            stepClientId = "step-1",
+            durationSeconds = 1200
+        )
+        assertTrue(startResult.isSuccess)
+        val afterStart = timeKeepers.values.first()
+        assertEquals(999L, afterStart.serverId)
+        assertTrue(afterStart.started)
+        assertEquals(1200, afterStart.currentDuration)
+        assertTrue(outboxEntries.isEmpty())
+
+        val stopResult = repo.stopStepTimer("inst-1", afterStart.clientId)
+        assertTrue(stopResult.isSuccess)
+        val afterStop = timeKeepers.getValue(afterStart.clientId)
+        assertEquals(false, afterStop.started)
+        assertEquals(1150, afterStop.currentDuration)
+        assertTrue(outboxEntries.isEmpty())
+
+        val resetResult = repo.resetStepTimer("inst-1", afterStart.clientId)
+        assertTrue(resetResult.isSuccess)
+        val afterReset = timeKeepers.getValue(afterStart.clientId)
+        assertEquals(1200, afterReset.currentDuration)
+        assertTrue(outboxEntries.isEmpty())
+
+        coVerify(exactly = 1) { sessionApi.createTimeKeeper(any(), any()) }
+        coVerify(exactly = 0) { outboxDao.insert(any()) }
+    }
+
+    @Test
+    fun `offline timer waits for unsynced parent session then syncs once session gets a server id`() = runTest {
+        val sessions = mutableMapOf<String, SessionEntity>()
+        val sessionDao = mockk<SessionDao>(relaxed = true)
+        coEvery { sessionDao.getByClientId(any()) } answers { sessions[firstArg()] }
+
+        val timeKeepers = mutableMapOf<String, TimeKeeperEntity>()
+        val timeKeeperDao = mockk<TimeKeeperDao>()
+        coEvery { timeKeeperDao.getForSession(any()) } answers {
+            timeKeepers.values.filter { it.sessionClientId == firstArg() }
+        }
+        coEvery { timeKeeperDao.getByClientId(any()) } answers { timeKeepers[firstArg()] }
+        coEvery { timeKeeperDao.upsert(any()) } answers {
+            val entity = firstArg<TimeKeeperEntity>()
+            timeKeepers[entity.clientId] = entity
+        }
+
+        val outboxEntries = mutableMapOf<String, OutboxEntity>()
+        val outboxDao = mockk<OutboxDao>(relaxed = true)
+        coEvery { outboxDao.maxSequence() } answers { outboxEntries.values.maxOfOrNull { it.sequence } }
+        coEvery { outboxDao.insert(any()) } answers {
+            val entry = firstArg<OutboxEntity>()
+            outboxEntries[entry.id] = entry
+        }
+        coEvery { outboxDao.fetchPending() } answers { outboxEntries.values.sortedBy { it.sequence } }
+        coEvery { outboxDao.recordRetry(any(), any()) } answers {
+            val id = firstArg<String>()
+            val error = secondArg<String?>()
+            outboxEntries[id]?.let { outboxEntries[id] = it.copy(retryCount = it.retryCount + 1, lastError = error) }
+        }
+        coEvery { outboxDao.delete(any()) } answers { outboxEntries.remove(firstArg()); Unit }
+
+        val db = mockk<CupcakeDatabase> {
+            every { sessionDao() } returns sessionDao
+            every { timeKeeperDao() } returns timeKeeperDao
+            every { outboxDao() } returns outboxDao
+        }
+        val provider = mockk<CupcakeDatabaseProvider> { every { databaseFor(any()) } returns db }
+
+        var networkCallCount = 0
+        val sessionApi = mockk<SessionApi>()
+        coEvery { sessionApi.createTimeKeeper(any(), any<CreateTimeKeeperRequest>()) } answers {
+            networkCallCount++
+            val request = secondArg<CreateTimeKeeperRequest>()
+            TimeKeeperDto(
+                id = 99L,
+                session = request.session,
+                step = request.step,
+                started = false,
+                currentDuration = request.currentDuration,
+                originalDuration = request.originalDuration
+            )
+        }
+        coEvery { sessionApi.timeKeeperAction(any(), 99L, "start_timer") } answers {
+            networkCallCount++
+            TimeKeeperActionResponse(
+                timeKeeper = TimeKeeperDto(id = 99L, session = 7L, step = 10L, started = true, startTime = "2026-12-06T12:00:00Z", currentDuration = 180, originalDuration = 180)
+            )
+        }
+
+        val apiProvider = mockk<ApiClientProvider> { every { sessionApi(any()) } returns sessionApi }
+        val tokenStore = mockk<SecureTokenStore> { every { deviceToken("inst-1") } returns "tok" }
+        val instanceStore = mockk<KnownInstanceStore> {
+            every { instances } returns flowOf(listOf(KnownInstance("inst-1", "Lab", "https://example.test/api/v1/")))
+        }
+        val protocolRepository = mockk<ProtocolRepository>()
+        val step = ProtocolStepEntity(clientId = "step-1", serverId = 10L, sectionClientId = "sec-1", stepDescription = "Incubate")
+        coEvery { protocolRepository.getStep("inst-1", "step-1") } returns step
+        coEvery { protocolRepository.getStepByServerId("inst-1", 10L) } returns step
+
+        val outboxRepo = OutboxRepository(provider)
+        val repo = SessionRepository(
+            apiClientProvider = apiProvider,
+            databaseProvider = provider,
+            secureTokenStore = tokenStore,
+            knownInstanceStore = instanceStore,
+            outboxRepository = outboxRepo,
+            protocolRepository = protocolRepository,
+            pendingAnnotationFileStorage = mockk<PendingAnnotationFileStorage>(relaxed = true),
+            okHttpClient = OkHttpClient(),
+            timerAlertScheduler = mockk<LocalTimerAlertScheduler>(relaxed = true)
+        )
+
+        sessions["sess-1"] = SessionEntity(clientId = "sess-1", serverId = null, createdAt = 0L)
+        timeKeepers["timer-1"] = TimeKeeperEntity(
+            clientId = "timer-1",
+            serverId = null,
+            sessionClientId = "sess-1",
+            stepClientId = "step-1",
+            started = true,
+            startTime = "2026-12-06T12:00:00Z",
+            currentDuration = 180,
+            originalDuration = 180
+        )
+        outboxRepo.enqueue("inst-1", OutboxOperationType.SYNC_TIME_KEEPER_ACTION, "timer-1", "start_timer")
+
+        suspend fun replay() {
+            outboxRepo.replayPending("inst-1") { entry ->
+                when (OutboxOperationType.fromWireValue(entry.operationType)) {
+                    OutboxOperationType.SYNC_TIME_KEEPER_ACTION ->
+                        repo.syncLocalTimeKeeperAction("inst-1", entry.relatedClientId, entry.payloadJson ?: "start_timer")
+                    else -> Unit
+                }
+            }
+        }
+
+        replay()
+        assertEquals(0, networkCallCount)
+        val pendingAfterFirstPass = outboxEntries.values.toList()
+        assertEquals(1, pendingAfterFirstPass.size)
+        assertEquals(1, pendingAfterFirstPass.first().retryCount)
+
+        sessions["sess-1"] = sessions.getValue("sess-1").copy(serverId = 7L)
+
+        replay()
+        assertTrue(outboxEntries.isEmpty())
+        assertEquals(2, networkCallCount)
+        val synced = timeKeepers.getValue("timer-1")
+        assertEquals(99L, synced.serverId)
+        assertTrue(synced.started)
     }
 }
