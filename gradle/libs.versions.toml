@@ -27,6 +27,7 @@ hiltWork = "1.3.0"
 kotlinxCoroutinesTest = "1.11.0"
 mockk = "1.14.11"
 mlkitTranslate = "17.0.3"
+mlkitTextRecognition = "16.0.1"
 material3Adaptive = "1.2.0"
 turbine = "1.2.0"
 coil = "2.7.0"
@@ -80,6 +81,7 @@ androidx-room-testing = { group = "androidx.room", name = "room-testing", versio
 androidx-work-testing = { group = "androidx.work", name = "work-testing", version.ref = "workRuntimeKtx" }
 hilt-android-testing = { group = "com.google.dagger", name = "hilt-android-testing", version.ref = "hilt" }
 mlkit-translate = { group = "com.google.mlkit", name = "translate", version.ref = "mlkitTranslate" }
+mlkit-text-recognition = { group = "com.google.mlkit", name = "text-recognition", version.ref = "mlkitTextRecognition" }
 mockk = { group = "io.mockk", name = "mockk", version.ref = "mockk" }
 mockk-android = { group = "io.mockk", name = "mockk-android", version.ref = "mockk" }
 turbine = { group = "app.cash.turbine", name = "turbine", version.ref = "turbine" }

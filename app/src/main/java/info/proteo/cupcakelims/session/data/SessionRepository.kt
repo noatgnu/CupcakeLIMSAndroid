@@ -446,8 +446,14 @@ class SessionRepository @Inject constructor(
         sessionClientId: String,
         stepClientId: String,
         videoBytes: ByteArray,
-        fileExtension: String
-    ): Result<Unit> = createFileAnnotation(instanceId, sessionClientId, stepClientId, videoBytes, fileExtension, "video")
+        fileExtension: String,
+        transcription: String? = null,
+        languageCode: String? = null,
+        translation: String? = null
+    ): Result<Unit> = createFileAnnotation(
+        instanceId, sessionClientId, stepClientId, videoBytes, fileExtension, "video",
+        transcription, languageCode, translation
+    )
 
     suspend fun createSketchAnnotation(
         instanceId: String?,
@@ -752,6 +758,10 @@ class SessionRepository @Inject constructor(
         }
         entity.pendingFileName?.let { pendingAnnotationFileStorage.remove(it) }
         stepAnnotationDao(instanceId).upsert(entity.copy(serverId = stepAnnotationId, pendingFileName = null))
+        val existingTranscription = entity.transcription
+        if (!existingTranscription.isNullOrBlank()) {
+            updateTranscription(instanceId, entity.clientId, existingTranscription)
+        }
     }
 
     suspend fun setStepAnnotationScratched(instanceId: String?, clientId: String, scratched: Boolean): Result<Unit> {

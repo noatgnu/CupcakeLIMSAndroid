@@ -50,6 +50,8 @@ sealed interface BenchCommand {
     }
     data object RecordAudio : BenchCommand
     data object TakePhoto : BenchCommand
+    data class ReadDisplay(val kind: String?) : BenchCommand
+    data class OpenOCRStream(val kind: String?) : BenchCommand
     data class DeductReagent(
         val quantity: Double,
         val unit: String,
@@ -130,6 +132,12 @@ object BenchContextualVocabulary {
         "Reset timer",
         "Take photo",
         "Record audio",
+        "Read balance",
+        "Read pH",
+        "Read temperature",
+        "Read display",
+        "Start OCR stream",
+        "Record display",
         "Add note",
         "Variation",
         "Used",

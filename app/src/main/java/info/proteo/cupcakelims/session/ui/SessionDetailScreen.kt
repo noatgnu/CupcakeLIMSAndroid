@@ -40,6 +40,7 @@ import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Science
 import androidx.compose.material.icons.outlined.StrikethroughS
 import androidx.compose.material.icons.outlined.Subtitles
+import androidx.compose.material.icons.outlined.TableChart
 import androidx.compose.material.icons.outlined.Videocam
 import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material3.DropdownMenu
@@ -82,6 +83,7 @@ import coil.compose.AsyncImage
 import info.proteo.cupcakelims.session.data.CalculatorHistoryEntry
 import info.proteo.cupcakelims.session.data.MolarityHistoryEntry
 import info.proteo.cupcakelims.session.data.StepAnnotationEntity
+import info.proteo.cupcakelims.bench.data.BenchOCRStreamRecorder
 import info.proteo.cupcakelims.session.data.WebVTTFormatter
 import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.json.Json
@@ -524,13 +526,56 @@ private fun StepAnnotationRow(
                             modifier = Modifier.fillMaxWidth().height(160.dp).padding(top = 6.dp)
                         )
                     }
-                    annotation.annotationType == "video" && annotation.fileUrl != null -> {
-                        TextButton(
-                            onClick = { openExternally("video/*") },
-                            contentPadding = PaddingValues(0.dp)
-                        ) {
-                            Icon(Icons.Outlined.PlayArrow, contentDescription = null)
-                            Text(" Play video")
+                    annotation.annotationType == "video" -> {
+                        if (annotation.fileUrl != null) {
+                            TextButton(
+                                onClick = { openExternally("video/*") },
+                                contentPadding = PaddingValues(0.dp)
+                            ) {
+                                Icon(Icons.Outlined.PlayArrow, contentDescription = null)
+                                Text(" Play video")
+                            }
+                        }
+                        if (BenchOCRStreamRecorder.isOCRVTT(annotation.transcription)) {
+                            val vtt = annotation.transcription.orEmpty()
+                            val cueCount = WebVTTFormatter.parse(vtt).size
+                            Text(
+                                "OCR Stream (WebVTT · $cueCount cues)",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                            Text(
+                                WebVTTFormatter.extractPlainText(vtt).take(160),
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                            TextButton(
+                                onClick = {
+                                    val csv = BenchOCRStreamRecorder.exportCSV(vtt)
+                                    val outDir = java.io.File(context.cacheDir, "ocr_exports").apply { mkdirs() }
+                                    val outFile = java.io.File(outDir, "ocr_readings_${annotation.clientId.take(8)}.csv")
+                                    outFile.writeText(csv)
+                                    val uri = androidx.core.content.FileProvider.getUriForFile(
+                                        context,
+                                        "${context.packageName}.fileprovider",
+                                        outFile
+                                    )
+                                    val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                                        type = "text/csv"
+                                        putExtra(Intent.EXTRA_STREAM, uri)
+                                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                    }
+                                    context.startActivity(Intent.createChooser(shareIntent, "Export OCR CSV"))
+                                },
+                                contentPadding = PaddingValues(0.dp)
+                            ) {
+                                Icon(Icons.Outlined.TableChart, contentDescription = null)
+                                Text(" Export OCR CSV")
+                            }
+                        } else if (!annotation.transcription.isNullOrBlank()) {
+                            Text(
+                                WebVTTFormatter.extractPlainText(annotation.transcription).ifBlank { "No captions yet" },
+                                style = MaterialTheme.typography.bodySmall
+                            )
                         }
                     }
                     annotation.annotationType == "sketch" && annotation.fileUrl != null -> {
@@ -577,7 +622,9 @@ private fun StepAnnotationRow(
                     Icon(Icons.Outlined.MoreVert, contentDescription = "Annotation actions")
                 }
                 DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
-                    if (annotation.annotationType == "audio" && annotation.fileUrl != null) {
+                    if ((annotation.annotationType == "audio" && annotation.fileUrl != null) ||
+                        (annotation.annotationType == "video" && !annotation.transcription.isNullOrBlank())
+                    ) {
                         DropdownMenuItem(
                             text = { Text("Edit captions") },
                             leadingIcon = { Icon(Icons.Outlined.Subtitles, contentDescription = null) },

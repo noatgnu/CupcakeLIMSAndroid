@@ -31,6 +31,7 @@ import androidx.compose.material.icons.automirrored.outlined.VolumeUp
 import androidx.compose.material.icons.outlined.CameraAlt
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.DocumentScanner
 import androidx.compose.material.icons.outlined.Mic
 import androidx.compose.material.icons.outlined.Stop
 import androidx.compose.material3.Button
@@ -541,6 +542,12 @@ fun BenchModeScreen(
                         Spacer(Modifier.width(6.dp))
                         Text(if (isListening) "Stop Listening" else "Speak (Space)")
                     }
+                    OutlinedButton(
+                        onClick = { viewModel.openOCRCapture(BenchOCRCaptureMode.STATIC_DISPLAY) },
+                        modifier = Modifier.testTag("bench_ocr_button")
+                    ) {
+                        Icon(Icons.Outlined.DocumentScanner, contentDescription = "Instrument Display OCR")
+                    }
                     OutlinedButton(onClick = { launchCameraCapture() }) {
                         Icon(Icons.Outlined.CameraAlt, contentDescription = "Take photo")
                     }
@@ -588,6 +595,12 @@ fun BenchModeScreen(
                             )
                         }
                         OutlinedButton(
+                            onClick = { viewModel.openOCRCapture(BenchOCRCaptureMode.STATIC_DISPLAY) },
+                            modifier = Modifier.height(58.dp).testTag("bench_ocr_button")
+                        ) {
+                            Icon(Icons.Outlined.DocumentScanner, contentDescription = "Instrument Display OCR")
+                        }
+                        OutlinedButton(
                             onClick = { launchCameraCapture() },
                             modifier = Modifier.height(58.dp)
                         ) {
@@ -597,6 +610,25 @@ fun BenchModeScreen(
                 }
             }
         }
+    }
+
+    val activeOcrMode = viewModel.ocrCaptureMode
+    if (activeOcrMode != null) {
+        val ocrCaptureQuality by viewModel.ocrCaptureQuality.collectAsState()
+        BenchOCRCaptureDialog(
+            initialMode = activeOcrMode,
+            initialPreset = viewModel.ocrCapturePreset,
+            quality = ocrCaptureQuality,
+            onQualityChange = { viewModel.setOCRCaptureQuality(it) },
+            onSpeak = { text -> viewModel.audioFeedback.speak(text, viewModel.verbosity) },
+            onSaveStatic = { noteText, proofJpeg, _ ->
+                viewModel.onOCRStaticSaved(noteText, proofJpeg)
+            },
+            onSaveStream = { videoBytes, ext, vtt ->
+                viewModel.onOCRStreamSaved(videoBytes, ext, vtt)
+            },
+            onDismiss = { viewModel.dismissOCRCapture() }
+        )
     }
 }
 

@@ -7,6 +7,7 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import dagger.hilt.android.qualifiers.ApplicationContext
+import info.proteo.cupcakelims.bench.data.BenchOCRCaptureQuality
 import info.proteo.cupcakelims.bench.data.BenchWakeWordModelStore
 import info.proteo.cupcakelims.bench.data.BenchWakeWordSensitivity
 import info.proteo.cupcakelims.transcription.data.SpokenLanguages
@@ -33,6 +34,7 @@ class TranscriptionStore @Inject constructor(
         val WAKE_WORD_ENABLED = booleanPreferencesKey("bench_wake_word_enabled")
         val WAKE_WORD_PHRASE = stringPreferencesKey("bench_wake_word_phrase")
         val WAKE_WORD_SENSITIVITY = stringPreferencesKey("bench_wake_word_sensitivity")
+        val OCR_CAPTURE_QUALITY = stringPreferencesKey("bench_ocr_capture_quality")
         fun overrideEnabled(instanceId: String) = booleanPreferencesKey("engine_override_enabled_$instanceId")
         fun instanceEngine(instanceId: String) = stringPreferencesKey("engine_override_$instanceId")
     }
@@ -117,5 +119,14 @@ class TranscriptionStore @Inject constructor(
 
     suspend fun setWakeWordSensitivity(sensitivity: BenchWakeWordSensitivity) {
         context.transcriptionDataStore.edit { it[Keys.WAKE_WORD_SENSITIVITY] = sensitivity.wireValue }
+    }
+
+    val ocrCaptureQuality: Flow<BenchOCRCaptureQuality> =
+        context.transcriptionDataStore.data.map {
+            BenchOCRCaptureQuality.fromWireValue(it[Keys.OCR_CAPTURE_QUALITY])
+        }
+
+    suspend fun setOCRCaptureQuality(quality: BenchOCRCaptureQuality) {
+        context.transcriptionDataStore.edit { it[Keys.OCR_CAPTURE_QUALITY] = quality.wireValue }
     }
 }

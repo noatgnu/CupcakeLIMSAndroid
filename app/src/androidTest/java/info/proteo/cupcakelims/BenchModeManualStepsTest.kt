@@ -170,6 +170,82 @@ class BenchModeManualStepsTest {
         device.executeShellCommand("cp -r ${screenshotsDir.absolutePath} /sdcard/manual_screenshots_bench")
     }
 
+    @Test
+    fun captureBenchOCRManualSteps() {
+        val testContext = InstrumentationRegistry.getInstrumentation().context
+        val targetContext = InstrumentationRegistry.getInstrumentation().targetContext
+        val staticFile = File(targetContext.cacheDir, "manual_ocr_ph_temp_static.png")
+        val streamFile = File(targetContext.cacheDir, "manual_ocr_titration_ph_20s.mp4")
+        testContext.assets.open("ocr_fixtures/ph_temp_static.png").use { input ->
+            staticFile.outputStream().use { output -> input.copyTo(output) }
+        }
+        testContext.assets.open("ocr_fixtures/titration_ph_20s.mp4").use { input ->
+            streamFile.outputStream().use { output -> input.copyTo(output) }
+        }
+        info.proteo.cupcakelims.bench.ui.BenchOCRTestHooks.staticFixtureFile = staticFile
+        info.proteo.cupcakelims.bench.ui.BenchOCRTestHooks.streamFixtureFile = streamFile
+
+        try {
+            signInIfNeeded()
+
+            composeRule.onNodeWithText("Sessions").assertExistsWithWait()
+            composeRule.onNodeWithText("Sessions").performClick()
+
+            if (composeRule.onAllNodesWithText("HEp-3 Dormancy Run 1", substring = true).fetchSemanticsNodes().isEmpty()) {
+                composeRule.waitUntil(10_000) {
+                    composeRule.onAllNodesWithText("HEp-3 Dormancy Run 1", substring = true).fetchSemanticsNodes().isNotEmpty() ||
+                        composeRule.onAllNodesWithText("Sync Now").fetchSemanticsNodes().isNotEmpty()
+                }
+                if (composeRule.onAllNodesWithText("HEp-3 Dormancy Run 1", substring = true).fetchSemanticsNodes().isEmpty() &&
+                    composeRule.onAllNodesWithText("Sync Now").fetchSemanticsNodes().isNotEmpty()
+                ) {
+                    composeRule.onAllNodesWithText("Sync Now").onFirst().performClick()
+                }
+            }
+
+            composeRule.onNode(hasText("HEp-3 Dormancy Run 1", substring = true)).assertExistsWithWait(25_000)
+            composeRule.onNode(hasText("HEp-3 Dormancy Run 1", substring = true)).performClick()
+
+            composeRule.onNodeWithContentDescription("Bench Mode").assertExistsWithWait()
+            composeRule.onNodeWithContentDescription("Bench Mode").performClick()
+
+            val commandField = composeRule.onNodeWithTag("benchCommandField")
+            commandField.assertExistsWithWait()
+            commandField.performTextInput("Read pH")
+            composeRule.onNodeWithText("Run").performClick()
+            runCatching { Espresso.closeSoftKeyboard() }
+
+            composeRule.onNodeWithTag("bench_ocr_read_display").assertExistsWithWait(10_000)
+            Thread.sleep(600)
+            composeRule.onNodeWithTag("bench_ocr_read_display").performScrollTo().performClick()
+
+            composeRule.onNodeWithTag("bench_ocr_save_static").assertExistsWithWait(15_000)
+            composeRule.onNodeWithTag("bench_ocr_save_static").performScrollTo()
+            Thread.sleep(600)
+            composeRule.waitForIdle()
+            captureWindowScreenshotWithPopups("steps-android", "bench-06-ocr-static")
+
+            composeRule.onNodeWithText("Stream -> WebVTT").performScrollTo().performClick()
+            composeRule.onNodeWithTag("bench_ocr_analyze_video").assertExistsWithWait(10_000)
+            Thread.sleep(600)
+            composeRule.onNodeWithTag("bench_ocr_analyze_video").performScrollTo().performClick()
+
+            composeRule.onNodeWithTag("bench_ocr_save_stream").assertExistsWithWait(30_000)
+            composeRule.onNodeWithTag("bench_ocr_save_stream").performScrollTo()
+            Thread.sleep(600)
+            composeRule.waitForIdle()
+            captureWindowScreenshotWithPopups("steps-android", "bench-07-ocr-stream")
+
+            val screenshotsDir = File(targetContext.getExternalFilesDir(null), "manual_screenshots")
+            val device = UiDevice.getInstance(InstrumentationRegistry.getInstrumentation())
+            device.executeShellCommand("rm -rf /sdcard/manual_screenshots_ocr")
+            device.executeShellCommand("cp -r ${screenshotsDir.absolutePath} /sdcard/manual_screenshots_ocr")
+        } finally {
+            info.proteo.cupcakelims.bench.ui.BenchOCRTestHooks.staticFixtureFile = null
+            info.proteo.cupcakelims.bench.ui.BenchOCRTestHooks.streamFixtureFile = null
+        }
+    }
+
     private fun SemanticsNodeInteraction.assertExistsWithWait(timeoutMillis: Long = 15_000) {
         composeRule.waitUntil(timeoutMillis) {
             runCatching { fetchSemanticsNode() }.isSuccess

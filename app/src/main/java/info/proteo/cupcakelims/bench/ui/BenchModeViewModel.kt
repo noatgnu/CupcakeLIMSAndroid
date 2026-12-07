@@ -24,6 +24,8 @@ import info.proteo.cupcakelims.bench.data.BenchFeedbackVerbosity
 import info.proteo.cupcakelims.bench.data.BenchLiveSpeechController
 import info.proteo.cupcakelims.bench.data.BenchMediaButtonTrigger
 import info.proteo.cupcakelims.bench.data.BenchMetadataColumnCandidate
+import info.proteo.cupcakelims.bench.data.BenchOCRCaptureQuality
+import info.proteo.cupcakelims.bench.data.BenchOCRInstrumentPreset
 import info.proteo.cupcakelims.bench.data.BenchOntologyCandidate
 import info.proteo.cupcakelims.bench.data.BenchReagentCandidate
 import info.proteo.cupcakelims.bench.data.BenchWakeWordEngine
@@ -47,6 +49,7 @@ import info.proteo.cupcakelims.session.data.SessionEntity
 import info.proteo.cupcakelims.session.data.SessionRepository
 import info.proteo.cupcakelims.session.data.StepAnnotationEntity
 import info.proteo.cupcakelims.session.data.TimeKeeperEntity
+import info.proteo.cupcakelims.session.data.WebVTTFormatter
 import info.proteo.cupcakelims.storage.data.ReagentRepository
 import info.proteo.cupcakelims.ui.text.StepTemplateRenderer
 import info.proteo.cupcakelims.ui.text.htmlToPlainText
@@ -211,6 +214,13 @@ class BenchModeViewModel @AssistedInject constructor(
     val wakeWordSensitivity: StateFlow<BenchWakeWordSensitivity> = transcriptionStore.wakeWordSensitivity
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), BenchWakeWordSensitivity.NORMAL_LAB)
 
+    val ocrCaptureQuality: StateFlow<BenchOCRCaptureQuality> = transcriptionStore.ocrCaptureQuality
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), BenchOCRCaptureQuality.MAXIMUM)
+
+    fun setOCRCaptureQuality(quality: BenchOCRCaptureQuality) {
+        viewModelScope.launch { transcriptionStore.setOCRCaptureQuality(quality) }
+    }
+
     val isWakeWordModelDownloaded: Boolean
         get() = wakeWordModelStore.isDownloaded()
 
@@ -290,7 +300,7 @@ class BenchModeViewModel @AssistedInject constructor(
             return
         }
 
-        if (state.isListening || state.isSpeaking) {
+        if (state.isListening || state.isSpeaking || ocrCaptureMode != null) {
             wakeWordEngine.pause()
             return
         }
@@ -305,14 +315,14 @@ class BenchModeViewModel @AssistedInject constructor(
         if (wakeWordEngine.isPaused.value && activeWakeConfig == desiredConfig) {
             resumeWakeWordJob = viewModelScope.launch {
                 delay(450L)
-                if (isBenchActive && wakeWordEnabled.value && !speechController.isListening.value && !audioFeedback.isSpeaking.value) {
+                if (isBenchActive && wakeWordEnabled.value && ocrCaptureMode == null && !speechController.isListening.value && !audioFeedback.isSpeaking.value) {
                     wakeWordEngine.resume()
                 }
             }
         } else if (!wakeWordEngine.isArmed.value) {
             resumeWakeWordJob = viewModelScope.launch {
                 delay(250L)
-                if (isBenchActive && wakeWordEnabled.value && !speechController.isListening.value && !audioFeedback.isSpeaking.value) {
+                if (isBenchActive && wakeWordEnabled.value && ocrCaptureMode == null && !speechController.isListening.value && !audioFeedback.isSpeaking.value) {
                     activeWakeConfig = desiredConfig
                     wakeWordEngine.start(state.phrase, state.sensitivity) { keyword ->
                         handleWakeWordTriggered(keyword)
@@ -356,6 +366,71 @@ class BenchModeViewModel @AssistedInject constructor(
 
     fun consumePhotoCaptureRequest() {
         photoCaptureRequested = false
+    }
+
+    var ocrCaptureMode by mutableStateOf<BenchOCRCaptureMode?>(null)
+        private set
+
+    var ocrCapturePreset by mutableStateOf(BenchOCRInstrumentPreset.GENERAL)
+        private set
+
+    fun openOCRCapture(
+        mode: BenchOCRCaptureMode,
+        preset: BenchOCRInstrumentPreset = BenchOCRInstrumentPreset.GENERAL
+    ) {
+        ocrCapturePreset = preset
+        ocrCaptureMode = mode
+        wakeWordEngine.pause()
+    }
+
+    fun dismissOCRCapture() {
+        ocrCaptureMode = null
+        syncWakeWordState(
+            WakeCoordinatorState(
+                enabled = wakeWordEnabled.value,
+                phrase = wakeWordPhrase.value,
+                sensitivity = wakeWordSensitivity.value,
+                isListening = speechController.isListening.value,
+                isSpeaking = audioFeedback.isSpeaking.value
+            )
+        )
+    }
+
+    fun onOCRStaticSaved(noteText: String, proofJpeg: ByteArray?) {
+        val step = currentStep() ?: return
+        viewModelScope.launch {
+            val instanceId = activeContext.value.instanceIdOrNull()
+            sessionRepository.createStepAnnotation(instanceId, sessionClientId, step.clientId, "[OCR] $noteText")
+            if (proofJpeg != null && proofJpeg.isNotEmpty()) {
+                sessionRepository.createImageAnnotation(instanceId, sessionClientId, step.clientId, proofJpeg)
+            }
+            val summary = "Saved OCR reading: $noteText"
+            statusBanner = summary
+            recordAudit("Read display", summary)
+            audioFeedback.playEarcon(BenchEarconKind.CAPTURED, verbosity)
+            audioFeedback.speak("Saved reading $noteText.", verbosity)
+        }
+    }
+
+    fun onOCRStreamSaved(videoBytes: ByteArray, fileExtension: String, vtt: String) {
+        val step = currentStep() ?: return
+        viewModelScope.launch {
+            val instanceId = activeContext.value.instanceIdOrNull()
+            sessionRepository.createVideoAnnotation(
+                instanceId = instanceId,
+                sessionClientId = sessionClientId,
+                stepClientId = step.clientId,
+                videoBytes = videoBytes,
+                fileExtension = fileExtension,
+                transcription = vtt
+            )
+            val cueCount = WebVTTFormatter.parse(vtt).size
+            val summary = "Saved OCR stream video with $cueCount WebVTT cues."
+            statusBanner = summary
+            recordAudit("OCR stream", summary)
+            audioFeedback.playEarcon(BenchEarconKind.CAPTURED, verbosity)
+            audioFeedback.speak(summary, verbosity)
+        }
     }
 
     fun onPhotoCaptured(bytes: ByteArray) {
@@ -577,6 +652,22 @@ class BenchModeViewModel @AssistedInject constructor(
                 BenchCommand.RecordAudio -> {
                     statusBanner = "Use push-to-talk to dictate notes in Bench Mode"
                     audioFeedback.speak("Use push to talk to dictate a note.", verbosity)
+                }
+                is BenchCommand.ReadDisplay -> {
+                    val preset = BenchOCRInstrumentPreset.fromQuery(cmd.kind)
+                    openOCRCapture(BenchOCRCaptureMode.STATIC_DISPLAY, preset)
+                    statusBanner = "Instrument OCR ready (${preset.title})"
+                    audioFeedback.playEarcon(BenchEarconKind.CAPTURED, verbosity)
+                    audioFeedback.speak("Instrument display reader ready.", verbosity)
+                    recordAudit(transcript, "Opened OCR reader (${preset.title}).")
+                }
+                is BenchCommand.OpenOCRStream -> {
+                    val preset = BenchOCRInstrumentPreset.fromQuery(cmd.kind)
+                    openOCRCapture(BenchOCRCaptureMode.CONTINUOUS_STREAM, preset)
+                    statusBanner = "OCR stream ready (${preset.title})"
+                    audioFeedback.playEarcon(BenchEarconKind.CAPTURED, verbosity)
+                    audioFeedback.speak("Continuous display OCR ready.", verbosity)
+                    recordAudit(transcript, "Opened OCR stream (${preset.title}).")
                 }
                 is BenchCommand.DeductReagent -> {
                     val instanceId = activeContext.first().instanceIdOrNull()

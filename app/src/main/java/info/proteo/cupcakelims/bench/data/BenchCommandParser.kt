@@ -136,12 +136,39 @@ object BenchCommandParser {
         return if (seconds > 0) BenchCommand.SetTimer(seconds) else null
     }
 
-    private fun parseMedia(lower: String): BenchCommand? = when (lower) {
-        "take photo", "take a photo", "take picture", "take a picture", "capture photo", "snap photo", "camera" ->
-            BenchCommand.TakePhoto
-        "record audio", "record voice", "record voice note", "start audio note", "voice memo" ->
-            BenchCommand.RecordAudio
-        else -> null
+    private fun parseMedia(lower: String): BenchCommand? {
+        when (lower) {
+            "take photo", "take a photo", "take picture", "take a picture", "capture photo", "snap photo", "camera" ->
+                return BenchCommand.TakePhoto
+            "record audio", "record voice", "record voice note", "start audio note", "voice memo" ->
+                return BenchCommand.RecordAudio
+            "start ocr stream", "ocr stream", "record display", "stream display", "log display", "start display stream" ->
+                return BenchCommand.OpenOCRStream(null)
+            "read display", "scan display", "read instrument", "read screen", "ocr", "scan readout" ->
+                return BenchCommand.ReadDisplay(null)
+        }
+        val streamTargets = setOf("balance", "scale", "ph", "ph meter", "temperature", "temp", "incubator", "nanodrop", "od", "od600")
+        for (prefix in listOf("start ocr stream ", "record display ", "stream display ", "record ", "stream ")) {
+            if (lower.startsWith(prefix)) {
+                val kind = lower.removePrefix(prefix).trim()
+                if (kind in streamTargets) return BenchCommand.OpenOCRStream(kind)
+            }
+        }
+        val readTargets = setOf(
+            "balance", "the balance", "scale", "the scale", "ph", "ph meter", "the ph",
+            "temperature", "the temperature", "temp", "incubator", "the incubator",
+            "nanodrop", "od", "od600", "display"
+        )
+        for (prefix in listOf("read ", "scan ")) {
+            if (lower.startsWith(prefix)) {
+                val kind = lower.removePrefix(prefix).trim()
+                if (kind in readTargets) {
+                    val cleanedKind = kind.removePrefix("the ").trim()
+                    return BenchCommand.ReadDisplay(if (cleanedKind == "display") null else cleanedKind)
+                }
+            }
+        }
+        return null
     }
 
     private fun parseNoteOrVariation(original: String, lower: String): BenchCommand? {
