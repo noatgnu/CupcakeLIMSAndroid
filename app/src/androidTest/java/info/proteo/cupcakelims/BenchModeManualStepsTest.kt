@@ -1,6 +1,8 @@
 package info.proteo.cupcakelims
 
 import android.graphics.Bitmap
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -101,7 +103,7 @@ class BenchModeManualStepsTest {
         runCatching { Espresso.closeSoftKeyboard() }
         waitForAnyText("Added note to step")
 
-        commandField.performTextInput("Start 5 minute timer")
+        commandField.performTextInput("Start timer")
         composeRule.onNodeWithText("Run").performClick()
         runCatching { Espresso.closeSoftKeyboard() }
         waitForAnyText("Timer started")
@@ -168,6 +170,101 @@ class BenchModeManualStepsTest {
         val device = UiDevice.getInstance(InstrumentationRegistry.getInstrumentation())
         device.executeShellCommand("rm -rf /sdcard/manual_screenshots_bench")
         device.executeShellCommand("cp -r ${screenshotsDir.absolutePath} /sdcard/manual_screenshots_bench")
+    }
+
+    @Test
+    fun captureBenchSLMManualSteps() {
+        signInIfNeeded()
+
+        composeRule.onNodeWithText("Storage").assertExistsWithWait()
+        composeRule.onNodeWithText("Storage").performClick()
+        Thread.sleep(1500)
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithText("Sessions").assertExistsWithWait()
+        composeRule.onNodeWithText("Sessions").performClick()
+
+        if (composeRule.onAllNodesWithText("HEp-3 Dormancy Run 1", substring = true).fetchSemanticsNodes().isEmpty()) {
+            composeRule.waitUntil(10_000) {
+                composeRule.onAllNodesWithText("HEp-3 Dormancy Run 1", substring = true).fetchSemanticsNodes().isNotEmpty() ||
+                    composeRule.onAllNodesWithText("Sync Now").fetchSemanticsNodes().isNotEmpty()
+            }
+            if (composeRule.onAllNodesWithText("HEp-3 Dormancy Run 1", substring = true).fetchSemanticsNodes().isEmpty() &&
+                composeRule.onAllNodesWithText("Sync Now").fetchSemanticsNodes().isNotEmpty()
+            ) {
+                composeRule.onAllNodesWithText("Sync Now").onFirst().performClick()
+            }
+        }
+
+        composeRule.onNode(hasText("HEp-3 Dormancy Run 1", substring = true)).assertExistsWithWait(25_000)
+        composeRule.onNode(hasText("HEp-3 Dormancy Run 1", substring = true)).performClick()
+
+        composeRule.onNodeWithContentDescription("Bench Mode").assertExistsWithWait()
+        composeRule.onNodeWithContentDescription("Bench Mode").performClick()
+
+        composeRule.onNodeWithTag("benchCommandField").assertExistsWithWait()
+        composeRule.waitForIdle()
+        Thread.sleep(500)
+
+        composeRule.onNodeWithContentDescription("Audio feedback").performClick()
+        composeRule.onNode(hasText("Free-Form SLM Narration", substring = true)).assertExistsWithWait()
+        Thread.sleep(400)
+        composeRule.waitForIdle()
+        captureWindowScreenshotWithPopups("steps-android", "bench-04-controls-menu")
+
+        val slmNode = composeRule.onNode(hasText("Free-Form SLM Narration", substring = true))
+        val slmText = runCatching {
+            slmNode.fetchSemanticsNode().config.getOrNull(androidx.compose.ui.semantics.SemanticsProperties.Text)?.joinToString("")
+        }.getOrNull().orEmpty()
+        if (!slmText.contains("✓")) {
+            slmNode.performClick()
+        } else {
+            composeRule.onNode(hasText("Full Readback", substring = true)).performClick()
+        }
+        Thread.sleep(400)
+        composeRule.waitForIdle()
+
+        val commandField = composeRule.onNodeWithTag("benchCommandField")
+        commandField.performTextInput(
+            "Used 20 micrograms of Trypsin Gold instead of 15, pH was 7.42, starting incubation on ice."
+        )
+        composeRule.onNodeWithText("Run").performClick()
+        runCatching { Espresso.closeSoftKeyboard() }
+
+        composeRule.onNodeWithText("Confirm").assertExistsWithWait(15_000)
+        composeRule.onNodeWithText("Confirm").performScrollTo()
+        Thread.sleep(500)
+        composeRule.waitForIdle()
+        composeRule.captureManualScreenshot(
+            "steps-android",
+            "bench-10-slm-proposal",
+            "Experimental on-device SLM breaks free-form multi-clause narration into a reviewable checklist of reagent deductions, variations, notes, and timers with the verbatim transcript preserved."
+        )
+
+        composeRule.onNodeWithText("Cancel").performClick()
+        Thread.sleep(400)
+        composeRule.onNodeWithContentDescription("Back").performClick()
+        composeRule.onNodeWithContentDescription("Back").assertExistsWithWait()
+        composeRule.onNodeWithContentDescription("Back").performClick()
+
+        composeRule.onNodeWithText("More").assertExistsWithWait()
+        composeRule.onNodeWithText("More").performClick()
+        composeRule.onNode(hasText("Transcription")).performScrollTo().performClick()
+        composeRule.onNodeWithText("Bench Mode On-Device SLM").performScrollTo()
+        composeRule.onNodeWithText("Enable Free-Form Multi-Entity Narration").performScrollTo()
+        Thread.sleep(500)
+        composeRule.waitForIdle()
+        composeRule.captureManualScreenshot(
+            "steps-android",
+            "bench-05-settings",
+            "More > Transcription configures the offline sherpa-onnx wake-word model, experimental on-device MediaPipe SLM download or local import, Bench Action QR Deck export, and custom vocabulary."
+        )
+
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val screenshotsDir = File(context.getExternalFilesDir(null), "manual_screenshots")
+        val device = UiDevice.getInstance(InstrumentationRegistry.getInstrumentation())
+        device.executeShellCommand("rm -rf /sdcard/manual_screenshots_slm")
+        device.executeShellCommand("cp -r ${screenshotsDir.absolutePath} /sdcard/manual_screenshots_slm")
     }
 
     @Test

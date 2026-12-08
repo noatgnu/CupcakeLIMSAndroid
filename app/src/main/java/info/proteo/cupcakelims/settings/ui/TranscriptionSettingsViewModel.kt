@@ -1,5 +1,6 @@
 package info.proteo.cupcakelims.settings.ui
 
+import android.net.Uri
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -7,6 +8,8 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import info.proteo.cupcakelims.auth.data.InstanceRepository
+import info.proteo.cupcakelims.bench.data.BenchSLMEngine
+import info.proteo.cupcakelims.bench.data.BenchSLMModelStore
 import info.proteo.cupcakelims.bench.data.BenchWakeWordModelStore
 import info.proteo.cupcakelims.bench.data.BenchWakeWordSensitivity
 import info.proteo.cupcakelims.core.storage.ActiveContext
@@ -34,7 +37,9 @@ class TranscriptionSettingsViewModel @Inject constructor(
     instanceRepository: InstanceRepository,
     private val deviceEngine: DeviceSpeechTranscriptionEngine,
     private val whisperModelStore: WhisperModelStore,
-    private val wakeWordModelStore: BenchWakeWordModelStore
+    private val wakeWordModelStore: BenchWakeWordModelStore,
+    private val slmModelStore: BenchSLMModelStore,
+    private val slmEngine: BenchSLMEngine
 ) : ViewModel() {
 
     data class ModelRow(
@@ -64,12 +69,75 @@ class TranscriptionSettingsViewModel @Inject constructor(
     val wakeWordSensitivity: StateFlow<BenchWakeWordSensitivity> = transcriptionStore.wakeWordSensitivity
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), BenchWakeWordSensitivity.NORMAL_LAB)
 
+    val benchSlmEnabled: StateFlow<Boolean> = transcriptionStore.benchSlmEnabled
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
+
+    var slmModelReady by mutableStateOf(slmModelStore.isModelReady())
+        private set
+    var slmModelSummary by mutableStateOf(slmModelStore.activeModelSummary())
+        private set
+    var slmDownloadProgress by mutableStateOf<Float?>(null)
+        private set
+    var slmImporting by mutableStateOf(false)
+        private set
+    var slmError by mutableStateOf<String?>(null)
+        private set
+
     fun refreshModels() {
         modelRows = whisperModelStore.variants.map { variant ->
             val existing = modelRows.firstOrNull { it.variant.id == variant.id }
             ModelRow(variant, whisperModelStore.isDownloaded(variant), existing?.progress)
         }
         wakeWordDownloaded = wakeWordModelStore.isDownloaded()
+        viewModelScope.launch {
+            val customPath = transcriptionStore.benchSlmModelPath.first()
+            slmModelReady = slmModelStore.isModelReady(customPath)
+            slmModelSummary = slmModelStore.activeModelSummary(customPath)
+        }
+    }
+
+    fun setBenchSlmEnabled(enabled: Boolean) {
+        viewModelScope.launch { transcriptionStore.setBenchSlmEnabled(enabled) }
+    }
+
+    fun isMeteredNetwork(): Boolean = slmModelStore.isActiveNetworkMetered()
+
+    fun downloadSlmModel() {
+        slmError = null
+        slmDownloadProgress = 0f
+        viewModelScope.launch {
+            slmEngine.unloadModel()
+            val result = slmModelStore.downloadDefaultModel { fraction -> slmDownloadProgress = fraction }
+            slmDownloadProgress = null
+            result.onFailure { slmError = "Couldn't download SLM model: ${it.message}" }
+            val customPath = transcriptionStore.benchSlmModelPath.first()
+            slmModelReady = slmModelStore.isModelReady(customPath)
+            slmModelSummary = slmModelStore.activeModelSummary(customPath)
+        }
+    }
+
+    fun importSlmModel(uri: Uri) {
+        slmError = null
+        slmImporting = true
+        viewModelScope.launch {
+            slmEngine.unloadModel()
+            val result = slmModelStore.importLocalModel(uri)
+            slmImporting = false
+            result.onFailure { slmError = "Couldn't import model: ${it.message}" }
+            val customPath = transcriptionStore.benchSlmModelPath.first()
+            slmModelReady = slmModelStore.isModelReady(customPath)
+            slmModelSummary = slmModelStore.activeModelSummary(customPath)
+        }
+    }
+
+    fun deleteSlmModel() {
+        slmError = null
+        viewModelScope.launch {
+            slmEngine.unloadModel()
+            slmModelStore.deleteModels()
+            slmModelReady = false
+            slmModelSummary = slmModelStore.activeModelSummary(null)
+        }
     }
 
     fun downloadWakeWordModel() {

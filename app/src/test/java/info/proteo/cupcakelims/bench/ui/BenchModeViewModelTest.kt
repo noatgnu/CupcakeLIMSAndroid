@@ -4,29 +4,43 @@ import info.proteo.cupcakelims.auth.data.InstanceRepository
 import info.proteo.cupcakelims.bench.data.BenchAudioFeedback
 import info.proteo.cupcakelims.bench.data.BenchLiveSpeechController
 import info.proteo.cupcakelims.bench.data.BenchMediaButtonTrigger
+import info.proteo.cupcakelims.bench.data.BenchSLMEngine
+import info.proteo.cupcakelims.bench.data.BenchSLMNarrationExtractor
+import info.proteo.cupcakelims.bench.data.BenchSLMProposalCodec
+import info.proteo.cupcakelims.bench.data.BenchSLMResult
 import info.proteo.cupcakelims.bench.data.BenchWakeWordEngine
 import info.proteo.cupcakelims.bench.data.BenchWakeWordModelStore
 import info.proteo.cupcakelims.bench.data.BenchWakeWordSensitivity
 import info.proteo.cupcakelims.core.storage.ActiveContext
 import info.proteo.cupcakelims.core.storage.KnownInstance
 import info.proteo.cupcakelims.core.storage.TranscriptionStore
+import info.proteo.cupcakelims.data.db.CupcakeDatabase
 import info.proteo.cupcakelims.data.db.CupcakeDatabaseProvider
 import info.proteo.cupcakelims.instrument.data.InstrumentRepository
 import info.proteo.cupcakelims.job.data.JobRepository
 import info.proteo.cupcakelims.metadata.data.MetadataOntologySuggester
 import info.proteo.cupcakelims.ontology.data.OfflineOntologySearch
 import info.proteo.cupcakelims.protocol.data.ProtocolRepository
+import info.proteo.cupcakelims.protocol.data.ProtocolEntity
+import info.proteo.cupcakelims.protocol.data.ProtocolSectionEntity
+import info.proteo.cupcakelims.protocol.data.ProtocolStepEntity
+import info.proteo.cupcakelims.protocol.data.ProtocolWithSectionsAndSteps
+import info.proteo.cupcakelims.protocol.data.SectionWithSteps
+import info.proteo.cupcakelims.session.data.SessionEntity
 import info.proteo.cupcakelims.session.data.SessionRepository
 import info.proteo.cupcakelims.storage.data.CupcakeNFCController
 import info.proteo.cupcakelims.storage.data.ReagentRepository
 import info.proteo.cupcakelims.storage.data.StorageLocationRepository
+import info.proteo.cupcakelims.storage.data.StoredReagentDao
 import info.proteo.cupcakelims.storage.data.StoredReagentEntity
 import io.mockk.coEvery
+import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
@@ -66,18 +80,25 @@ class BenchModeViewModelTest {
         createdAt = 0L
     )
 
-    private fun buildViewModel(reagentRepository: ReagentRepository): BenchModeViewModel {
+    private fun buildViewModel(
+        reagentRepository: ReagentRepository,
+        slmEnabled: Boolean = false,
+        sessionRepository: SessionRepository = mockk(relaxed = true) {
+            every { observeSession("inst-1", "sess-1") } returns flowOf(null)
+        },
+        protocolRepository: ProtocolRepository = mockk(relaxed = true),
+        databaseProvider: CupcakeDatabaseProvider = mockk(relaxed = true),
+        benchSlmEngine: BenchSLMEngine = mockk(relaxed = true)
+    ): BenchModeViewModel {
         val instance = KnownInstance("inst-1", "Lab", "https://example.test/api/v1/")
         val instanceRepository = mockk<InstanceRepository> {
             every { activeContext } returns flowOf(ActiveContext.Instance(instance))
-        }
-        val sessionRepository = mockk<SessionRepository>(relaxed = true) {
-            every { observeSession("inst-1", "sess-1") } returns flowOf(null)
         }
         val transcriptionStore = mockk<TranscriptionStore>(relaxed = true) {
             every { wakeWordEnabled } returns flowOf(false)
             every { wakeWordPhrase } returns flowOf(BenchWakeWordModelStore.DEFAULT_PHRASE)
             every { wakeWordSensitivity } returns flowOf(BenchWakeWordSensitivity.NORMAL_LAB)
+            every { benchSlmEnabled } returns flowOf(slmEnabled)
         }
         val speechController = mockk<BenchLiveSpeechController>(relaxed = true) {
             every { isListening } returns MutableStateFlow(false)
@@ -90,16 +111,17 @@ class BenchModeViewModelTest {
             sessionClientId = "sess-1",
             instanceRepository = instanceRepository,
             sessionRepository = sessionRepository,
-            protocolRepository = mockk<ProtocolRepository>(relaxed = true),
+            protocolRepository = protocolRepository,
             reagentRepository = reagentRepository,
             storageLocationRepository = mockk<StorageLocationRepository>(relaxed = true),
             instrumentRepository = mockk<InstrumentRepository>(relaxed = true),
             jobRepository = mockk<JobRepository>(relaxed = true),
-            databaseProvider = mockk<CupcakeDatabaseProvider>(relaxed = true),
+            databaseProvider = databaseProvider,
             ontologySuggester = mockk<MetadataOntologySuggester>(relaxed = true),
             offlineOntologySearch = mockk<OfflineOntologySearch>(relaxed = true),
             transcriptionStore = transcriptionStore,
             wakeWordModelStore = mockk<BenchWakeWordModelStore>(relaxed = true),
+            benchSlmEngine = benchSlmEngine,
             audioFeedback = audioFeedback,
             speechController = speechController,
             wakeWordEngine = mockk<BenchWakeWordEngine>(relaxed = true),
@@ -177,5 +199,138 @@ class BenchModeViewModelTest {
         assertNull(viewModel.pendingConfirmation)
         assertTrue(viewModel.auditLog.isNotEmpty())
         assertEquals(true, viewModel.auditLog.first().isError)
+    }
+
+    @Test
+    fun `compound bench narration with SLM enabled proposes multi-item batch and commits selected items`() = runTest(testDispatcher) {
+        val lysis = StoredReagentEntity(
+            clientId = "reagent-lysis",
+            serverId = 77L,
+            storageLocationServerId = 1L,
+            reagentServerId = 200L,
+            reagentName = "Lysis Buffer",
+            reagentUnit = "µL",
+            quantity = 1000.0,
+            currentQuantity = 1000.0,
+            barcode = null,
+            createdAt = 0L
+        )
+        val storedDao = mockk<StoredReagentDao> {
+            coEvery { getAll() } returns listOf(lysis)
+        }
+        val db = mockk<CupcakeDatabase>(relaxed = true) {
+            every { storedReagentDao() } returns storedDao
+            every { cachedMetadataTableDao() } returns mockk(relaxed = true) {
+                coEvery { getAll() } returns emptyList()
+            }
+        }
+        val dbProvider = mockk<CupcakeDatabaseProvider> {
+            every { databaseFor("inst-1") } returns db
+        }
+        val reagentRepository = mockk<ReagentRepository>(relaxed = true) {
+            coEvery { getStoredReagent("inst-1", "reagent-lysis") } returns lysis
+        }
+        val sessionEntity = SessionEntity(
+            clientId = "sess-1",
+            serverId = 10L,
+            name = "Bench Run",
+            enabled = true,
+            protocolClientIds = listOf("proto-1"),
+            createdAt = 0L
+        )
+        val step = ProtocolStepEntity(
+            clientId = "step-1",
+            serverId = 55L,
+            sectionClientId = "sec-1",
+            stepDescription = "Lyse cells on ice",
+            order = 0,
+            stepDuration = 300
+        )
+        val protoWithSections = ProtocolWithSectionsAndSteps(
+            protocol = ProtocolEntity(
+                clientId = "proto-1",
+                serverId = 1L,
+                protocolTitle = "Cell Lysis",
+                protocolDescription = "",
+                enabled = true,
+                createdAt = 0L,
+                updatedAt = 0L
+            ),
+            sections = listOf(
+                SectionWithSteps(
+                    section = ProtocolSectionEntity(
+                        clientId = "sec-1",
+                        serverId = 2L,
+                        protocolClientId = "proto-1",
+                        sectionDescription = "Lysis",
+                        sectionDuration = 900,
+                        order = 0
+                    ),
+                    steps = listOf(step)
+                )
+            )
+        )
+        val sessionRepository = mockk<SessionRepository>(relaxed = true) {
+            every { observeSession("inst-1", "sess-1") } returns flowOf(sessionEntity)
+            every { observeStepAnnotations("inst-1", "sess-1") } returns flowOf(emptyList())
+            every { observeTimeKeepers("inst-1", "sess-1") } returns flowOf(emptyList())
+        }
+        val protocolRepository = mockk<ProtocolRepository>(relaxed = true) {
+            every { observeProtocolWithSectionsAndSteps("inst-1", "proto-1") } returns flowOf(protoWithSections)
+            every { observeStepReagents("inst-1", "step-1") } returns flowOf(emptyList())
+        }
+        val slmEngine = mockk<BenchSLMEngine>()
+        val transcript = "Used 450 microliters of lysis buffer instead of 500, pH was 7.42, starting 15 minute incubation on ice."
+        val extracted = BenchSLMNarrationExtractor.extractFallback(transcript)
+        coEvery { slmEngine.parseNarration(transcript, any()) } returns BenchSLMResult(
+            proposal = extracted,
+            engineLabel = "Structured Multi-Clause Parser",
+            rawJSON = BenchSLMProposalCodec.encodeJSON(extracted)
+        )
+
+        val viewModel = buildViewModel(
+            reagentRepository = reagentRepository,
+            slmEnabled = true,
+            sessionRepository = sessionRepository,
+            protocolRepository = protocolRepository,
+            databaseProvider = dbProvider,
+            benchSlmEngine = slmEngine
+        )
+        val collector = backgroundScope.launch {
+            viewModel.benchSlmEnabled.collect {}
+        }
+        val stepCollector = backgroundScope.launch {
+            viewModel.orderedSteps.collect {}
+        }
+        advanceUntilIdle()
+
+        viewModel.handleUtterance(transcript)
+        advanceUntilIdle()
+
+        val batch = viewModel.pendingConfirmation as? PendingBenchMutation.SlmBatch
+        assertTrue(batch != null)
+        assertTrue(batch!!.proposal.items.size >= 4)
+
+        viewModel.commitPendingConfirmation()
+        advanceUntilIdle()
+
+        assertNull(viewModel.pendingConfirmation)
+        coVerify {
+            reagentRepository.recordAction(
+                instanceId = "inst-1",
+                storedReagentClientId = "reagent-lysis",
+                actionType = "reserve",
+                quantity = 450.0,
+                notes = match { it.contains(transcript) },
+                sessionServerId = 10L,
+                stepServerId = 55L,
+                stepReagentServerId = null
+            )
+        }
+        coVerify {
+            sessionRepository.startStepTimer("inst-1", "sess-1", "step-1", 300)
+        }
+        collector.cancel()
+        stepCollector.cancel()
     }
 }

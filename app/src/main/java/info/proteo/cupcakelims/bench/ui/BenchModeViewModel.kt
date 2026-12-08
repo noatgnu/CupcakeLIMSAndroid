@@ -28,6 +28,9 @@ import info.proteo.cupcakelims.bench.data.BenchOCRCaptureQuality
 import info.proteo.cupcakelims.bench.data.BenchOCRInstrumentPreset
 import info.proteo.cupcakelims.bench.data.BenchOntologyCandidate
 import info.proteo.cupcakelims.bench.data.BenchReagentCandidate
+import info.proteo.cupcakelims.bench.data.BenchSLMContext
+import info.proteo.cupcakelims.bench.data.BenchSLMEngine
+import info.proteo.cupcakelims.bench.data.BenchSLMNarrationExtractor
 import info.proteo.cupcakelims.bench.data.BenchWakeWordEngine
 import info.proteo.cupcakelims.bench.data.BenchWakeWordModelStore
 import info.proteo.cupcakelims.bench.data.BenchWakeWordSensitivity
@@ -79,10 +82,59 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.Json
 import java.util.Locale
+import java.util.UUID
 
 data class BenchStepEntry(
     val sectionTitle: String,
     val step: ProtocolStepEntity
+)
+
+sealed interface BenchSLMResolvedActionKind {
+    data class ReagentAction(
+        val storedReagentClientId: String,
+        val reagentName: String,
+        val quantity: Double,
+        val unit: String,
+        val actionType: String
+    ) : BenchSLMResolvedActionKind
+
+    data class AddVariation(
+        val stepClientId: String,
+        val text: String
+    ) : BenchSLMResolvedActionKind
+
+    data class AddNote(
+        val stepClientId: String,
+        val text: String
+    ) : BenchSLMResolvedActionKind
+
+    data class TimerAction(
+        val action: String,
+        val label: String?
+    ) : BenchSLMResolvedActionKind
+
+    data class SetMetadata(
+        val columnServerId: Long,
+        val columnLabel: String,
+        val value: String,
+        val sourceLabel: String
+    ) : BenchSLMResolvedActionKind
+}
+
+data class BenchSLMResolvedItem(
+    val id: String = UUID.randomUUID().toString(),
+    val isIncluded: Boolean = true,
+    val title: String,
+    val detail: String,
+    val kind: BenchSLMResolvedActionKind
+)
+
+data class BenchSLMResolvedProposal(
+    val transcript: String,
+    val engineLabel: String,
+    val rawJSON: String,
+    val items: List<BenchSLMResolvedItem>,
+    val unresolvedWarnings: List<String> = emptyList()
 )
 
 sealed interface PendingBenchMutation {
@@ -116,8 +168,19 @@ sealed interface PendingBenchMutation {
         override val promptText: String = "Log variation: $text. Confirm?"
     }
 
+    data class SlmBatch(
+        val proposal: BenchSLMResolvedProposal
+    ) : PendingBenchMutation {
+        override val transcript: String = proposal.transcript
+        override val promptText: String
+            get() {
+                val count = proposal.items.count { it.isIncluded }
+                return "Apply $count action${if (count == 1) "" else "s"} from narration?"
+            }
+    }
+
     companion object {
-        private fun formatQty(value: Double): String =
+        fun formatQty(value: Double): String =
             if (value == value.toLong().toDouble()) value.toLong().toString() else value.toString()
     }
 }
@@ -138,6 +201,7 @@ class BenchModeViewModel @AssistedInject constructor(
     private val offlineOntologySearch: OfflineOntologySearch,
     private val transcriptionStore: TranscriptionStore,
     private val wakeWordModelStore: BenchWakeWordModelStore,
+    private val benchSlmEngine: BenchSLMEngine,
     val audioFeedback: BenchAudioFeedback,
     val speechController: BenchLiveSpeechController,
     val wakeWordEngine: BenchWakeWordEngine,
@@ -226,6 +290,24 @@ class BenchModeViewModel @AssistedInject constructor(
 
     var photoCaptureRequested by mutableStateOf(false)
         private set
+
+    var isProcessingSLM by mutableStateOf(false)
+        private set
+
+    val benchSlmEnabled: StateFlow<Boolean> = transcriptionStore.benchSlmEnabled
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
+
+    fun setBenchSlmEnabled(enabled: Boolean) {
+        viewModelScope.launch { transcriptionStore.setBenchSlmEnabled(enabled) }
+    }
+
+    fun toggleSlmProposalItem(id: String) {
+        val current = pendingConfirmation as? PendingBenchMutation.SlmBatch ?: return
+        val updatedItems = current.proposal.items.map { item ->
+            if (item.id == id) item.copy(isIncluded = !item.isIncluded) else item
+        }
+        pendingConfirmation = PendingBenchMutation.SlmBatch(current.proposal.copy(items = updatedItems))
+    }
 
     val wakeWordEnabled: StateFlow<Boolean> = transcriptionStore.wakeWordEnabled
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
@@ -731,7 +813,7 @@ class BenchModeViewModel @AssistedInject constructor(
 
     fun startTimer() {
         val step = currentStep() ?: return
-        val duration = step.stepDuration?.takeIf { it > 0 } ?: 60
+        val duration = step.stepDuration?.takeIf { it > 0 } ?: return
         viewModelScope.launch {
             val instanceId = activeContext.first().instanceIdOrNull()
             sessionRepository.startStepTimer(instanceId, sessionClientId, step.clientId, duration)
@@ -820,10 +902,30 @@ class BenchModeViewModel @AssistedInject constructor(
 
     fun handleUtterance(transcript: String) {
         viewModelScope.launch {
-            when (val cmd = BenchCommandParser.parse(transcript)) {
-                BenchCommand.Confirm -> commitPendingConfirmation()
-                BenchCommand.Cancel -> cancelPendingConfirmation()
-                BenchCommand.UndoLast -> undoLastAction(transcript)
+            val cmd = BenchCommandParser.parse(transcript)
+            when (cmd) {
+                BenchCommand.Confirm -> {
+                    commitPendingConfirmation()
+                    return@launch
+                }
+                BenchCommand.Cancel -> {
+                    cancelPendingConfirmation()
+                    return@launch
+                }
+                BenchCommand.UndoLast -> {
+                    undoLastAction(transcript)
+                    return@launch
+                }
+                else -> Unit
+            }
+
+            if (benchSlmEnabled.value && BenchSLMNarrationExtractor.looksLikeCompoundNarration(transcript)) {
+                handleSLMNarration(transcript)
+                return@launch
+            }
+
+            when (cmd) {
+                BenchCommand.Confirm, BenchCommand.Cancel, BenchCommand.UndoLast -> Unit
                 BenchCommand.NextStep -> {
                     goToNextStep()
                     recordAudit(transcript, "Moved to step ${currentStepIndex + 1}.")
@@ -864,8 +966,12 @@ class BenchModeViewModel @AssistedInject constructor(
                 }
                 BenchCommand.StartTimer -> {
                     val step = currentStep() ?: return@launch
+                    val duration = step.stepDuration?.takeIf { it > 0 }
+                    if (duration == null) {
+                        reportError("This step has no preset timer.", transcript)
+                        return@launch
+                    }
                     val instanceId = activeContext.first().instanceIdOrNull()
-                    val duration = step.stepDuration?.takeIf { it > 0 } ?: 60
                     sessionRepository.startStepTimer(instanceId, sessionClientId, step.clientId, duration)
                     statusBanner = "Timer started"
                     audioFeedback.playEarcon(BenchEarconKind.CAPTURED, verbosity)
@@ -899,16 +1005,6 @@ class BenchModeViewModel @AssistedInject constructor(
                         audioFeedback.speak("Timer reset.", verbosity)
                         recordAudit(transcript, "Timer reset.")
                     }
-                }
-                is BenchCommand.SetTimer -> {
-                    val step = currentStep() ?: return@launch
-                    val instanceId = activeContext.first().instanceIdOrNull()
-                    sessionRepository.startStepTimer(instanceId, sessionClientId, step.clientId, cmd.durationSeconds)
-                    val summary = "Timer started for ${cmd.durationSeconds / 60}m ${cmd.durationSeconds % 60}s."
-                    statusBanner = summary
-                    audioFeedback.playEarcon(BenchEarconKind.CAPTURED, verbosity)
-                    audioFeedback.speak(summary, verbosity)
-                    recordAudit(transcript, summary)
                 }
                 is BenchCommand.AddNote -> {
                     val step = currentStep() ?: return@launch
@@ -1046,9 +1142,195 @@ class BenchModeViewModel @AssistedInject constructor(
                     }
                 }
                 is BenchCommand.Unknown -> {
-                    reportError("Unrecognized command: \"${cmd.transcript}\"", transcript)
+                    if (benchSlmEnabled.value) {
+                        handleSLMNarration(cmd.transcript)
+                    } else {
+                        reportError("Unrecognized command: \"${cmd.transcript}\"", transcript)
+                    }
                 }
             }
+        }
+    }
+
+    private suspend fun handleSLMNarration(transcript: String) {
+        isProcessingSLM = true
+        statusBanner = "Analyzing narration on-device…"
+        try {
+            val instanceId = activeContext.first().instanceIdOrNull()
+            val db = databaseProvider.databaseFor(instanceId)
+            val storedList = db.storedReagentDao().getAll()
+            val tables = db.cachedMetadataTableDao().getAll().mapNotNull {
+                runCatching { json.decodeFromString<MetadataTableDto>(it.payloadJson) }.getOrNull()
+            }
+            val editableCols = tables.flatMap { it.columns }.filter { !it.readonly && !it.hidden }
+            val activeStep = currentStep()
+
+            val slmContext = BenchSLMContext(
+                stepDescription = activeStep?.let { StepTemplateRenderer.renderPlainText(it.stepDescription, currentStepReagents) },
+                stepReagentNames = currentStepReagents.map { it.reagentName },
+                cachedStoredReagentNames = storedList.map { it.reagentName },
+                editableMetadataColumns = editableCols.map { it.displayName ?: it.name }
+            )
+
+            val result = benchSlmEngine.parseNarration(transcript, slmContext)
+            val proposal = result.proposal
+            val items = mutableListOf<BenchSLMResolvedItem>()
+            val warnings = mutableListOf<String>()
+
+            val reagentCandidates = storedList.map {
+                BenchReagentCandidate(
+                    clientId = it.clientId,
+                    name = it.reagentName,
+                    molecularWeight = it.molecularWeight,
+                    currentQuantity = it.currentQuantity ?: it.quantity,
+                    unit = it.reagentUnit
+                )
+            }
+
+            for (call in proposal.reagentActions) {
+                val match = BenchEntityResolver.bestReagentMatch(call.reagentQuery, reagentCandidates)
+                if (match != null) {
+                    val verb = if (call.actionType == "add") "Add" else "Deduct"
+                    items.add(
+                        BenchSLMResolvedItem(
+                            title = "$verb ${PendingBenchMutation.formatQty(call.quantity)} ${call.unit} of ${match.name}",
+                            detail = "Inventory action (${call.actionType})",
+                            kind = BenchSLMResolvedActionKind.ReagentAction(
+                                storedReagentClientId = match.clientId,
+                                reagentName = match.name,
+                                quantity = call.quantity,
+                                unit = call.unit,
+                                actionType = call.actionType
+                            )
+                        )
+                    )
+                } else {
+                    warnings.add("Reagent \"${call.reagentQuery}\" was not found in cached inventory.")
+                }
+            }
+
+            if (activeStep != null) {
+                for (variation in proposal.variations) {
+                    items.add(
+                        BenchSLMResolvedItem(
+                            title = "Log variation",
+                            detail = variation.text,
+                            kind = BenchSLMResolvedActionKind.AddVariation(activeStep.clientId, variation.text)
+                        )
+                    )
+                }
+                for (note in proposal.notes) {
+                    items.add(
+                        BenchSLMResolvedItem(
+                            title = "Add step note",
+                            detail = note.text,
+                            kind = BenchSLMResolvedActionKind.AddNote(activeStep.clientId, note.text)
+                        )
+                    )
+                }
+            }
+
+            for (timerCall in proposal.timers) {
+                val presetDuration = activeStep?.stepDuration?.takeIf { it > 0 }
+                if (presetDuration == null) {
+                    warnings.add("This step has no preset timer.")
+                    continue
+                }
+                val title = when (timerCall.action) {
+                    "stop" -> "Pause step timer"
+                    "reset" -> "Reset step timer"
+                    else -> {
+                        val mins = presetDuration / 60
+                        val rem = presetDuration % 60
+                        val durationLabel = if (rem == 0) "${mins}m" else "${mins}m ${rem}s"
+                        "Start step timer ($durationLabel)"
+                    }
+                }
+                items.add(
+                    BenchSLMResolvedItem(
+                        title = title,
+                        detail = timerCall.label ?: "Preset step timer",
+                        kind = BenchSLMResolvedActionKind.TimerAction(
+                            action = timerCall.action,
+                            label = timerCall.label
+                        )
+                    )
+                )
+            }
+
+            if (proposal.metadataUpdates.isNotEmpty()) {
+                val colCandidates = editableCols.map {
+                    BenchMetadataColumnCandidate(it.id, it.name, it.displayName, it.ontologyType)
+                }
+                val favCandidates = db.favouriteMetadataOptionDao().getAll()
+                    .filterNot { it.pendingDeletion }
+                    .map { BenchFavouriteCandidate(it.name, it.value.orEmpty(), it.displayValue) }
+
+                for (update in proposal.metadataUpdates) {
+                    val matchedCol = BenchEntityResolver.bestColumnMatch(update.columnQuery, colCandidates)
+                    if (matchedCol != null) {
+                        val ontologyOptions = resolveOntologyCandidates(matchedCol.name, matchedCol.ontologyType, update.valueQuery)
+                        val (resolvedVal, sourceLabel) = BenchEntityResolver.resolveMetadataValue(
+                            query = update.valueQuery,
+                            columnName = matchedCol.name,
+                            favourites = favCandidates,
+                            ontologyCandidates = ontologyOptions
+                        )
+                        val label = matchedCol.displayName ?: matchedCol.name
+                        items.add(
+                            BenchSLMResolvedItem(
+                                title = "Set $label to $resolvedVal",
+                                detail = sourceLabel,
+                                kind = BenchSLMResolvedActionKind.SetMetadata(
+                                    columnServerId = matchedCol.serverId,
+                                    columnLabel = label,
+                                    value = resolvedVal,
+                                    sourceLabel = sourceLabel
+                                )
+                            )
+                        )
+                    } else {
+                        warnings.add("Metadata column \"${update.columnQuery}\" was not found.")
+                    }
+                }
+            }
+
+            if (items.isEmpty()) {
+                if (activeStep != null) {
+                    items.add(
+                        BenchSLMResolvedItem(
+                            title = "Add step note",
+                            detail = transcript,
+                            kind = BenchSLMResolvedActionKind.AddNote(activeStep.clientId, transcript)
+                        )
+                    )
+                } else {
+                    reportError("Could not extract actionable items from narration.", transcript)
+                    return
+                }
+            }
+
+            val resolvedProposal = BenchSLMResolvedProposal(
+                transcript = transcript,
+                engineLabel = result.engineLabel,
+                rawJSON = result.rawJSON,
+                items = items,
+                unresolvedWarnings = warnings
+            )
+            val mutation = PendingBenchMutation.SlmBatch(resolvedProposal)
+            pendingConfirmation = mutation
+            statusBanner = mutation.promptText
+            val spokenItems = items.take(4).joinToString("; ") { it.title }
+            val spoken = "Proposed ${items.size} action${if (items.size == 1) "" else "s"}: $spokenItems. Confirm or cancel?"
+            audioFeedback.playEarcon(BenchEarconKind.CONFIRM_NEEDED, verbosity)
+            audioFeedback.speak(spoken, verbosity)
+            val fallbackNote = result.fallbackReason?.let { " (Fallback: $it)" }.orEmpty()
+            recordAudit(
+                transcript,
+                "[${result.engineLabel}] Proposed ${items.size} action${if (items.size == 1) "" else "s"}.$fallbackNote"
+            )
+        } finally {
+            isProcessingSLM = false
         }
     }
 
@@ -1101,6 +1383,89 @@ class BenchModeViewModel @AssistedInject constructor(
                     audioFeedback.playEarcon(BenchEarconKind.CAPTURED, verbosity)
                     audioFeedback.speak(summary, verbosity)
                     recordAudit(pending.transcript, summary)
+                }
+                is PendingBenchMutation.SlmBatch -> {
+                    val batch = pending.proposal
+                    val selected = batch.items.filter { it.isIncluded }
+                    if (selected.isEmpty()) return@launch
+                    val completedSummaries = mutableListOf<String>()
+                    val activeStep = orderedSteps.value.getOrNull(currentStepIndex)?.step
+
+                    for (item in selected) {
+                        when (val kind = item.kind) {
+                            is BenchSLMResolvedActionKind.ReagentAction -> {
+                                val stored = reagentRepository.getStoredReagent(instanceId, kind.storedReagentClientId)
+                                val matchedStepReagent = currentStepReagents.firstOrNull { sr ->
+                                    (stored?.reagentServerId != null && sr.reagentServerId == stored.reagentServerId) ||
+                                        sr.reagentName.equals(kind.reagentName, ignoreCase = true)
+                                }
+                                reagentRepository.recordAction(
+                                    instanceId = instanceId,
+                                    storedReagentClientId = kind.storedReagentClientId,
+                                    actionType = kind.actionType,
+                                    quantity = kind.quantity,
+                                    notes = "Bench SLM (${batch.engineLabel}): ${batch.transcript}",
+                                    sessionServerId = session.value?.serverId,
+                                    stepServerId = activeStep?.serverId,
+                                    stepReagentServerId = matchedStepReagent?.serverId
+                                )
+                                val verb = if (kind.actionType == "add") "Added" else "Reserved"
+                                completedSummaries.add("$verb ${PendingBenchMutation.formatQty(kind.quantity)} ${kind.unit} ${kind.reagentName}")
+                            }
+                            is BenchSLMResolvedActionKind.AddVariation -> {
+                                sessionRepository.createStepAnnotation(
+                                    instanceId = instanceId,
+                                    sessionClientId = sessionClientId,
+                                    stepClientId = kind.stepClientId,
+                                    text = "Variation: ${kind.text}\n[Transcript: ${batch.transcript}]"
+                                )
+                                completedSummaries.add("Logged variation")
+                            }
+                            is BenchSLMResolvedActionKind.AddNote -> {
+                                sessionRepository.createStepAnnotation(
+                                    instanceId = instanceId,
+                                    sessionClientId = sessionClientId,
+                                    stepClientId = kind.stepClientId,
+                                    text = kind.text
+                                )
+                                completedSummaries.add("Added note")
+                            }
+                            is BenchSLMResolvedActionKind.TimerAction -> {
+                                val step = activeStep
+                                if (step != null) {
+                                    when (kind.action) {
+                                        "stop" -> {
+                                            timeKeepers.value[step.clientId]?.let { tk ->
+                                                sessionRepository.stopStepTimer(instanceId, tk.clientId)
+                                            }
+                                        }
+                                        "reset" -> {
+                                            timeKeepers.value[step.clientId]?.let { tk ->
+                                                sessionRepository.resetStepTimer(instanceId, tk.clientId)
+                                            }
+                                        }
+                                        else -> {
+                                            val duration = step.stepDuration?.takeIf { it > 0 }
+                                            if (duration != null) {
+                                                sessionRepository.startStepTimer(instanceId, sessionClientId, step.clientId, duration)
+                                            }
+                                        }
+                                    }
+                                    completedSummaries.add(item.title)
+                                }
+                            }
+                            is BenchSLMResolvedActionKind.SetMetadata -> {
+                                jobRepository.updateMetadataColumnValue(instanceId, kind.columnServerId, kind.value)
+                                completedSummaries.add("Set ${kind.columnLabel}")
+                            }
+                        }
+                    }
+
+                    val summary = "Applied ${completedSummaries.size} action${if (completedSummaries.size == 1) "" else "s"}: ${completedSummaries.joinToString(", ")}."
+                    statusBanner = summary
+                    audioFeedback.playEarcon(BenchEarconKind.CAPTURED, verbosity)
+                    audioFeedback.speak("Applied ${completedSummaries.size} action${if (completedSummaries.size == 1) "" else "s"}.", verbosity)
+                    recordAudit(batch.transcript, "[${batch.engineLabel}] $summary")
                 }
             }
         }

@@ -127,6 +127,7 @@ dependencies {
     implementation(libs.androidx.camera.video)
     implementation(libs.androidx.camera.view)
     implementation(libs.commons.compress)
+    implementation(libs.mediapipe.tasks.genai)
     implementation(files("libs/sherpa-onnx-static-link-onnxruntime-2.0.3.aar"))
 
     testImplementation(libs.junit)

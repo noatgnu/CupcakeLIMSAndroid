@@ -35,6 +35,8 @@ class TranscriptionStore @Inject constructor(
         val WAKE_WORD_PHRASE = stringPreferencesKey("bench_wake_word_phrase")
         val WAKE_WORD_SENSITIVITY = stringPreferencesKey("bench_wake_word_sensitivity")
         val OCR_CAPTURE_QUALITY = stringPreferencesKey("bench_ocr_capture_quality")
+        val BENCH_SLM_ENABLED = booleanPreferencesKey("bench_slm_enabled")
+        val BENCH_SLM_MODEL_PATH = stringPreferencesKey("bench_slm_model_path")
         fun overrideEnabled(instanceId: String) = booleanPreferencesKey("engine_override_enabled_$instanceId")
         fun instanceEngine(instanceId: String) = stringPreferencesKey("engine_override_$instanceId")
     }
@@ -128,5 +130,25 @@ class TranscriptionStore @Inject constructor(
 
     suspend fun setOCRCaptureQuality(quality: BenchOCRCaptureQuality) {
         context.transcriptionDataStore.edit { it[Keys.OCR_CAPTURE_QUALITY] = quality.wireValue }
+    }
+
+    val benchSlmEnabled: Flow<Boolean> =
+        context.transcriptionDataStore.data.map { it[Keys.BENCH_SLM_ENABLED] ?: false }
+
+    suspend fun setBenchSlmEnabled(enabled: Boolean) {
+        context.transcriptionDataStore.edit { it[Keys.BENCH_SLM_ENABLED] = enabled }
+    }
+
+    val benchSlmModelPath: Flow<String?> =
+        context.transcriptionDataStore.data.map { it[Keys.BENCH_SLM_MODEL_PATH]?.takeIf { s -> s.isNotBlank() } }
+
+    suspend fun setBenchSlmModelPath(path: String?) {
+        context.transcriptionDataStore.edit { prefs ->
+            if (path.isNullOrBlank()) {
+                prefs.remove(Keys.BENCH_SLM_MODEL_PATH)
+            } else {
+                prefs[Keys.BENCH_SLM_MODEL_PATH] = path
+            }
+        }
     }
 }

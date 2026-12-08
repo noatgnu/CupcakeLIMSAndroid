@@ -43,7 +43,6 @@ sealed interface BenchCommand {
     data object StartTimer : BenchCommand
     data object StopTimer : BenchCommand
     data object ResetTimer : BenchCommand
-    data class SetTimer(val durationSeconds: Int) : BenchCommand
     data class AddNote(val text: String) : BenchCommand
     data class AddVariation(val text: String) : BenchCommand {
         override val requiresConfirmation: Boolean = true

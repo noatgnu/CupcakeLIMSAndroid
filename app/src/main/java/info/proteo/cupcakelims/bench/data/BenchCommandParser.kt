@@ -29,11 +29,6 @@ object BenchCommandParser {
         setOf("units", "unit", "u") to "U"
     )
 
-    private val timerRegex = Regex(
-        """^(?:set|start)?\s*(?:a\s+)?(?:timer\s+(?:for\s+)?)?([a-z0-9.]+)\s*(hours?|hrs?|hr|minutes?|mins?|min|seconds?|secs?|sec)\s*(?:timer)?$""",
-        RegexOption.IGNORE_CASE
-    )
-
     private val molarityMainRegex = Regex(
         """^([a-z0-9.]+)\s+([a-zµμ]+)\s+(?:of\s+)?(.+?)\s+in\s+([a-z0-9.]+)\s+([a-zµμ]+)$""",
         RegexOption.IGNORE_CASE
@@ -116,24 +111,14 @@ object BenchCommandParser {
 
     private fun parseTimer(lower: String): BenchCommand? {
         when (lower) {
-            "start timer", "start the timer", "resume timer", "resume the timer", "continue timer", "begin timer" ->
+            "start timer", "start the timer", "start step timer", "resume timer", "resume the timer", "continue timer", "begin timer" ->
                 return BenchCommand.StartTimer
-            "stop timer", "stop the timer", "pause timer", "pause the timer", "hold timer" ->
+            "stop timer", "stop the timer", "stop step timer", "pause timer", "pause the timer", "pause step timer", "hold timer" ->
                 return BenchCommand.StopTimer
-            "reset timer", "reset the timer", "restart timer", "clear timer" ->
+            "reset timer", "reset the timer", "reset step timer", "restart timer", "clear timer" ->
                 return BenchCommand.ResetTimer
         }
-        val match = timerRegex.matchEntire(lower) ?: return null
-        val value = parseNumberToken(match.groupValues[1]) ?: return null
-        if (value <= 0.0) return null
-        val unit = match.groupValues[2].lowercase()
-        val multiplier = when {
-            unit.startsWith("h") -> 3600.0
-            unit.startsWith("m") -> 60.0
-            else -> 1.0
-        }
-        val seconds = (value * multiplier).roundToInt()
-        return if (seconds > 0) BenchCommand.SetTimer(seconds) else null
+        return null
     }
 
     private fun parseMedia(lower: String): BenchCommand? {

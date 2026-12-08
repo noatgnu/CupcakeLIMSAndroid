@@ -6,6 +6,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -40,6 +41,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -119,6 +121,7 @@ fun BenchModeScreen(
     val wakeWordEnabled by viewModel.wakeWordEnabled.collectAsState()
     val wakeWordPhrase by viewModel.wakeWordPhrase.collectAsState()
     val wakeWordSensitivity by viewModel.wakeWordSensitivity.collectAsState()
+    val benchSlmEnabled by viewModel.benchSlmEnabled.collectAsState()
     val isWakeWordArmed by viewModel.wakeWordEngine.isArmed.collectAsState()
     val wakeWordError by viewModel.wakeWordEngine.lastError.collectAsState()
     val allStoredReagents by viewModel.allStoredReagents.collectAsState()
@@ -298,6 +301,22 @@ fun BenchModeScreen(
                             }
                             HorizontalDivider()
                             DropdownMenuItem(
+                                text = {
+                                    Text(
+                                        if (benchSlmEnabled) {
+                                            "✓ Free-Form SLM Narration (Experimental)"
+                                        } else {
+                                            "Enable Free-Form SLM Narration (Experimental)"
+                                        }
+                                    )
+                                },
+                                onClick = {
+                                    menuOpen = false
+                                    viewModel.setBenchSlmEnabled(!benchSlmEnabled)
+                                }
+                            )
+                            HorizontalDivider()
+                            DropdownMenuItem(
                                 text = { Text("Continuous Scan Stand") },
                                 onClick = {
                                     menuOpen = false
@@ -352,23 +371,26 @@ fun BenchModeScreen(
                                     BenchReagentsCard(reagents = viewModel.currentStepReagents)
                                 }
                             }
-                            item {
-                                Card(modifier = Modifier.fillMaxWidth()) {
-                                    Box(modifier = Modifier.padding(8.dp)) {
-                                        StepTimerRow(
-                                            stepDurationSeconds = step.stepDuration?.takeIf { it > 0 } ?: 60,
-                                            timeKeeper = timeKeepers[step.clientId],
-                                            onStart = { viewModel.startTimer() },
-                                            onStop = { id -> viewModel.stopTimer(id) },
-                                            onReset = { id -> viewModel.resetTimer(id) }
-                                        )
+                            if ((step.stepDuration ?: 0) > 0) {
+                                item {
+                                    Card(modifier = Modifier.fillMaxWidth()) {
+                                        Box(modifier = Modifier.padding(8.dp)) {
+                                            StepTimerRow(
+                                                stepDurationSeconds = step.stepDuration!!,
+                                                timeKeeper = timeKeepers[step.clientId],
+                                                onStart = { viewModel.startTimer() },
+                                                onStop = { id -> viewModel.stopTimer(id) },
+                                                onReset = { id -> viewModel.resetTimer(id) }
+                                            )
+                                        }
                                     }
                                 }
                             }
                             viewModel.pendingConfirmation?.let { pending ->
                                 item {
                                     BenchConfirmationCard(
-                                        promptText = pending.promptText,
+                                        pending = pending,
+                                        onToggleSlmItem = { viewModel.toggleSlmProposalItem(it) },
                                         onConfirm = { viewModel.commitPendingConfirmation() },
                                         onCancel = { viewModel.cancelPendingConfirmation() }
                                     )
@@ -391,6 +413,7 @@ fun BenchModeScreen(
                             item {
                                 BenchStatusCard(
                                     isListening = isListening,
+                                    isProcessingSLM = viewModel.isProcessingSLM,
                                     isWakeWordArmed = isWakeWordArmed,
                                     wakeWordEnabled = wakeWordEnabled,
                                     wakeWordPhrase = wakeWordPhrase,
@@ -467,23 +490,26 @@ fun BenchModeScreen(
                                 BenchReagentsCard(reagents = viewModel.currentStepReagents)
                             }
                         }
-                        item {
-                            Card(modifier = Modifier.fillMaxWidth()) {
-                                Box(modifier = Modifier.padding(8.dp)) {
-                                    StepTimerRow(
-                                        stepDurationSeconds = step.stepDuration?.takeIf { it > 0 } ?: 60,
-                                        timeKeeper = timeKeepers[step.clientId],
-                                        onStart = { viewModel.startTimer() },
-                                        onStop = { id -> viewModel.stopTimer(id) },
-                                        onReset = { id -> viewModel.resetTimer(id) }
-                                    )
+                        if ((step.stepDuration ?: 0) > 0) {
+                            item {
+                                Card(modifier = Modifier.fillMaxWidth()) {
+                                    Box(modifier = Modifier.padding(8.dp)) {
+                                        StepTimerRow(
+                                            stepDurationSeconds = step.stepDuration!!,
+                                            timeKeeper = timeKeepers[step.clientId],
+                                            onStart = { viewModel.startTimer() },
+                                            onStop = { id -> viewModel.stopTimer(id) },
+                                            onReset = { id -> viewModel.resetTimer(id) }
+                                        )
+                                    }
                                 }
                             }
                         }
                         viewModel.pendingConfirmation?.let { pending ->
                             item {
                                 BenchConfirmationCard(
-                                    promptText = pending.promptText,
+                                    pending = pending,
+                                    onToggleSlmItem = { viewModel.toggleSlmProposalItem(it) },
                                     onConfirm = { viewModel.commitPendingConfirmation() },
                                     onCancel = { viewModel.cancelPendingConfirmation() }
                                 )
@@ -492,6 +518,7 @@ fun BenchModeScreen(
                         item {
                             BenchStatusCard(
                                 isListening = isListening,
+                                isProcessingSLM = viewModel.isProcessingSLM,
                                 isWakeWordArmed = isWakeWordArmed,
                                 wakeWordEnabled = wakeWordEnabled,
                                 wakeWordPhrase = wakeWordPhrase,
@@ -703,7 +730,8 @@ fun BenchModeScreen(
             bannerContent = {
                 viewModel.pendingConfirmation?.let { pending ->
                     BenchConfirmationCard(
-                        promptText = pending.promptText,
+                        pending = pending,
+                        onToggleSlmItem = { viewModel.toggleSlmProposalItem(it) },
                         onConfirm = { viewModel.commitPendingConfirmation() },
                         onCancel = { viewModel.cancelPendingConfirmation() }
                     )
@@ -887,23 +915,135 @@ private fun BenchReagentsCard(reagents: List<info.proteo.cupcakelims.protocol.da
 
 @Composable
 private fun BenchConfirmationCard(
-    promptText: String,
+    pending: PendingBenchMutation,
+    onToggleSlmItem: (String) -> Unit,
     onConfirm: () -> Unit,
     onCancel: () -> Unit
 ) {
+    val confirmEnabled = when (pending) {
+        is PendingBenchMutation.SlmBatch -> pending.proposal.items.any { it.isIncluded }
+        else -> true
+    }
+
     Card(
         modifier = Modifier.fillMaxWidth(),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.tertiaryContainer)
     ) {
         Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text(promptText, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+            if (pending is PendingBenchMutation.SlmBatch) {
+                val batch = pending.proposal
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Surface(
+                        shape = RoundedCornerShape(999.dp),
+                        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.88f)
+                    ) {
+                        Text(
+                            "Experimental · ${batch.engineLabel}",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Medium,
+                            color = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp)
+                        )
+                    }
+                    Text(
+                        pending.promptText,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+
+                Surface(
+                    shape = RoundedCornerShape(8.dp),
+                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.7f),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        "\"${batch.transcript}\"",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(8.dp)
+                    )
+                }
+
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    batch.items.forEach { item ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { onToggleSlmItem(item.id) }
+                                .padding(vertical = 2.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Checkbox(
+                                checked = item.isIncluded,
+                                onCheckedChange = { onToggleSlmItem(item.id) }
+                            )
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    item.title,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = if (item.isIncluded) {
+                                        MaterialTheme.colorScheme.onTertiaryContainer
+                                    } else {
+                                        MaterialTheme.colorScheme.onTertiaryContainer.copy(alpha = 0.55f)
+                                    }
+                                )
+                                if (item.detail.isNotBlank()) {
+                                    Text(
+                                        item.detail,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onTertiaryContainer.copy(alpha = 0.75f)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                if (batch.unresolvedWarnings.isNotEmpty()) {
+                    Surface(
+                        shape = RoundedCornerShape(8.dp),
+                        color = MaterialTheme.colorScheme.errorContainer,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(10.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            batch.unresolvedWarnings.forEach { warning ->
+                                Text(
+                                    "Warning: $warning",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    fontWeight = FontWeight.Medium,
+                                    color = MaterialTheme.colorScheme.onErrorContainer
+                                )
+                            }
+                        }
+                    }
+                }
+            } else {
+                Text(pending.promptText, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+            }
+
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Button(onClick = onConfirm, modifier = Modifier.weight(1f)) {
+                Button(
+                    onClick = onConfirm,
+                    enabled = confirmEnabled,
+                    modifier = Modifier.weight(1f)
+                ) {
                     Icon(Icons.Outlined.Check, contentDescription = null)
                     Spacer(Modifier.width(6.dp))
                     Text("Confirm")
                 }
-                OutlinedButton(onClick = onCancel, modifier = Modifier.weight(1f)) {
+                OutlinedButton(
+                    onClick = onCancel,
+                    modifier = Modifier.weight(1f),
+                    colors = ButtonDefaults.outlinedButtonColors(
+                        contentColor = MaterialTheme.colorScheme.onTertiaryContainer
+                    ),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.onTertiaryContainer.copy(alpha = 0.55f))
+                ) {
                     Icon(Icons.Outlined.Close, contentDescription = null)
                     Spacer(Modifier.width(6.dp))
                     Text("Cancel")
@@ -916,6 +1056,7 @@ private fun BenchConfirmationCard(
 @Composable
 private fun BenchStatusCard(
     isListening: Boolean,
+    isProcessingSLM: Boolean,
     isWakeWordArmed: Boolean,
     wakeWordEnabled: Boolean,
     wakeWordPhrase: String,
@@ -945,6 +1086,14 @@ private fun BenchStatusCard(
                     if (isListening) "Listening…" else statusBanner,
                     style = MaterialTheme.typography.bodyMedium,
                     fontWeight = FontWeight.Medium
+                )
+            }
+            if (isProcessingSLM) {
+                LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                Text(
+                    "Parsing multi-entity narration on-device…",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.secondary
                 )
             }
             if (wakeWordEnabled) {

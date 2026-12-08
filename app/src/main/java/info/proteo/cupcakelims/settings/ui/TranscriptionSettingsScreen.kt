@@ -1,5 +1,8 @@
 package info.proteo.cupcakelims.settings.ui
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -8,7 +11,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -18,6 +23,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
@@ -37,6 +43,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
+import info.proteo.cupcakelims.bench.data.BenchSLMModelStore
 import info.proteo.cupcakelims.bench.data.BenchWakeWordSensitivity
 import info.proteo.cupcakelims.storage.data.CupcakeQRLabelSpec
 import info.proteo.cupcakelims.storage.ui.QRLabelExportDialog
@@ -58,8 +65,17 @@ fun TranscriptionSettingsScreen(
     val wakeWordEnabled by viewModel.wakeWordEnabled.collectAsState()
     val wakeWordPhrase by viewModel.wakeWordPhrase.collectAsState()
     val wakeWordSensitivity by viewModel.wakeWordSensitivity.collectAsState()
+    val benchSlmEnabled by viewModel.benchSlmEnabled.collectAsState()
     var wakePhraseDraft by remember(wakeWordPhrase) { mutableStateOf(wakeWordPhrase) }
     var showBenchQrDeck by remember { mutableStateOf(false) }
+    var showSlmDownloadConfirm by remember { mutableStateOf(false) }
+    var slmDownloadOnMeteredNetwork by remember { mutableStateOf(false) }
+
+    val importSlmLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            viewModel.importSlmModel(uri)
+        }
+    }
 
     LaunchedEffect(Unit) {
         viewModel.refreshModels()
@@ -278,6 +294,79 @@ fun TranscriptionSettingsScreen(
 
             HorizontalDivider(modifier = Modifier.padding(vertical = 12.dp))
 
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text("Bench Mode On-Device SLM", style = MaterialTheme.typography.titleSmall)
+                Surface(
+                    shape = RoundedCornerShape(999.dp),
+                    color = MaterialTheme.colorScheme.tertiaryContainer
+                ) {
+                    Text(
+                        "Experimental",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onTertiaryContainer,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                    )
+                }
+            }
+            Text(
+                "Experimental: parses complex multi-clause bench dictation into reagent deductions, protocol variations, observations, timers, and metadata updates on-device. Applies to the active step only without automatic unit conversion; always verify every proposed item before confirming.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.secondary,
+                modifier = Modifier.padding(top = 4.dp, bottom = 8.dp)
+            )
+            viewModel.slmError?.let { err ->
+                Text(err, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+            }
+            Row(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("On-Device SLM Engine", style = MaterialTheme.typography.bodyMedium)
+                    Text(
+                        when {
+                            viewModel.slmDownloadProgress != null ->
+                                "Downloading ${BenchSLMModelStore.DEFAULT_MODEL_LABEL}… ${(viewModel.slmDownloadProgress!! * 100).toInt()}%"
+                            viewModel.slmImporting -> "Importing local model…"
+                            else -> viewModel.slmModelSummary
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.secondary
+                    )
+                }
+                if (viewModel.slmModelReady) {
+                    TextButton(onClick = viewModel::deleteSlmModel) { Text("Delete") }
+                } else {
+                    TextButton(
+                        onClick = {
+                            slmDownloadOnMeteredNetwork = viewModel.isMeteredNetwork()
+                            showSlmDownloadConfirm = true
+                        },
+                        enabled = viewModel.slmDownloadProgress == null && !viewModel.slmImporting
+                    ) { Text("Download (~1.6 GB)") }
+                }
+            }
+            OutlinedButton(
+                onClick = { importSlmLauncher.launch(arrayOf("*/*")) },
+                enabled = viewModel.slmDownloadProgress == null && !viewModel.slmImporting,
+                modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)
+            ) {
+                Text("Import Local MediaPipe Model (.task / .bin)")
+            }
+            Row(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    "Enable Free-Form Multi-Entity Narration",
+                    modifier = Modifier.weight(1f),
+                    style = MaterialTheme.typography.bodyMedium
+                )
+                Switch(
+                    checked = benchSlmEnabled,
+                    onCheckedChange = viewModel::setBenchSlmEnabled
+                )
+            }
+
+            HorizontalDivider(modifier = Modifier.padding(vertical = 12.dp))
+
             Text("Bench Action QR Cards", style = MaterialTheme.typography.titleSmall)
             Text(
                 "Generate a printable PDF sheet of 8 QR command cards for zero-battery, noise-immune control in Bench Mode Scan Stand.",
@@ -328,6 +417,37 @@ fun TranscriptionSettingsScreen(
             }
         }
         }
+    }
+
+    if (showSlmDownloadConfirm) {
+        val meteredWarning = if (slmDownloadOnMeteredNetwork) {
+            "\n\nWarning: You appear to be on a metered or cellular network. Continuing may incur mobile data charges."
+        } else {
+            ""
+        }
+        AlertDialog(
+            onDismissRequest = { showSlmDownloadConfirm = false },
+            title = { Text("Download On-Device SLM (~1.6 GB)?") },
+            text = {
+                Text(
+                    "This will download ${BenchSLMModelStore.DEFAULT_MODEL_LABEL} for offline Bench Mode narration. " +
+                        "Wi-Fi is strongly recommended to avoid cellular data charges.$meteredWarning"
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    showSlmDownloadConfirm = false
+                    viewModel.downloadSlmModel()
+                }) {
+                    Text("Download (~1.6 GB)")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showSlmDownloadConfirm = false }) {
+                    Text("Cancel")
+                }
+            }
+        )
     }
 
     if (showBenchQrDeck) {

@@ -37,15 +37,12 @@ class BenchCommandParserTest {
     @Test
     fun parsesTimerCommands() {
         assertEquals(BenchCommand.StartTimer, BenchCommandParser.parse("Start timer"))
+        assertEquals(BenchCommand.StartTimer, BenchCommandParser.parse("start step timer"))
         assertEquals(BenchCommand.StartTimer, BenchCommandParser.parse("resume the timer"))
         assertEquals(BenchCommand.StopTimer, BenchCommandParser.parse("Stop timer"))
         assertEquals(BenchCommand.StopTimer, BenchCommandParser.parse("Pause timer"))
         assertEquals(BenchCommand.ResetTimer, BenchCommandParser.parse("Reset timer"))
-        assertEquals(BenchCommand.SetTimer(900), BenchCommandParser.parse("Set 15 minute timer"))
-        assertEquals(BenchCommand.SetTimer(600), BenchCommandParser.parse("set a ten minute timer"))
-        assertEquals(BenchCommand.SetTimer(45), BenchCommandParser.parse("timer for 45 seconds"))
-        assertEquals(BenchCommand.SetTimer(7200), BenchCommandParser.parse("set 2 hour timer"))
-        assertEquals(BenchCommand.SetTimer(30), BenchCommandParser.parse("set half minute timer"))
+        assertEquals(BenchCommand.Unknown("Set 15 minute timer"), BenchCommandParser.parse("Set 15 minute timer"))
     }
 
     @Test
