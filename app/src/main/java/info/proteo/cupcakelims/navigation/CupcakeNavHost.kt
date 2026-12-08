@@ -275,7 +275,10 @@ fun CupcakeNavHost(
             val route = backStackEntry.toRoute<BenchModeRoute>()
             BenchModeScreen(
                 sessionClientId = route.sessionClientId,
-                onBack = { navController.popBackStack() }
+                onBack = { navController.popBackStack() },
+                onCreateReagent = { locationServerId, initialBarcode ->
+                    navController.navigate(CreateStoredReagentRoute(locationServerId, initialBarcode))
+                }
             )
         }
 

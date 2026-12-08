@@ -70,6 +70,8 @@ class StorageParityManualStepsTest {
         composeRule.onNodeWithContentDescription("Manage access").assertExistsWithWait()
 
         composeRule.onNodeWithContentDescription("Scan barcode").performClick()
+        composeRule.onNodeWithText("Scan Single Barcode").assertExistsWithWait()
+        composeRule.onNodeWithText("Scan Single Barcode").performClick()
         composeRule.onNodeWithText("Scan Barcode or QR Label").assertExistsWithWait()
         Thread.sleep(800)
         composeRule.waitForIdle()

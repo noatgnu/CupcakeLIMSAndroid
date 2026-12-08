@@ -20,8 +20,12 @@ import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Link
 import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material.icons.outlined.MoreVert
+import androidx.compose.material.icons.outlined.QrCode2
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -39,19 +43,23 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import info.proteo.cupcakelims.metadata.ui.AddMetadataFieldDialog
 import info.proteo.cupcakelims.metadata.ui.EditMetadataValueDialog
 import info.proteo.cupcakelims.metadata.ui.MetadataFieldsSection
+import info.proteo.cupcakelims.storage.data.CupcakeQRLabelSpec
 import info.proteo.cupcakelims.storage.data.CupcakeScanPayloadParser
 import info.proteo.cupcakelims.storage.data.ReagentActionEntity
 import info.proteo.cupcakelims.storage.data.StoredReagentEntity
@@ -86,12 +94,14 @@ fun StoredReagentDetailScreen(
     val actions by viewModel.actions.collectAsState()
     val allLocations by viewModel.allLocations.collectAsState()
     val labGroups by viewModel.labGroups.collectAsState()
+    var showQrLabelDialog by remember { mutableStateOf(false) }
+    var showMoreMenu by remember { mutableStateOf(false) }
 
     Scaffold(
         snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
             TopAppBar(
-                title = { Text(reagent?.reagentName ?: "Reagent") },
+                title = { Text(reagent?.reagentName ?: "Reagent", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
                         Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Back")
@@ -99,20 +109,41 @@ fun StoredReagentDetailScreen(
                 },
                 actions = {
                     if (reagent != null) {
-                        viewModel.shareUrl?.let { link ->
-                            IconButton(onClick = {
-                                val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                                clipboard.setPrimaryClip(ClipData.newPlainText("Reagent Link", link))
-                                scope.launch { snackbarHostState.showSnackbar("Share link copied to clipboard") }
-                            }) {
-                                Icon(Icons.Outlined.Link, contentDescription = "Copy share link")
-                            }
+                        IconButton(onClick = viewModel::openEditDialog) {
+                            Icon(Icons.Outlined.Edit, contentDescription = "Edit reagent")
                         }
                         IconButton(onClick = viewModel::openAccessDialog) {
                             Icon(Icons.Outlined.Lock, contentDescription = "Manage access")
                         }
-                        IconButton(onClick = viewModel::openEditDialog) {
-                            Icon(Icons.Outlined.Edit, contentDescription = "Edit reagent")
+                        viewModel.shareUrl?.let { link ->
+                            Box {
+                                IconButton(onClick = { showMoreMenu = true }) {
+                                    Icon(Icons.Outlined.MoreVert, contentDescription = "More options")
+                                }
+                                DropdownMenu(
+                                    expanded = showMoreMenu,
+                                    onDismissRequest = { showMoreMenu = false }
+                                ) {
+                                    DropdownMenuItem(
+                                        text = { Text("Copy Share Link") },
+                                        leadingIcon = { Icon(Icons.Outlined.Link, contentDescription = null) },
+                                        onClick = {
+                                            showMoreMenu = false
+                                            val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                            clipboard.setPrimaryClip(ClipData.newPlainText("Reagent Link", link))
+                                            scope.launch { snackbarHostState.showSnackbar("Share link copied to clipboard") }
+                                        }
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text("Print / Export QR Label") },
+                                        leadingIcon = { Icon(Icons.Outlined.QrCode2, contentDescription = null) },
+                                        onClick = {
+                                            showMoreMenu = false
+                                            showQrLabelDialog = true
+                                        }
+                                    )
+                                }
+                            }
                         }
                     }
                 }
@@ -254,6 +285,34 @@ fun StoredReagentDetailScreen(
                         )
                     }
                 }
+            }
+        }
+    }
+
+    if (showQrLabelDialog) {
+        reagent?.let { current ->
+            val serverId = current.serverId
+            if (serverId != null) {
+                val qtySummary = "${current.currentQuantity ?: current.quantity} ${current.reagentUnit}".trim()
+                QRLabelExportDialog(
+                    documentTitle = "QR Label: ${current.reagentName}",
+                    filenameBase = "reagent_${serverId}_${current.reagentName}",
+                    specsBuilder = { mode ->
+                        listOf(
+                            CupcakeQRLabelSpec.forStoredReagent(
+                                name = current.reagentName,
+                                serverId = serverId,
+                                storageObjectServerId = current.storageLocationServerId,
+                                storageLocationName = viewModel.locationBreadcrumb,
+                                barcode = current.barcode,
+                                quantitySummary = qtySummary,
+                                serverBaseUrl = viewModel.serverBaseUrl,
+                                mode = mode
+                            )
+                        )
+                    },
+                    onDismiss = { showQrLabelDialog = false }
+                )
             }
         }
     }

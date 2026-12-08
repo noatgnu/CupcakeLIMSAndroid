@@ -92,6 +92,8 @@ class StoredReagentDetailViewModel @AssistedInject constructor(
         private set
     var shareUrl by mutableStateOf<String?>(null)
         private set
+    var serverBaseUrl by mutableStateOf<String?>(null)
+        private set
     var showEditDialog by mutableStateOf(false)
         private set
     var showAccessDialog by mutableStateOf(false)
@@ -235,6 +237,7 @@ class StoredReagentDetailViewModel @AssistedInject constructor(
                 if (entity != null) {
                     locationBreadcrumb = storageLocationRepository.breadcrumb(instanceId, entity.storageLocationServerId)
                     val baseUrl = reagentRepository.baseUrl(instanceId)
+                    serverBaseUrl = baseUrl
                     shareUrl = entity.serverId?.let { id ->
                         CupcakeScanPayloadParser.shareUrlForStoredReagent(baseUrl, id, entity.storageLocationServerId)
                     }

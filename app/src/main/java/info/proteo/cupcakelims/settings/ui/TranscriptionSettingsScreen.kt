@@ -38,6 +38,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import info.proteo.cupcakelims.bench.data.BenchWakeWordSensitivity
+import info.proteo.cupcakelims.storage.data.CupcakeQRLabelSpec
+import info.proteo.cupcakelims.storage.ui.QRLabelExportDialog
 import info.proteo.cupcakelims.transcription.data.SpokenLanguages
 import info.proteo.cupcakelims.transcription.data.TranscriptionEngineKind
 
@@ -57,6 +59,7 @@ fun TranscriptionSettingsScreen(
     val wakeWordPhrase by viewModel.wakeWordPhrase.collectAsState()
     val wakeWordSensitivity by viewModel.wakeWordSensitivity.collectAsState()
     var wakePhraseDraft by remember(wakeWordPhrase) { mutableStateOf(wakeWordPhrase) }
+    var showBenchQrDeck by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
         viewModel.refreshModels()
@@ -275,6 +278,22 @@ fun TranscriptionSettingsScreen(
 
             HorizontalDivider(modifier = Modifier.padding(vertical = 12.dp))
 
+            Text("Bench Action QR Cards", style = MaterialTheme.typography.titleSmall)
+            Text(
+                "Generate a printable PDF sheet of 8 QR command cards for zero-battery, noise-immune control in Bench Mode Scan Stand.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.secondary,
+                modifier = Modifier.padding(bottom = 8.dp)
+            )
+            OutlinedButton(
+                onClick = { showBenchQrDeck = true },
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text("Print / Export Bench Action QR Deck (PDF)")
+            }
+
+            HorizontalDivider(modifier = Modifier.padding(vertical = 12.dp))
+
             Text("Custom Vocabulary", style = MaterialTheme.typography.titleSmall)
             Text(
                 "Terms here bias the recognizer toward lab jargon. Protocol titles, section text and reagent names are added automatically.",
@@ -309,6 +328,17 @@ fun TranscriptionSettingsScreen(
             }
         }
         }
+    }
+
+    if (showBenchQrDeck) {
+        QRLabelExportDialog(
+            documentTitle = "Cupcake Bench Action QR Deck",
+            filenameBase = "cupcake_bench_action_qr_deck",
+            allowsEncodingModeChoice = false,
+            allowsMultipleCopies = false,
+            specsBuilder = { CupcakeQRLabelSpec.benchActionDeck() },
+            onDismiss = { showBenchQrDeck = false }
+        )
     }
 }
 

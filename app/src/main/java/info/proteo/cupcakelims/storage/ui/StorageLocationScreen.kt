@@ -5,6 +5,7 @@ import android.content.ClipboardManager
 import android.content.Context
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -19,9 +20,13 @@ import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Inventory2
 import androidx.compose.material.icons.outlined.Link
 import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material.icons.outlined.MoreVert
+import androidx.compose.material.icons.outlined.QrCode2
 import androidx.compose.material.icons.outlined.QrCodeScanner
 import androidx.compose.material.icons.outlined.Science
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
@@ -48,8 +53,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
+import info.proteo.cupcakelims.storage.data.CupcakeQRLabelSpec
 import info.proteo.cupcakelims.storage.data.StorageLocationEntity
 import info.proteo.cupcakelims.storage.data.StoredReagentEntity
 import info.proteo.cupcakelims.ui.search.ListSearchField
@@ -90,7 +97,14 @@ fun StorageLocationScreen(
 
     var searchQuery by rememberSaveable { mutableStateOf("") }
     var includeSubStorage by rememberSaveable { mutableStateOf(false) }
+    var showScanMenu by remember { mutableStateOf(false) }
     var showBarcodeScanner by remember { mutableStateOf(false) }
+    var showScanStand by remember { mutableStateOf(false) }
+    var scanStandStatus by remember { mutableStateOf<String?>(null) }
+    var scanStandUnmatched by remember { mutableStateOf<String?>(null) }
+    var bindBarcodeTarget by remember { mutableStateOf<String?>(null) }
+    var showQrLabelDialog by remember { mutableStateOf(false) }
+    var showLocationMoreMenu by remember { mutableStateOf(false) }
     var unmatchedBarcode by remember { mutableStateOf<String?>(null) }
 
     val locationBreadcrumbs = remember(allLocations) {
@@ -135,7 +149,7 @@ fun StorageLocationScreen(
         snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
             TopAppBar(
-                title = { Text(current?.name ?: "Storage") },
+                title = { Text(current?.name ?: "Storage", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                 navigationIcon = {
                     onBack?.let {
                         IconButton(onClick = it) {
@@ -144,8 +158,28 @@ fun StorageLocationScreen(
                     }
                 },
                 actions = {
-                    IconButton(onClick = { showBarcodeScanner = true }) {
-                        Icon(Icons.Outlined.QrCodeScanner, contentDescription = "Scan barcode")
+                    Box {
+                        IconButton(onClick = { showScanMenu = true }) {
+                            Icon(Icons.Outlined.QrCodeScanner, contentDescription = "Scan barcode")
+                        }
+                        DropdownMenu(expanded = showScanMenu, onDismissRequest = { showScanMenu = false }) {
+                            DropdownMenuItem(
+                                text = { Text("Scan Single Barcode") },
+                                onClick = {
+                                    showScanMenu = false
+                                    showBarcodeScanner = true
+                                }
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Continuous Scan Stand") },
+                                onClick = {
+                                    showScanMenu = false
+                                    scanStandStatus = null
+                                    scanStandUnmatched = null
+                                    showScanStand = true
+                                }
+                            )
+                        }
                     }
                     IconButton(onClick = { onCreateLocation(viewModel.parentServerId) }) {
                         Icon(Icons.Outlined.CreateNewFolder, contentDescription = "New location")
@@ -154,20 +188,51 @@ fun StorageLocationScreen(
                         IconButton(onClick = { onCreateReagent(parent, null) }) {
                             Icon(Icons.Outlined.Science, contentDescription = "Add reagent")
                         }
-                        viewModel.shareUrl?.let { link ->
-                            IconButton(onClick = {
-                                val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                                clipboard.setPrimaryClip(ClipData.newPlainText("Storage Link", link))
-                                scope.launch { snackbarHostState.showSnackbar("Share link copied to clipboard") }
-                            }) {
-                                Icon(Icons.Outlined.Link, contentDescription = "Copy share link")
+                        Box {
+                            IconButton(onClick = { showLocationMoreMenu = true }) {
+                                Icon(Icons.Outlined.MoreVert, contentDescription = "Location options")
                             }
-                        }
-                        IconButton(onClick = viewModel::openAccessDialog) {
-                            Icon(Icons.Outlined.Lock, contentDescription = "Manage access")
-                        }
-                        IconButton(onClick = { onEditLocation(current?.parentId, parent) }) {
-                            Icon(Icons.Outlined.Edit, contentDescription = "Edit location")
+                            DropdownMenu(
+                                expanded = showLocationMoreMenu,
+                                onDismissRequest = { showLocationMoreMenu = false }
+                            ) {
+                                DropdownMenuItem(
+                                    text = { Text("Edit Location") },
+                                    leadingIcon = { Icon(Icons.Outlined.Edit, contentDescription = null) },
+                                    onClick = {
+                                        showLocationMoreMenu = false
+                                        onEditLocation(current?.parentId, parent)
+                                    }
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("Manage Access") },
+                                    leadingIcon = { Icon(Icons.Outlined.Lock, contentDescription = null) },
+                                    onClick = {
+                                        showLocationMoreMenu = false
+                                        viewModel.openAccessDialog()
+                                    }
+                                )
+                                viewModel.shareUrl?.let { link ->
+                                    DropdownMenuItem(
+                                        text = { Text("Copy Share Link") },
+                                        leadingIcon = { Icon(Icons.Outlined.Link, contentDescription = null) },
+                                        onClick = {
+                                            showLocationMoreMenu = false
+                                            val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                            clipboard.setPrimaryClip(ClipData.newPlainText("Storage Link", link))
+                                            scope.launch { snackbarHostState.showSnackbar("Share link copied to clipboard") }
+                                        }
+                                    )
+                                }
+                                DropdownMenuItem(
+                                    text = { Text("Print / Export QR Label") },
+                                    leadingIcon = { Icon(Icons.Outlined.QrCode2, contentDescription = null) },
+                                    onClick = {
+                                        showLocationMoreMenu = false
+                                        showQrLabelDialog = true
+                                    }
+                                )
+                            }
                         }
                     }
                 }
@@ -265,6 +330,95 @@ fun StorageLocationScreen(
         )
     }
 
+    if (showScanStand) {
+        ContinuousScanStandDialog(
+            title = "Inventory Scan Stand",
+            statusText = scanStandStatus,
+            unmatchedBarcode = scanStandUnmatched,
+            onDetected = { raw ->
+                scanStandUnmatched = null
+                viewModel.resolveScannedPayload(raw) { result ->
+                    when (result) {
+                        is StorageScanResult.OpenReagent -> {
+                            showScanStand = false
+                            onOpenReagent(result.clientId)
+                        }
+                        is StorageScanResult.OpenLocation -> {
+                            showScanStand = false
+                            onOpenLocation(result.serverId)
+                        }
+                        is StorageScanResult.OpenInstrument -> {
+                            showScanStand = false
+                            onOpenInstrument?.invoke(result.serverId)
+                        }
+                        is StorageScanResult.FilterByBarcode -> {
+                            if (result.unmatched) {
+                                scanStandStatus = "No reagent matched ${result.barcode}"
+                                scanStandUnmatched = result.barcode
+                            } else {
+                                showScanStand = false
+                                searchQuery = result.barcode
+                                includeSubStorage = true
+                            }
+                        }
+                    }
+                }
+            },
+            onRegisterNewReagent = parentServerId?.let { parent ->
+                { code ->
+                    showScanStand = false
+                    scanStandUnmatched = null
+                    onCreateReagent(parent, code)
+                }
+            },
+            onBindExistingReagent = { code ->
+                showScanStand = false
+                scanStandUnmatched = null
+                bindBarcodeTarget = code
+            },
+            onDismiss = { showScanStand = false }
+        )
+    }
+
+    bindBarcodeTarget?.let { code ->
+        BindBarcodeDialog(
+            barcode = code,
+            reagents = allReagents,
+            onSelect = { reagent ->
+                bindBarcodeTarget = null
+                viewModel.bindBarcodeToReagent(reagent, code) { result ->
+                    val message = if (result.isSuccess) {
+                        "Bound $code to ${reagent.reagentName}"
+                    } else {
+                        "Saved locally; failed to sync barcode binding"
+                    }
+                    scope.launch { snackbarHostState.showSnackbar(message) }
+                }
+            },
+            onDismiss = { bindBarcodeTarget = null }
+        )
+    }
+
+    if (showQrLabelDialog && current != null) {
+        QRLabelExportDialog(
+            documentTitle = "QR Label: ${current.name}",
+            filenameBase = "storage_${current.serverId}_${current.name}",
+            specsBuilder = { mode ->
+                listOf(
+                    CupcakeQRLabelSpec.forStorageLocation(
+                        name = current.name,
+                        objectType = current.objectType,
+                        serverId = current.serverId,
+                        breadcrumb = locationBreadcrumbs[current.serverId],
+                        serverBaseUrl = viewModel.serverBaseUrl,
+                        mode = mode
+                    )
+                )
+            },
+            onDismiss = { showQrLabelDialog = false }
+        )
+    }
+
     if (viewModel.showAccessDialog && current != null) {
         StorageAccessDialog(
             location = current,
@@ -289,21 +443,25 @@ fun StorageLocationScreen(
                 )
             },
             confirmButton = {
-                if (parentServerId != null) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     TextButton(onClick = {
                         unmatchedBarcode = null
-                        onCreateReagent(parentServerId, code)
+                        bindBarcodeTarget = code
                     }) {
-                        Text("Add Reagent")
+                        Text("Bind Existing")
                     }
-                } else {
-                    TextButton(onClick = { unmatchedBarcode = null }) { Text("OK") }
+                    if (parentServerId != null) {
+                        TextButton(onClick = {
+                            unmatchedBarcode = null
+                            onCreateReagent(parentServerId, code)
+                        }) {
+                            Text("Add Reagent")
+                        }
+                    }
                 }
             },
             dismissButton = {
-                if (parentServerId != null) {
-                    TextButton(onClick = { unmatchedBarcode = null }) { Text("Cancel") }
-                }
+                TextButton(onClick = { unmatchedBarcode = null }) { Text("Cancel") }
             }
         )
     }

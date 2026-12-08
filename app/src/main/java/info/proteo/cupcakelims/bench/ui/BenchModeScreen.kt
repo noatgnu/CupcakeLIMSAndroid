@@ -33,7 +33,9 @@ import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.DocumentScanner
 import androidx.compose.material.icons.outlined.Mic
+import androidx.compose.material.icons.outlined.QrCodeScanner
 import androidx.compose.material.icons.outlined.Stop
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -51,6 +53,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.material3.adaptive.currentWindowAdaptiveInfo
@@ -82,6 +85,10 @@ import info.proteo.cupcakelims.bench.data.BenchCommandTrigger
 import info.proteo.cupcakelims.bench.data.BenchFeedbackVerbosity
 import info.proteo.cupcakelims.bench.data.BenchWakeWordSensitivity
 import info.proteo.cupcakelims.session.ui.StepTimerRow
+import info.proteo.cupcakelims.storage.data.CupcakeQRLabelSpec
+import info.proteo.cupcakelims.storage.ui.BindBarcodeDialog
+import info.proteo.cupcakelims.storage.ui.ContinuousScanStandDialog
+import info.proteo.cupcakelims.storage.ui.QRLabelExportDialog
 import info.proteo.cupcakelims.ui.text.StepTemplateRenderer
 import java.io.File
 
@@ -90,6 +97,7 @@ import java.io.File
 fun BenchModeScreen(
     sessionClientId: String,
     onBack: () -> Unit,
+    onCreateReagent: (Long, String?) -> Unit,
     viewModel: BenchModeViewModel = hiltViewModel<BenchModeViewModel, BenchModeViewModel.Factory> {
         it.create(sessionClientId)
     }
@@ -106,11 +114,16 @@ fun BenchModeScreen(
     val wakeWordSensitivity by viewModel.wakeWordSensitivity.collectAsState()
     val isWakeWordArmed by viewModel.wakeWordEngine.isArmed.collectAsState()
     val wakeWordError by viewModel.wakeWordEngine.lastError.collectAsState()
+    val allStoredReagents by viewModel.allStoredReagents.collectAsState()
+    val allStorageLocations by viewModel.allStorageLocations.collectAsState()
 
     val view = LocalView.current
     val context = LocalContext.current
 
     var pendingPhotoFile by remember { mutableStateOf<File?>(null) }
+    var showBenchQrDeck by remember { mutableStateOf(false) }
+    var bindBarcodeTarget by remember { mutableStateOf<String?>(null) }
+    var quickRegisterBarcodeTarget by remember { mutableStateOf<String?>(null) }
 
     val cameraLauncher = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { saved ->
         val file = pendingPhotoFile
@@ -270,6 +283,21 @@ fun BenchModeScreen(
                                     }
                                 )
                             }
+                            HorizontalDivider()
+                            DropdownMenuItem(
+                                text = { Text("Continuous Scan Stand") },
+                                onClick = {
+                                    menuOpen = false
+                                    viewModel.openScanStand()
+                                }
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Print / Export Bench QR Deck (PDF)") },
+                                onClick = {
+                                    menuOpen = false
+                                    showBenchQrDeck = true
+                                }
+                            )
                         }
                     }
                 }
@@ -548,6 +576,12 @@ fun BenchModeScreen(
                     ) {
                         Icon(Icons.Outlined.DocumentScanner, contentDescription = "Instrument Display OCR")
                     }
+                    OutlinedButton(
+                        onClick = { viewModel.openScanStand() },
+                        modifier = Modifier.testTag("bench_scan_stand_button")
+                    ) {
+                        Icon(Icons.Outlined.QrCodeScanner, contentDescription = "Continuous Scan Stand")
+                    }
                     OutlinedButton(onClick = { launchCameraCapture() }) {
                         Icon(Icons.Outlined.CameraAlt, contentDescription = "Take photo")
                     }
@@ -573,7 +607,7 @@ fun BenchModeScreen(
                             Text("Run")
                         }
                     }
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Button(
                             onClick = {
                                 if (viewModel.speechController.hasRecordPermission()) {
@@ -582,27 +616,31 @@ fun BenchModeScreen(
                                     audioPermLauncher.launch(Manifest.permission.RECORD_AUDIO)
                                 }
                             },
-                            modifier = Modifier.weight(1f).height(58.dp),
+                            modifier = Modifier.weight(1f).height(54.dp),
                             colors = ButtonDefaults.buttonColors(
                                 containerColor = if (isListening) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
                             )
                         ) {
-                            Icon(if (isListening) Icons.Outlined.Stop else Icons.Outlined.Mic, contentDescription = null)
-                            Spacer(Modifier.width(8.dp))
-                            Text(
-                                if (isListening) "Stop Listening" else "Tap to Speak Command",
-                                style = MaterialTheme.typography.titleMedium
+                            Icon(
+                                if (isListening) Icons.Outlined.Stop else Icons.Outlined.Mic,
+                                contentDescription = if (isListening) "Stop Listening" else "Tap to Speak Command"
                             )
                         }
                         OutlinedButton(
                             onClick = { viewModel.openOCRCapture(BenchOCRCaptureMode.STATIC_DISPLAY) },
-                            modifier = Modifier.height(58.dp).testTag("bench_ocr_button")
+                            modifier = Modifier.height(54.dp).testTag("bench_ocr_button")
                         ) {
                             Icon(Icons.Outlined.DocumentScanner, contentDescription = "Instrument Display OCR")
                         }
                         OutlinedButton(
+                            onClick = { viewModel.openScanStand() },
+                            modifier = Modifier.height(54.dp).testTag("bench_scan_stand_button")
+                        ) {
+                            Icon(Icons.Outlined.QrCodeScanner, contentDescription = "Continuous Scan Stand")
+                        }
+                        OutlinedButton(
                             onClick = { launchCameraCapture() },
-                            modifier = Modifier.height(58.dp)
+                            modifier = Modifier.height(54.dp)
                         ) {
                             Icon(Icons.Outlined.CameraAlt, contentDescription = "Take photo")
                         }
@@ -629,6 +667,67 @@ fun BenchModeScreen(
             },
             onDismiss = { viewModel.dismissOCRCapture() }
         )
+    }
+
+    if (viewModel.showScanStand) {
+        ContinuousScanStandDialog(
+            title = "Bench Scan Stand",
+            statusText = viewModel.statusBanner,
+            unmatchedBarcode = viewModel.unmatchedScanStandBarcode,
+            onDetected = { raw -> viewModel.handleScannedPayload(raw) },
+            onRegisterNewReagent = allStorageLocations.firstOrNull()?.let {
+                { code ->
+                    viewModel.dismissScanStand()
+                    viewModel.clearUnmatchedScanStandBarcode()
+                    quickRegisterBarcodeTarget = code
+                }
+            },
+            onBindExistingReagent = { code ->
+                viewModel.dismissScanStand()
+                viewModel.clearUnmatchedScanStandBarcode()
+                bindBarcodeTarget = code
+            },
+            bannerContent = {
+                viewModel.pendingConfirmation?.let { pending ->
+                    BenchConfirmationCard(
+                        promptText = pending.promptText,
+                        onConfirm = { viewModel.commitPendingConfirmation() },
+                        onCancel = { viewModel.cancelPendingConfirmation() }
+                    )
+                }
+            },
+            onDismiss = { viewModel.dismissScanStand() }
+        )
+    }
+
+    if (showBenchQrDeck) {
+        QRLabelExportDialog(
+            documentTitle = "Cupcake Bench Action QR Deck",
+            filenameBase = "cupcake_bench_action_qr_deck",
+            allowsEncodingModeChoice = false,
+            allowsMultipleCopies = false,
+            specsBuilder = { CupcakeQRLabelSpec.benchActionDeck() },
+            onDismiss = { showBenchQrDeck = false }
+        )
+    }
+
+    bindBarcodeTarget?.let { code ->
+        BindBarcodeDialog(
+            barcode = code,
+            reagents = allStoredReagents,
+            onSelect = { reagent ->
+                bindBarcodeTarget = null
+                viewModel.bindBarcodeToReagent(reagent, code)
+            },
+            onDismiss = { bindBarcodeTarget = null }
+        )
+    }
+
+    LaunchedEffect(quickRegisterBarcodeTarget) {
+        val code = quickRegisterBarcodeTarget ?: return@LaunchedEffect
+        val defaultLocation = allStorageLocations.minByOrNull { it.name.lowercase() } ?: return@LaunchedEffect
+        quickRegisterBarcodeTarget = null
+        onCreateReagent(defaultLocation.serverId, code)
     }
 }
 

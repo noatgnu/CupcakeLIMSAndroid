@@ -2,4 +2,5 @@
 <paths>
     <cache-path name="task_results" path="task-results/" />
     <cache-path name="ocr_exports" path="ocr_exports/" />
+    <cache-path name="qr_labels" path="qr_labels/" />
 </paths>

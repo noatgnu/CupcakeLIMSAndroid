@@ -83,6 +83,8 @@ class StorageLocationViewModel @AssistedInject constructor(
         private set
     var shareUrl by mutableStateOf<String?>(null)
         private set
+    var serverBaseUrl by mutableStateOf<String?>(null)
+        private set
     var showAccessDialog by mutableStateOf(false)
         private set
     var isSavingAccess by mutableStateOf(false)
@@ -99,6 +101,7 @@ class StorageLocationViewModel @AssistedInject constructor(
                 if (parentServerId != null) {
                     currentLocation = locationRepository.getLocation(instanceId, parentServerId)
                     val baseUrl = locationRepository.baseUrl(instanceId)
+                    serverBaseUrl = baseUrl
                     shareUrl = CupcakeScanPayloadParser.shareUrlForStorageObject(baseUrl, parentServerId)
                     reagentRepository.refetchStoredReagents(instanceId, parentServerId)
                 }
@@ -136,6 +139,29 @@ class StorageLocationViewModel @AssistedInject constructor(
 
     fun dismissAccessError() {
         accessErrorMessage = null
+    }
+
+    fun bindBarcodeToReagent(reagent: StoredReagentEntity, barcode: String, onDone: (Result<Unit>) -> Unit) {
+        viewModelScope.launch {
+            val instanceId = activeContext.value.instanceIdOrNull()
+            val result = reagentRepository.updateStoredReagent(
+                instanceId = instanceId,
+                clientId = reagent.clientId,
+                storageLocationServerId = reagent.storageLocationServerId,
+                molecularWeight = reagent.molecularWeight,
+                notes = reagent.notes,
+                barcode = barcode.trim(),
+                shareable = reagent.shareable,
+                accessAll = reagent.accessAll,
+                accessUsers = CupcakeScanPayloadParser.parseIdCsv(reagent.accessUsersCsv),
+                accessLabGroups = CupcakeScanPayloadParser.parseIdCsv(reagent.accessLabGroupsCsv),
+                pngBase64 = reagent.pngBase64,
+                expirationDate = reagent.expirationDate,
+                lowStockThreshold = reagent.lowStockThreshold,
+                notifyOnLowStock = reagent.notifyOnLowStock
+            )
+            onDone(result)
+        }
     }
 
     fun resolveScannedPayload(raw: String, onResult: (StorageScanResult) -> Unit) {

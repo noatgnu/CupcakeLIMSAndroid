@@ -75,9 +75,10 @@ class InstrumentDetailViewModel @AssistedInject constructor(
         .flatMapLatest { ctx -> instrumentRepository.observeBookings(ctx.instanceIdOrNull(), serverId) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
+    fun serverBaseUrl(): String? = (activeContext.value as? ActiveContext.Instance)?.instance?.baseUrl
+
     fun shareUrl(): String {
-        val baseUrl = (activeContext.value as? ActiveContext.Instance)?.instance?.baseUrl
-        return CupcakeScanPayloadParser.shareUrlForInstrument(baseUrl, serverId)
+        return CupcakeScanPayloadParser.shareUrlForInstrument(serverBaseUrl(), serverId)
     }
 
     private var bookingsRefreshed = false

@@ -50,7 +50,15 @@ import info.proteo.cupcakelims.session.data.SessionRepository
 import info.proteo.cupcakelims.session.data.StepAnnotationEntity
 import info.proteo.cupcakelims.session.data.TimeKeeperEntity
 import info.proteo.cupcakelims.session.data.WebVTTFormatter
+import info.proteo.cupcakelims.storage.data.BenchScanSuggestionCalculator
+import info.proteo.cupcakelims.storage.data.BenchStepReagentInput
+import info.proteo.cupcakelims.storage.data.CupcakeBenchAction
+import info.proteo.cupcakelims.storage.data.CupcakeScanPayload
+import info.proteo.cupcakelims.storage.data.CupcakeScanPayloadParser
 import info.proteo.cupcakelims.storage.data.ReagentRepository
+import info.proteo.cupcakelims.storage.data.StorageLocationEntity
+import info.proteo.cupcakelims.storage.data.StorageLocationRepository
+import info.proteo.cupcakelims.storage.data.StoredReagentEntity
 import info.proteo.cupcakelims.ui.text.StepTemplateRenderer
 import info.proteo.cupcakelims.ui.text.htmlToPlainText
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -119,6 +127,7 @@ class BenchModeViewModel @AssistedInject constructor(
     private val sessionRepository: SessionRepository,
     private val protocolRepository: ProtocolRepository,
     private val reagentRepository: ReagentRepository,
+    private val storageLocationRepository: StorageLocationRepository,
     private val jobRepository: JobRepository,
     private val databaseProvider: CupcakeDatabaseProvider,
     private val ontologySuggester: MetadataOntologySuggester,
@@ -180,6 +189,14 @@ class BenchModeViewModel @AssistedInject constructor(
         .flatMapLatest { ctx -> sessionRepository.observeTimeKeepers(ctx.instanceIdOrNull(), sessionClientId) }
         .map { list -> list.mapNotNull { tk -> tk.stepClientId?.let { it to tk } }.toMap() }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())
+
+    val allStoredReagents: StateFlow<List<StoredReagentEntity>> = activeContext
+        .flatMapLatest { ctx -> reagentRepository.observeAllStoredReagents(ctx.instanceIdOrNull()) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    val allStorageLocations: StateFlow<List<StorageLocationEntity>> = activeContext
+        .flatMapLatest { ctx -> storageLocationRepository.observeAll(ctx.instanceIdOrNull()) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     var currentStepIndex by mutableIntStateOf(0)
         private set
@@ -300,7 +317,7 @@ class BenchModeViewModel @AssistedInject constructor(
             return
         }
 
-        if (state.isListening || state.isSpeaking || ocrCaptureMode != null) {
+        if (state.isListening || state.isSpeaking || ocrCaptureMode != null || showScanStand) {
             wakeWordEngine.pause()
             return
         }
@@ -315,14 +332,14 @@ class BenchModeViewModel @AssistedInject constructor(
         if (wakeWordEngine.isPaused.value && activeWakeConfig == desiredConfig) {
             resumeWakeWordJob = viewModelScope.launch {
                 delay(450L)
-                if (isBenchActive && wakeWordEnabled.value && ocrCaptureMode == null && !speechController.isListening.value && !audioFeedback.isSpeaking.value) {
+                if (isBenchActive && wakeWordEnabled.value && ocrCaptureMode == null && !showScanStand && !speechController.isListening.value && !audioFeedback.isSpeaking.value) {
                     wakeWordEngine.resume()
                 }
             }
         } else if (!wakeWordEngine.isArmed.value) {
             resumeWakeWordJob = viewModelScope.launch {
                 delay(250L)
-                if (isBenchActive && wakeWordEnabled.value && ocrCaptureMode == null && !speechController.isListening.value && !audioFeedback.isSpeaking.value) {
+                if (isBenchActive && wakeWordEnabled.value && ocrCaptureMode == null && !showScanStand && !speechController.isListening.value && !audioFeedback.isSpeaking.value) {
                     activeWakeConfig = desiredConfig
                     wakeWordEngine.start(state.phrase, state.sensitivity) { keyword ->
                         handleWakeWordTriggered(keyword)
@@ -373,6 +390,204 @@ class BenchModeViewModel @AssistedInject constructor(
 
     var ocrCapturePreset by mutableStateOf(BenchOCRInstrumentPreset.GENERAL)
         private set
+
+    var showScanStand by mutableStateOf(false)
+        private set
+
+    var unmatchedScanStandBarcode by mutableStateOf<String?>(null)
+        private set
+
+    fun openScanStand() {
+        unmatchedScanStandBarcode = null
+        showScanStand = true
+        wakeWordEngine.pause()
+    }
+
+    fun dismissScanStand() {
+        showScanStand = false
+        syncWakeWordState(
+            WakeCoordinatorState(
+                enabled = wakeWordEnabled.value,
+                phrase = wakeWordPhrase.value,
+                sensitivity = wakeWordSensitivity.value,
+                isListening = speechController.isListening.value,
+                isSpeaking = audioFeedback.isSpeaking.value
+            )
+        )
+    }
+
+    fun clearUnmatchedScanStandBarcode() {
+        unmatchedScanStandBarcode = null
+    }
+
+    fun handleScannedPayload(raw: String) {
+        val payload = CupcakeScanPayloadParser.parse(raw) ?: return
+        unmatchedScanStandBarcode = null
+        viewModelScope.launch {
+            val instanceId = activeContext.first().instanceIdOrNull()
+            when (payload) {
+                is CupcakeScanPayload.BenchAction -> executeBenchActionCard(payload.action)
+                is CupcakeScanPayload.StoredReagent -> {
+                    val matched = reagentRepository.getStoredReagentByServerId(instanceId, payload.serverId)
+                    if (matched != null) {
+                        proposeScannedReagentDeduction(instanceId, matched, "QR scan #${payload.serverId}")
+                    } else {
+                        reportError("Stored reagent #${payload.serverId} is not in local cache.", "QR scan")
+                    }
+                }
+                is CupcakeScanPayload.Barcode -> {
+                    val matched = reagentRepository.findByBarcode(instanceId, payload.value).firstOrNull()
+                    if (matched != null) {
+                        proposeScannedReagentDeduction(instanceId, matched, "Barcode ${payload.value}")
+                    } else {
+                        unmatchedScanStandBarcode = payload.value
+                        reportError("Barcode ${payload.value} not found in cached inventory.", "Barcode scan")
+                    }
+                }
+                is CupcakeScanPayload.StorageObject -> {
+                    val name = storageLocationRepository.getLocation(instanceId, payload.serverId)?.name
+                        ?: "Storage #${payload.serverId}"
+                    val summary = "Scanned storage location: $name."
+                    statusBanner = summary
+                    audioFeedback.playEarcon(BenchEarconKind.CAPTURED, verbosity)
+                    audioFeedback.speak(summary, verbosity)
+                    recordAudit("QR scan", summary)
+                }
+                is CupcakeScanPayload.Instrument -> {
+                    val summary = "Scanned instrument #${payload.serverId}."
+                    statusBanner = summary
+                    audioFeedback.playEarcon(BenchEarconKind.CAPTURED, verbosity)
+                    audioFeedback.speak(summary, verbosity)
+                    recordAudit("QR scan", summary)
+                }
+                is CupcakeScanPayload.SessionAnnotation -> Unit
+            }
+        }
+    }
+
+    private fun executeBenchActionCard(action: CupcakeBenchAction) {
+        val label = "QR Card: ${action.displayTitle}"
+        when (action) {
+            CupcakeBenchAction.NEXT_STEP -> {
+                goToNextStep()
+                recordAudit(label, "Moved to step ${currentStepIndex + 1}.")
+            }
+            CupcakeBenchAction.PREVIOUS_STEP -> {
+                goToPreviousStep()
+                recordAudit(label, "Moved to step ${currentStepIndex + 1}.")
+            }
+            CupcakeBenchAction.TIMER_TOGGLE -> {
+                toggleCurrentTimer()
+                recordAudit(label, "Toggled step timer.")
+            }
+            CupcakeBenchAction.TAKE_PHOTO -> {
+                dismissScanStand()
+                photoCaptureRequested = true
+                recordAudit(label, "Opened photo capture.")
+            }
+            CupcakeBenchAction.START_NOTE -> {
+                dismissScanStand()
+                if (!speechController.isListening.value) {
+                    togglePushToTalk()
+                }
+                recordAudit(label, "Started voice note capture.")
+            }
+            CupcakeBenchAction.READ_DISPLAY -> {
+                dismissScanStand()
+                openOCRCapture(BenchOCRCaptureMode.STATIC_DISPLAY, BenchOCRInstrumentPreset.GENERAL)
+                statusBanner = "Instrument OCR ready"
+                audioFeedback.playEarcon(BenchEarconKind.CAPTURED, verbosity)
+                audioFeedback.speak("Instrument display reader ready.", verbosity)
+                recordAudit(label, "Opened display OCR reader.")
+            }
+            CupcakeBenchAction.CONFIRM -> commitPendingConfirmation()
+            CupcakeBenchAction.CANCEL -> cancelPendingConfirmation()
+        }
+    }
+
+    private suspend fun proposeScannedReagentDeduction(
+        instanceId: String?,
+        stored: StoredReagentEntity,
+        sourceLabel: String
+    ) {
+        val activeStep = currentStep()
+        val sessionId = session.value?.serverId
+        val inputs = currentStepReagents.map { sr ->
+            BenchStepReagentInput(
+                stepReagentServerId = sr.serverId,
+                reagentServerId = sr.reagentServerId,
+                reagentName = sr.reagentName,
+                requiredQuantity = sr.quantity,
+                unit = sr.reagentUnit
+            )
+        }
+        val reservedByStepReagent = mutableMapOf<Long, Double>()
+        if (activeStep?.serverId != null) {
+            val actions = reagentRepository.observeReagentActions(instanceId, stored.clientId).first()
+            actions.filter { act ->
+                act.actionType == "reserve" &&
+                    act.stepServerId == activeStep.serverId &&
+                    (sessionId == null || act.sessionServerId == sessionId)
+            }.forEach { act ->
+                val srId = act.stepReagentServerId ?: return@forEach
+                reservedByStepReagent[srId] = (reservedByStepReagent[srId] ?: 0.0) + act.quantity
+            }
+        }
+
+        val suggestion = BenchScanSuggestionCalculator.suggest(
+            storedReagentServerId = stored.reagentServerId,
+            storedReagentName = stored.reagentName,
+            storedReagentUnit = stored.reagentUnit,
+            stepReagents = inputs,
+            alreadyReservedByStepReagentId = reservedByStepReagent
+        )
+        val mutation = PendingBenchMutation.DeductReagent(
+            storedReagentClientId = stored.clientId,
+            reagentName = stored.reagentName,
+            quantity = suggestion.quantity,
+            unit = suggestion.unit,
+            transcript = sourceLabel
+        )
+        pendingConfirmation = mutation
+        val currentQty = stored.currentQuantity ?: stored.quantity
+        val stepNote = if (suggestion.matchesActiveStep) " Matches current step." else ""
+        val spoken = "Scanned ${stored.reagentName}. $currentQty ${stored.reagentUnit} remaining.$stepNote ${mutation.promptText}"
+        statusBanner = mutation.promptText
+        audioFeedback.playEarcon(BenchEarconKind.CONFIRM_NEEDED, verbosity)
+        audioFeedback.speak(spoken, verbosity)
+        recordAudit(sourceLabel, "Scanned ${stored.reagentName}, proposed deducting ${suggestion.quantity} ${suggestion.unit}.")
+    }
+
+    fun bindBarcodeToReagent(reagent: StoredReagentEntity, barcode: String) {
+        viewModelScope.launch {
+            val instanceId = activeContext.first().instanceIdOrNull()
+            val result = reagentRepository.updateStoredReagent(
+                instanceId = instanceId,
+                clientId = reagent.clientId,
+                storageLocationServerId = reagent.storageLocationServerId,
+                molecularWeight = reagent.molecularWeight,
+                notes = reagent.notes,
+                barcode = barcode.trim(),
+                shareable = reagent.shareable,
+                accessAll = reagent.accessAll,
+                accessUsers = CupcakeScanPayloadParser.parseIdCsv(reagent.accessUsersCsv),
+                accessLabGroups = CupcakeScanPayloadParser.parseIdCsv(reagent.accessLabGroupsCsv),
+                pngBase64 = reagent.pngBase64,
+                expirationDate = reagent.expirationDate,
+                lowStockThreshold = reagent.lowStockThreshold,
+                notifyOnLowStock = reagent.notifyOnLowStock
+            )
+            if (result.isSuccess) {
+                val summary = "Bound barcode $barcode to ${reagent.reagentName}."
+                statusBanner = summary
+                audioFeedback.playEarcon(BenchEarconKind.CAPTURED, verbosity)
+                audioFeedback.speak(summary, verbosity)
+                recordAudit("Bind barcode", summary)
+            } else {
+                reportError("Could not bind barcode $barcode to ${reagent.reagentName}.", "Bind barcode")
+            }
+        }
+    }
 
     fun openOCRCapture(
         mode: BenchOCRCaptureMode,

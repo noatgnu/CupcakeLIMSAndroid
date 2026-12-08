@@ -29,6 +29,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Link
+import androidx.compose.material.icons.outlined.QrCode2
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.SnackbarHost
@@ -55,6 +56,8 @@ import info.proteo.cupcakelims.instrument.data.MaintenanceLogDto
 import info.proteo.cupcakelims.metadata.ui.AddMetadataFieldDialog
 import info.proteo.cupcakelims.metadata.ui.EditMetadataValueDialog
 import info.proteo.cupcakelims.metadata.ui.MetadataFieldsSection
+import info.proteo.cupcakelims.storage.data.CupcakeQRLabelSpec
+import info.proteo.cupcakelims.storage.ui.QRLabelExportDialog
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Locale
@@ -76,6 +79,7 @@ fun InstrumentDetailScreen(
     val snackbarHostState = remember { SnackbarHostState() }
     val instrument by viewModel.instrument.collectAsState()
     val bookings by viewModel.bookings.collectAsState()
+    var showQrLabelDialog by remember { mutableStateOf(false) }
     val dateFormat = remember { SimpleDateFormat("MMM d, yyyy HH:mm", Locale.getDefault()) }
     val isoParseFormat = remember {
         SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", Locale.US).apply { timeZone = TimeZone.getTimeZone("UTC") }
@@ -98,6 +102,9 @@ fun InstrumentDetailScreen(
                         scope.launch { snackbarHostState.showSnackbar("Share link copied to clipboard") }
                     }) {
                         Icon(Icons.Outlined.Link, contentDescription = "Copy share link")
+                    }
+                    IconButton(onClick = { showQrLabelDialog = true }) {
+                        Icon(Icons.Outlined.QrCode2, contentDescription = "Export QR label")
                     }
                     IconButton(onClick = { onEdit(viewModel.serverId) }) {
                         Icon(Icons.Outlined.Edit, contentDescription = "Edit")
@@ -187,6 +194,26 @@ fun InstrumentDetailScreen(
             )
         }
         }
+    }
+
+    if (showQrLabelDialog) {
+        val name = instrument?.name ?: "Instrument"
+        QRLabelExportDialog(
+            documentTitle = "QR Label: $name",
+            filenameBase = "instrument_${viewModel.serverId}_$name",
+            specsBuilder = { mode ->
+                listOf(
+                    CupcakeQRLabelSpec.forInstrument(
+                        name = name,
+                        serverId = viewModel.serverId,
+                        description = instrument?.description,
+                        serverBaseUrl = viewModel.serverBaseUrl(),
+                        mode = mode
+                    )
+                )
+            },
+            onDismiss = { showQrLabelDialog = false }
+        )
     }
 
     if (viewModel.showAddFieldDialog) {
