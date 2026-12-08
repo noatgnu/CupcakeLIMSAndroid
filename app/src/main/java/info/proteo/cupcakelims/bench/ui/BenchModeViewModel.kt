@@ -35,6 +35,7 @@ import info.proteo.cupcakelims.core.storage.ActiveContext
 import info.proteo.cupcakelims.core.storage.TranscriptionStore
 import info.proteo.cupcakelims.core.storage.instanceIdOrNull
 import info.proteo.cupcakelims.data.db.CupcakeDatabaseProvider
+import info.proteo.cupcakelims.instrument.data.InstrumentRepository
 import info.proteo.cupcakelims.job.data.JobRepository
 import info.proteo.cupcakelims.metadata.data.MetadataOntologySuggester
 import info.proteo.cupcakelims.metadata.data.MetadataTableDto
@@ -53,8 +54,10 @@ import info.proteo.cupcakelims.session.data.WebVTTFormatter
 import info.proteo.cupcakelims.storage.data.BenchScanSuggestionCalculator
 import info.proteo.cupcakelims.storage.data.BenchStepReagentInput
 import info.proteo.cupcakelims.storage.data.CupcakeBenchAction
+import info.proteo.cupcakelims.storage.data.CupcakeNFCController
 import info.proteo.cupcakelims.storage.data.CupcakeScanPayload
 import info.proteo.cupcakelims.storage.data.CupcakeScanPayloadParser
+import info.proteo.cupcakelims.storage.data.PendingBenchModeInterruption
 import info.proteo.cupcakelims.storage.data.ReagentRepository
 import info.proteo.cupcakelims.storage.data.StorageLocationEntity
 import info.proteo.cupcakelims.storage.data.StorageLocationRepository
@@ -128,6 +131,7 @@ class BenchModeViewModel @AssistedInject constructor(
     private val protocolRepository: ProtocolRepository,
     private val reagentRepository: ReagentRepository,
     private val storageLocationRepository: StorageLocationRepository,
+    private val instrumentRepository: InstrumentRepository,
     private val jobRepository: JobRepository,
     private val databaseProvider: CupcakeDatabaseProvider,
     private val ontologySuggester: MetadataOntologySuggester,
@@ -137,7 +141,8 @@ class BenchModeViewModel @AssistedInject constructor(
     val audioFeedback: BenchAudioFeedback,
     val speechController: BenchLiveSpeechController,
     val wakeWordEngine: BenchWakeWordEngine,
-    val mediaButtonTrigger: BenchMediaButtonTrigger
+    val mediaButtonTrigger: BenchMediaButtonTrigger,
+    val nfcController: CupcakeNFCController
 ) : ViewModel() {
 
     @AssistedFactory
@@ -420,6 +425,16 @@ class BenchModeViewModel @AssistedInject constructor(
         unmatchedScanStandBarcode = null
     }
 
+    val pendingBenchModeInterruption: StateFlow<PendingBenchModeInterruption?> = nfcController.pendingBenchModeInterruption
+
+    fun dismissBenchModeInterruption(): PendingBenchModeInterruption? =
+        nfcController.consumePendingBenchModeInterruption()
+
+    suspend fun resolveReagentClientIdForInterruption(serverId: Long): String? {
+        val instanceId = activeContext.first().instanceIdOrNull()
+        return reagentRepository.getStoredReagentByServerId(instanceId, serverId)?.clientId
+    }
+
     fun handleScannedPayload(raw: String) {
         val payload = CupcakeScanPayloadParser.parse(raw) ?: return
         unmatchedScanStandBarcode = null
@@ -454,14 +469,69 @@ class BenchModeViewModel @AssistedInject constructor(
                     recordAudit("QR scan", summary)
                 }
                 is CupcakeScanPayload.Instrument -> {
-                    val summary = "Scanned instrument #${payload.serverId}."
-                    statusBanner = summary
-                    audioFeedback.playEarcon(BenchEarconKind.CAPTURED, verbosity)
-                    audioFeedback.speak(summary, verbosity)
-                    recordAudit("QR scan", summary)
+                    handleScannedInstrument(instanceId, payload.serverId)
                 }
                 is CupcakeScanPayload.SessionAnnotation -> Unit
             }
+        }
+    }
+
+    private suspend fun handleScannedInstrument(instanceId: String?, serverId: Long) {
+        val instrument = instrumentRepository.observeInstrument(instanceId, serverId).first()
+        val instrumentName = instrument?.name ?: "Instrument #$serverId"
+        val db = databaseProvider.databaseFor(instanceId)
+        val tables = db.cachedMetadataTableDao().getAll().mapNotNull {
+            runCatching { json.decodeFromString<MetadataTableDto>(it.payloadJson) }.getOrNull()
+        }
+        val editableInstrumentColumn = tables.flatMap { it.columns }
+            .firstOrNull { col ->
+                !col.readonly && !col.hidden &&
+                    (col.name.contains("instrument", ignoreCase = true) ||
+                        col.displayName?.contains("instrument", ignoreCase = true) == true)
+            }
+
+        if (editableInstrumentColumn != null) {
+            val instrumentSpec = instrument?.metadataTableId?.let { tableId ->
+                tables.firstOrNull { it.id == tableId }?.columns
+                    ?.firstOrNull { it.name.contains("instrument", ignoreCase = true) && !it.value.isNullOrBlank() }
+                    ?.value
+            }
+            val resolvedValue = if (!instrumentSpec.isNullOrBlank()) {
+                instrumentSpec
+            } else {
+                val favCandidates = db.favouriteMetadataOptionDao().getAll()
+                    .filterNot { it.pendingDeletion }
+                    .map { BenchFavouriteCandidate(it.name, it.value.orEmpty(), it.displayValue) }
+                val ontologyCandidates = resolveOntologyCandidates(
+                    editableInstrumentColumn.name,
+                    editableInstrumentColumn.ontologyType,
+                    instrumentName
+                )
+                BenchEntityResolver.resolveMetadataValue(
+                    query = instrumentName,
+                    columnName = editableInstrumentColumn.name,
+                    favourites = favCandidates,
+                    ontologyCandidates = ontologyCandidates
+                ).first
+            }
+            val label = editableInstrumentColumn.displayName ?: editableInstrumentColumn.name
+            val mutation = PendingBenchMutation.SetMetadata(
+                columnServerId = editableInstrumentColumn.id,
+                columnLabel = label,
+                value = resolvedValue,
+                transcript = "Scanned $instrumentName"
+            )
+            pendingConfirmation = mutation
+            statusBanner = mutation.promptText
+            audioFeedback.playEarcon(BenchEarconKind.CONFIRM_NEEDED, verbosity)
+            audioFeedback.speak("Scanned $instrumentName. ${mutation.promptText}", verbosity)
+            recordAudit("NFC / QR scan", "Scanned $instrumentName, proposed setting $label to $resolvedValue.")
+        } else {
+            val summary = "Scanned instrument: $instrumentName."
+            statusBanner = summary
+            audioFeedback.playEarcon(BenchEarconKind.CAPTURED, verbosity)
+            audioFeedback.speak(summary, verbosity)
+            recordAudit("NFC / QR scan", summary)
         }
     }
 

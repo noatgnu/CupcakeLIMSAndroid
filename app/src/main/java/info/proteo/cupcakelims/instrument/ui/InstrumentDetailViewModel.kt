@@ -32,6 +32,7 @@ import info.proteo.cupcakelims.metadata.data.resolveColumnTemplateChoice
 import info.proteo.cupcakelims.metadata.ui.AddFieldMode
 import info.proteo.cupcakelims.ontology.data.ColumnTemplateStore
 import info.proteo.cupcakelims.ontology.data.OntologyMatchType
+import info.proteo.cupcakelims.storage.data.CupcakeNFCController
 import info.proteo.cupcakelims.storage.data.CupcakeScanPayloadParser
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
@@ -56,7 +57,8 @@ class InstrumentDetailViewModel @AssistedInject constructor(
     private val metadataColumnRepository: MetadataColumnRepository,
     private val metadataOntologySuggester: MetadataOntologySuggester,
     private val ontologyPreferencesStore: OntologyPreferencesStore,
-    private val columnTemplateStore: ColumnTemplateStore
+    private val columnTemplateStore: ColumnTemplateStore,
+    val nfcController: CupcakeNFCController
 ) : ViewModel() {
 
     @AssistedFactory

@@ -11,11 +11,13 @@ import info.proteo.cupcakelims.core.storage.ActiveContext
 import info.proteo.cupcakelims.core.storage.KnownInstance
 import info.proteo.cupcakelims.core.storage.TranscriptionStore
 import info.proteo.cupcakelims.data.db.CupcakeDatabaseProvider
+import info.proteo.cupcakelims.instrument.data.InstrumentRepository
 import info.proteo.cupcakelims.job.data.JobRepository
 import info.proteo.cupcakelims.metadata.data.MetadataOntologySuggester
 import info.proteo.cupcakelims.ontology.data.OfflineOntologySearch
 import info.proteo.cupcakelims.protocol.data.ProtocolRepository
 import info.proteo.cupcakelims.session.data.SessionRepository
+import info.proteo.cupcakelims.storage.data.CupcakeNFCController
 import info.proteo.cupcakelims.storage.data.ReagentRepository
 import info.proteo.cupcakelims.storage.data.StorageLocationRepository
 import info.proteo.cupcakelims.storage.data.StoredReagentEntity
@@ -91,6 +93,7 @@ class BenchModeViewModelTest {
             protocolRepository = mockk<ProtocolRepository>(relaxed = true),
             reagentRepository = reagentRepository,
             storageLocationRepository = mockk<StorageLocationRepository>(relaxed = true),
+            instrumentRepository = mockk<InstrumentRepository>(relaxed = true),
             jobRepository = mockk<JobRepository>(relaxed = true),
             databaseProvider = mockk<CupcakeDatabaseProvider>(relaxed = true),
             ontologySuggester = mockk<MetadataOntologySuggester>(relaxed = true),
@@ -100,7 +103,8 @@ class BenchModeViewModelTest {
             audioFeedback = audioFeedback,
             speechController = speechController,
             wakeWordEngine = mockk<BenchWakeWordEngine>(relaxed = true),
-            mediaButtonTrigger = mockk<BenchMediaButtonTrigger>(relaxed = true)
+            mediaButtonTrigger = mockk<BenchMediaButtonTrigger>(relaxed = true),
+            nfcController = mockk<CupcakeNFCController>(relaxed = true)
         )
     }
 

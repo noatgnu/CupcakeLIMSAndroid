@@ -21,7 +21,11 @@ class AppDeepLinkDispatcher @Inject constructor() {
     val pending: StateFlow<CupcakeScanPayload?> = _pending.asStateFlow()
 
     fun handle(uri: Uri) {
-        val parsed = CupcakeScanPayloadParser.parse(uri.toString()) ?: return
+        handleRaw(uri.toString())
+    }
+
+    fun handleRaw(raw: String) {
+        val parsed = CupcakeScanPayloadParser.parse(raw) ?: return
         if (parsed is CupcakeScanPayload.StoredReagent ||
             parsed is CupcakeScanPayload.StorageObject ||
             parsed is CupcakeScanPayload.Instrument

@@ -21,6 +21,7 @@ import androidx.compose.material.icons.outlined.Inventory2
 import androidx.compose.material.icons.outlined.Link
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.MoreVert
+import androidx.compose.material.icons.outlined.Nfc
 import androidx.compose.material.icons.outlined.QrCode2
 import androidx.compose.material.icons.outlined.QrCodeScanner
 import androidx.compose.material.icons.outlined.Science
@@ -56,6 +57,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
+import info.proteo.cupcakelims.storage.data.CupcakeNDEFCodec
 import info.proteo.cupcakelims.storage.data.CupcakeQRLabelSpec
 import info.proteo.cupcakelims.storage.data.StorageLocationEntity
 import info.proteo.cupcakelims.storage.data.StoredReagentEntity
@@ -104,6 +106,7 @@ fun StorageLocationScreen(
     var scanStandUnmatched by remember { mutableStateOf<String?>(null) }
     var bindBarcodeTarget by remember { mutableStateOf<String?>(null) }
     var showQrLabelDialog by remember { mutableStateOf(false) }
+    var showNfcWriteDialog by remember { mutableStateOf(false) }
     var showLocationMoreMenu by remember { mutableStateOf(false) }
     var unmatchedBarcode by remember { mutableStateOf<String?>(null) }
 
@@ -232,6 +235,16 @@ fun StorageLocationScreen(
                                         showQrLabelDialog = true
                                     }
                                 )
+                                if (viewModel.nfcController.isNfcAvailable) {
+                                    DropdownMenuItem(
+                                        text = { Text("Write NFC Tag") },
+                                        leadingIcon = { Icon(Icons.Outlined.Nfc, contentDescription = null) },
+                                        onClick = {
+                                            showLocationMoreMenu = false
+                                            showNfcWriteDialog = true
+                                        }
+                                    )
+                                }
                             }
                         }
                     }
@@ -416,6 +429,21 @@ fun StorageLocationScreen(
                 )
             },
             onDismiss = { showQrLabelDialog = false }
+        )
+    }
+
+    if (showNfcWriteDialog && current != null) {
+        BindNFCTagDialog(
+            entityDescription = current.name,
+            nfcController = viewModel.nfcController,
+            uriBuilder = { mode ->
+                CupcakeNDEFCodec.uriForStorageObject(
+                    serverId = current.serverId,
+                    serverBaseUrl = viewModel.serverBaseUrl,
+                    mode = mode
+                )
+            },
+            onDismiss = { showNfcWriteDialog = false }
         )
     }
 

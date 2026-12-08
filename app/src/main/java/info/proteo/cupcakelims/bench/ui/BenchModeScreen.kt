@@ -64,6 +64,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -86,10 +87,13 @@ import info.proteo.cupcakelims.bench.data.BenchFeedbackVerbosity
 import info.proteo.cupcakelims.bench.data.BenchWakeWordSensitivity
 import info.proteo.cupcakelims.session.ui.StepTimerRow
 import info.proteo.cupcakelims.storage.data.CupcakeQRLabelSpec
+import info.proteo.cupcakelims.storage.data.CupcakeScanPayload
+import info.proteo.cupcakelims.storage.data.benchInterruptionDescription
 import info.proteo.cupcakelims.storage.ui.BindBarcodeDialog
 import info.proteo.cupcakelims.storage.ui.ContinuousScanStandDialog
 import info.proteo.cupcakelims.storage.ui.QRLabelExportDialog
 import info.proteo.cupcakelims.ui.text.StepTemplateRenderer
+import kotlinx.coroutines.launch
 import java.io.File
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -98,6 +102,9 @@ fun BenchModeScreen(
     sessionClientId: String,
     onBack: () -> Unit,
     onCreateReagent: (Long, String?) -> Unit,
+    onOpenReagent: (String) -> Unit,
+    onOpenStorageLocation: (Long) -> Unit,
+    onOpenInstrument: (Long) -> Unit,
     viewModel: BenchModeViewModel = hiltViewModel<BenchModeViewModel, BenchModeViewModel.Factory> {
         it.create(sessionClientId)
     }
@@ -116,9 +123,11 @@ fun BenchModeScreen(
     val wakeWordError by viewModel.wakeWordEngine.lastError.collectAsState()
     val allStoredReagents by viewModel.allStoredReagents.collectAsState()
     val allStorageLocations by viewModel.allStorageLocations.collectAsState()
+    val pendingBenchModeInterruption by viewModel.pendingBenchModeInterruption.collectAsState()
 
     val view = LocalView.current
     val context = LocalContext.current
+    val coroutineScope = rememberCoroutineScope()
 
     var pendingPhotoFile by remember { mutableStateOf<File?>(null) }
     var showBenchQrDeck by remember { mutableStateOf(false) }
@@ -168,12 +177,16 @@ fun BenchModeScreen(
     DisposableEffect(view) {
         view.keepScreenOn = true
         viewModel.setBenchActive(true)
+        viewModel.nfcController.activeBenchScanHandler = { raw ->
+            viewModel.handleScannedPayload(raw)
+        }
         viewModel.mediaButtonTrigger.activate { trigger ->
             viewModel.handleHardwareTrigger(trigger)
         }
         onDispose {
             view.keepScreenOn = false
             viewModel.setBenchActive(false)
+            viewModel.nfcController.activeBenchScanHandler = null
             viewModel.mediaButtonTrigger.deactivate()
             viewModel.speechController.stopListening(deliverPartial = false)
             viewModel.audioFeedback.stopSpeaking()
@@ -728,6 +741,50 @@ fun BenchModeScreen(
         val defaultLocation = allStorageLocations.minByOrNull { it.name.lowercase() } ?: return@LaunchedEffect
         quickRegisterBarcodeTarget = null
         onCreateReagent(defaultLocation.serverId, code)
+    }
+
+    pendingBenchModeInterruption?.let { pending ->
+        AlertDialog(
+            onDismissRequest = {
+                viewModel.dismissBenchModeInterruption()?.let { viewModel.handleScannedPayload(it.rawPayload) }
+            },
+            title = { Text("Link Received") },
+            text = {
+                Text(
+                    "A link to ${pending.payload.benchInterruptionDescription} was received while Bench Mode is " +
+                        "active. You can open it now (and return to Bench Mode afterward), or treat it as a Bench Mode scan."
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    viewModel.dismissBenchModeInterruption()
+                    coroutineScope.launch {
+                        when (val payload = pending.payload) {
+                            is CupcakeScanPayload.StoredReagent -> {
+                                val clientId = viewModel.resolveReagentClientIdForInterruption(payload.serverId)
+                                if (clientId != null) {
+                                    onOpenReagent(clientId)
+                                } else {
+                                    payload.storageObjectServerId?.let { onOpenStorageLocation(it) }
+                                }
+                            }
+                            is CupcakeScanPayload.StorageObject -> onOpenStorageLocation(payload.serverId)
+                            is CupcakeScanPayload.Instrument -> onOpenInstrument(payload.serverId)
+                            else -> Unit
+                        }
+                    }
+                }) {
+                    Text("Open ${pending.payload.benchInterruptionDescription}")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = {
+                    viewModel.dismissBenchModeInterruption()?.let { viewModel.handleScannedPayload(it.rawPayload) }
+                }) {
+                    Text("Treat as Bench Mode Scan")
+                }
+            }
+        )
     }
 }
 

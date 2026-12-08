@@ -29,6 +29,16 @@ sealed interface CupcakeScanPayload {
     data class Barcode(val value: String) : CupcakeScanPayload
 }
 
+val CupcakeScanPayload.benchInterruptionDescription: String
+    get() = when (this) {
+        is CupcakeScanPayload.StoredReagent -> "a stored reagent"
+        is CupcakeScanPayload.StorageObject -> "a storage location"
+        is CupcakeScanPayload.Instrument -> "an instrument"
+        is CupcakeScanPayload.SessionAnnotation -> "a session note"
+        is CupcakeScanPayload.BenchAction -> "a Bench Mode action card"
+        is CupcakeScanPayload.Barcode -> "a barcode"
+    }
+
 object CupcakeScanPayloadParser {
     fun parse(raw: String): CupcakeScanPayload? {
         val trimmed = raw.trim()

@@ -21,6 +21,7 @@ import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Link
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.MoreVert
+import androidx.compose.material.icons.outlined.Nfc
 import androidx.compose.material.icons.outlined.QrCode2
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -59,6 +60,7 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import info.proteo.cupcakelims.metadata.ui.AddMetadataFieldDialog
 import info.proteo.cupcakelims.metadata.ui.EditMetadataValueDialog
 import info.proteo.cupcakelims.metadata.ui.MetadataFieldsSection
+import info.proteo.cupcakelims.storage.data.CupcakeNDEFCodec
 import info.proteo.cupcakelims.storage.data.CupcakeQRLabelSpec
 import info.proteo.cupcakelims.storage.data.CupcakeScanPayloadParser
 import info.proteo.cupcakelims.storage.data.ReagentActionEntity
@@ -95,6 +97,7 @@ fun StoredReagentDetailScreen(
     val allLocations by viewModel.allLocations.collectAsState()
     val labGroups by viewModel.labGroups.collectAsState()
     var showQrLabelDialog by remember { mutableStateOf(false) }
+    var showNfcWriteDialog by remember { mutableStateOf(false) }
     var showMoreMenu by remember { mutableStateOf(false) }
 
     Scaffold(
@@ -142,6 +145,16 @@ fun StoredReagentDetailScreen(
                                             showQrLabelDialog = true
                                         }
                                     )
+                                    if (viewModel.nfcController.isNfcAvailable) {
+                                        DropdownMenuItem(
+                                            text = { Text("Write NFC Tag") },
+                                            leadingIcon = { Icon(Icons.Outlined.Nfc, contentDescription = null) },
+                                            onClick = {
+                                                showMoreMenu = false
+                                                showNfcWriteDialog = true
+                                            }
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -312,6 +325,27 @@ fun StoredReagentDetailScreen(
                         )
                     },
                     onDismiss = { showQrLabelDialog = false }
+                )
+            }
+        }
+    }
+
+    if (showNfcWriteDialog) {
+        reagent?.let { current ->
+            val serverId = current.serverId
+            if (serverId != null) {
+                BindNFCTagDialog(
+                    entityDescription = current.reagentName,
+                    nfcController = viewModel.nfcController,
+                    uriBuilder = { mode ->
+                        CupcakeNDEFCodec.uriForStoredReagent(
+                            serverId = serverId,
+                            storageObjectServerId = current.storageLocationServerId,
+                            serverBaseUrl = viewModel.serverBaseUrl,
+                            mode = mode
+                        )
+                    },
+                    onDismiss = { showNfcWriteDialog = false }
                 )
             }
         }

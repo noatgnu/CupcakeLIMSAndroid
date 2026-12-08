@@ -278,7 +278,10 @@ fun CupcakeNavHost(
                 onBack = { navController.popBackStack() },
                 onCreateReagent = { locationServerId, initialBarcode ->
                     navController.navigate(CreateStoredReagentRoute(locationServerId, initialBarcode))
-                }
+                },
+                onOpenReagent = { clientId -> navController.navigate(StoredReagentDetailRoute(clientId)) },
+                onOpenStorageLocation = { serverId -> navController.navigate(StorageLocationRoute(serverId)) },
+                onOpenInstrument = { serverId -> navController.navigate(InstrumentDetailRoute(serverId)) }
             )
         }
 

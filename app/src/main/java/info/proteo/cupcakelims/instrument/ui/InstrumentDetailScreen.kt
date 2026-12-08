@@ -29,6 +29,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Link
+import androidx.compose.material.icons.outlined.Nfc
 import androidx.compose.material.icons.outlined.QrCode2
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -56,7 +57,9 @@ import info.proteo.cupcakelims.instrument.data.MaintenanceLogDto
 import info.proteo.cupcakelims.metadata.ui.AddMetadataFieldDialog
 import info.proteo.cupcakelims.metadata.ui.EditMetadataValueDialog
 import info.proteo.cupcakelims.metadata.ui.MetadataFieldsSection
+import info.proteo.cupcakelims.storage.data.CupcakeNDEFCodec
 import info.proteo.cupcakelims.storage.data.CupcakeQRLabelSpec
+import info.proteo.cupcakelims.storage.ui.BindNFCTagDialog
 import info.proteo.cupcakelims.storage.ui.QRLabelExportDialog
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
@@ -80,6 +83,7 @@ fun InstrumentDetailScreen(
     val instrument by viewModel.instrument.collectAsState()
     val bookings by viewModel.bookings.collectAsState()
     var showQrLabelDialog by remember { mutableStateOf(false) }
+    var showNfcWriteDialog by remember { mutableStateOf(false) }
     val dateFormat = remember { SimpleDateFormat("MMM d, yyyy HH:mm", Locale.getDefault()) }
     val isoParseFormat = remember {
         SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", Locale.US).apply { timeZone = TimeZone.getTimeZone("UTC") }
@@ -105,6 +109,11 @@ fun InstrumentDetailScreen(
                     }
                     IconButton(onClick = { showQrLabelDialog = true }) {
                         Icon(Icons.Outlined.QrCode2, contentDescription = "Export QR label")
+                    }
+                    if (viewModel.nfcController.isNfcAvailable) {
+                        IconButton(onClick = { showNfcWriteDialog = true }) {
+                            Icon(Icons.Outlined.Nfc, contentDescription = "Write NFC tag")
+                        }
                     }
                     IconButton(onClick = { onEdit(viewModel.serverId) }) {
                         Icon(Icons.Outlined.Edit, contentDescription = "Edit")
@@ -213,6 +222,22 @@ fun InstrumentDetailScreen(
                 )
             },
             onDismiss = { showQrLabelDialog = false }
+        )
+    }
+
+    if (showNfcWriteDialog) {
+        val name = instrument?.name ?: "Instrument"
+        BindNFCTagDialog(
+            entityDescription = name,
+            nfcController = viewModel.nfcController,
+            uriBuilder = { mode ->
+                CupcakeNDEFCodec.uriForInstrument(
+                    serverId = viewModel.serverId,
+                    serverBaseUrl = viewModel.serverBaseUrl(),
+                    mode = mode
+                )
+            },
+            onDismiss = { showNfcWriteDialog = false }
         )
     }
 

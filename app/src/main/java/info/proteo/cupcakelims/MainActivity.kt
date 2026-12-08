@@ -1,6 +1,9 @@
 package info.proteo.cupcakelims
 
+import android.app.PendingIntent
 import android.content.Intent
+import android.nfc.NfcAdapter
+import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -13,6 +16,9 @@ import dagger.hilt.android.AndroidEntryPoint
 import info.proteo.cupcakelims.auth.data.OrcidRedirectDispatcher
 import info.proteo.cupcakelims.navigation.AppDeepLinkDispatcher
 import info.proteo.cupcakelims.navigation.CupcakeNavHost
+import info.proteo.cupcakelims.storage.data.CupcakeNFCController
+import info.proteo.cupcakelims.storage.data.CupcakeScanPayloadParser
+import info.proteo.cupcakelims.storage.data.NfcWriteState
 import info.proteo.cupcakelims.ui.keyboard.SuppressInitialKeyboard
 import info.proteo.cupcakelims.ui.theme.AppThemeViewModel
 import info.proteo.cupcakelims.ui.theme.CupcakeLIMSTheme
@@ -27,10 +33,16 @@ class MainActivity : ComponentActivity() {
     @Inject
     lateinit var deepLinkDispatcher: AppDeepLinkDispatcher
 
+    @Inject
+    lateinit var nfcController: CupcakeNFCController
+
+    private var nfcAdapter: NfcAdapter? = null
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        handleOrcidRedirect(intent)
+        nfcAdapter = NfcAdapter.getDefaultAdapter(this)
+        handleIncomingIntent(intent)
         setContent {
             val themeViewModel: AppThemeViewModel = hiltViewModel()
             val appearance by themeViewModel.appearance.collectAsState()
@@ -47,16 +59,46 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onResume() {
+        super.onResume()
+        val adapter = nfcAdapter ?: return
+        if (!adapter.isEnabled) return
+        val flags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE
+        } else {
+            PendingIntent.FLAG_UPDATE_CURRENT
+        }
+        val nfcIntent = Intent(this, javaClass).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP)
+        val pendingIntent = PendingIntent.getActivity(this, 0, nfcIntent, flags)
+        runCatching { adapter.enableForegroundDispatch(this, pendingIntent, null, null) }
+    }
+
+    override fun onPause() {
+        super.onPause()
+        runCatching { nfcAdapter?.disableForegroundDispatch(this) }
+        if (nfcController.writeState.value is NfcWriteState.WaitingForTag) {
+            nfcController.cancelWrite()
+        }
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        handleOrcidRedirect(intent)
+        handleIncomingIntent(intent)
     }
 
-    private fun handleOrcidRedirect(intent: Intent) {
+    private fun handleIncomingIntent(intent: Intent) {
+        if (nfcController.handleIntent(intent)) return
         intent.data?.let { uri ->
             if (uri.scheme == "cupcake" && uri.host == "oauth-callback") {
                 orcidRedirectDispatcher.handle(uri)
+            } else if (nfcController.activeBenchScanHandler != null) {
+                val payload = CupcakeScanPayloadParser.parse(uri.toString())
+                if (payload != null) {
+                    nfcController.offerBenchModeInterruption(uri.toString(), payload)
+                } else {
+                    deepLinkDispatcher.handle(uri)
+                }
             } else {
                 deepLinkDispatcher.handle(uri)
             }

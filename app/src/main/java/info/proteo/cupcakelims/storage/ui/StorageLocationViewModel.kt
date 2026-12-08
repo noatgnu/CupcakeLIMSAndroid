@@ -16,6 +16,7 @@ import info.proteo.cupcakelims.core.storage.ActiveContext
 import info.proteo.cupcakelims.core.storage.instanceIdOrNull
 import info.proteo.cupcakelims.labgroup.data.LabGroupEntity
 import info.proteo.cupcakelims.labgroup.data.LabGroupRepository
+import info.proteo.cupcakelims.storage.data.CupcakeNFCController
 import info.proteo.cupcakelims.storage.data.CupcakeScanPayload
 import info.proteo.cupcakelims.storage.data.CupcakeScanPayloadParser
 import info.proteo.cupcakelims.storage.data.ReagentRepository
@@ -45,7 +46,8 @@ class StorageLocationViewModel @AssistedInject constructor(
     instanceRepository: InstanceRepository,
     private val locationRepository: StorageLocationRepository,
     private val reagentRepository: ReagentRepository,
-    private val labGroupRepository: LabGroupRepository
+    private val labGroupRepository: LabGroupRepository,
+    val nfcController: CupcakeNFCController
 ) : ViewModel() {
 
     @AssistedFactory
