@@ -33,7 +33,7 @@ enum class BenchOCRInstrumentPreset(val title: String) {
     BALANCE("Balance"),
     PH_METER("pH + Temp"),
     INCUBATOR("Incubator"),
-    SPECTROPHOTOMETER("OD / NanoDrop");
+    SPECTROPHOTOMETER("Spectrophotometer / OD");
 
     fun defaultROIs(): List<BenchOCRROI> = when (this) {
         GENERAL -> listOf(

@@ -12,7 +12,7 @@ enum class BenchBLEInstrumentCategory(val displayName: String) {
     BALANCE("Balance"),
     PH_METER("pH Meter"),
     THERMOMETER("Thermometer"),
-    PIPETTE("Smart Pipette"),
+    PIPETTE("Pipette"),
     ENVIRONMENTAL("Environmental Sensor"),
     GENERIC("BLE Lab Sensor")
 }

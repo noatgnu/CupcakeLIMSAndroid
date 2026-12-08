@@ -95,30 +95,30 @@ class BenchBLEGATTParserTest {
 
     @Test
     fun parsesSerialInstruments() {
-        val stableBalance = BenchBLEGATTParser.parseSerialLine("S S     12.3456 g", "Mettler XPR").firstOrNull()
+        val stableBalance = BenchBLEGATTParser.parseSerialLine("S S     12.3456 g", "BLE Balance (UART)").firstOrNull()
         assertNotNull(stableBalance)
         assertEquals(BenchBLEInstrumentCategory.BALANCE, stableBalance!!.category)
         assertEquals(12.3456, stableBalance.value, 0.0001)
         assertEquals("g", stableBalance.unit)
         assertTrue(stableBalance.isStable)
 
-        val unstableBalance = BenchBLEGATTParser.parseSerialLine("S D     12.3450 g", "Mettler XPR").firstOrNull()
+        val unstableBalance = BenchBLEGATTParser.parseSerialLine("S D     12.3450 g", "BLE Balance (UART)").firstOrNull()
         assertNotNull(unstableBalance)
         assertFalse(unstableBalance!!.isStable)
 
-        val ohaus = BenchBLEGATTParser.parseSerialLine("ST,+0012.34 g", "Ohaus Scout").firstOrNull()
-        assertNotNull(ohaus)
-        assertTrue(ohaus!!.isStable)
-        assertEquals(12.34, ohaus.value, 0.001)
+        val altBalance = BenchBLEGATTParser.parseSerialLine("ST,+0012.34 g", "BLE Scale (UART)").firstOrNull()
+        assertNotNull(altBalance)
+        assertTrue(altBalance!!.isStable)
+        assertEquals(12.34, altBalance.value, 0.001)
 
-        val phProbe = BenchBLEGATTParser.parseSerialLine("pH 7.42, 23.4 C", "Hanna HALO2")
+        val phProbe = BenchBLEGATTParser.parseSerialLine("pH 7.42, 23.4 C", "BLE pH/Temp Sensor")
         assertEquals(2, phProbe.size)
         assertEquals(BenchBLEInstrumentCategory.PH_METER, phProbe[0].category)
         assertEquals("pH 7.42", phProbe[0].formattedValue)
         assertEquals(BenchBLEInstrumentCategory.THERMOMETER, phProbe[1].category)
         assertEquals("23.4 °C", phProbe[1].formattedValue)
 
-        val pipette = BenchBLEGATTParser.parseSerialLine("VOL 250.0 uL", "SmartPipette").firstOrNull()
+        val pipette = BenchBLEGATTParser.parseSerialLine("VOL 250.0 uL", "BLE Pipette (UART)").firstOrNull()
         assertNotNull(pipette)
         assertEquals(BenchBLEInstrumentCategory.PIPETTE, pipette!!.category)
         assertEquals("µL", pipette.unit)
@@ -141,7 +141,7 @@ class BenchBLEGATTParserTest {
         val t1 = t0 + 2_500L
         val r1 = BenchBLEReading(
             timestampMillis = t0,
-            deviceName = "Hanna HALO2",
+            deviceName = "BLE pH/Temp Sensor",
             category = BenchBLEInstrumentCategory.PH_METER,
             label = "pH",
             value = 7.40,
@@ -151,7 +151,7 @@ class BenchBLEGATTParserTest {
         )
         val r2 = BenchBLEReading(
             timestampMillis = t1,
-            deviceName = "Hanna HALO2",
+            deviceName = "BLE pH/Temp Sensor",
             category = BenchBLEInstrumentCategory.PH_METER,
             label = "pH",
             value = 7.44,
@@ -161,15 +161,15 @@ class BenchBLEGATTParserTest {
         )
 
         val snap = BenchBLESessionFormatter.formatSnapshotNote(listOf(r1, r2))
-        assertEquals("[BLE · Hanna HALO2] pH 7.40, pH 7.44 (unstable)", snap)
+        assertEquals("[BLE · BLE pH/Temp Sensor] pH 7.40, pH 7.44 (unstable)", snap)
 
-        val stream = BenchBLESessionFormatter.formatContinuousLogNote("Hanna HALO2", listOf(r1, r2))
-        assertEquals("[BLE Stream · Hanna HALO2] pH: pH 7.44 (min 7.40, max 7.44, n=2)", stream)
+        val stream = BenchBLESessionFormatter.formatContinuousLogNote("BLE pH/Temp Sensor", listOf(r1, r2))
+        assertEquals("[BLE Stream · BLE pH/Temp Sensor] pH: pH 7.44 (min 7.40, max 7.44, n=2)", stream)
 
         val csv = BenchBLESessionFormatter.exportCSV(listOf(r1, r2))
         assertTrue(csv.startsWith("elapsed_s,timestamp_iso,device,label,value,unit,stable,raw\n"))
         assertTrue(csv.contains("0.00,"))
         assertTrue(csv.contains("2.50,"))
-        assertTrue(csv.contains(",Hanna HALO2,pH,7.44,pH,false,US pH 7.44"))
+        assertTrue(csv.contains(",BLE pH/Temp Sensor,pH,7.44,pH,false,US pH 7.44"))
     }
 }

@@ -395,7 +395,7 @@ class BenchModeViewModelTest {
             every { observeStepReagents("inst-1", "step-1") } returns flowOf(emptyList())
         }
         val liveReading = BenchBLEReading(
-            deviceName = "Mettler XPR",
+            deviceName = "BLE Balance (UART)",
             category = BenchBLEInstrumentCategory.BALANCE,
             label = "Mass",
             value = 12.3456,
@@ -404,7 +404,7 @@ class BenchModeViewModelTest {
             rawPayload = "S S     12.3456 g"
         )
         val bleController = mockk<BenchBLEController>(relaxed = true) {
-            every { connectionState } returns MutableStateFlow(BenchBLEConnectionState.Connected("Mettler XPR"))
+            every { connectionState } returns MutableStateFlow(BenchBLEConnectionState.Connected("BLE Balance (UART)"))
             every { latestReadings } returns MutableStateFlow(listOf(liveReading))
         }
 
@@ -427,7 +427,7 @@ class BenchModeViewModelTest {
                 "inst-1",
                 "sess-1",
                 "step-1",
-                "[BLE · Mettler XPR] 12.346 g"
+                "[BLE · BLE Balance (UART)] 12.346 g"
             )
         }
         assertTrue(viewModel.statusBanner.contains("12.346 g"))

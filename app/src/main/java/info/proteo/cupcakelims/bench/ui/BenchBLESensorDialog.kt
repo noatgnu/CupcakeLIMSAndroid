@@ -249,7 +249,7 @@ fun BenchBLESensorDialog(
                                 ) {
                                     Icon(Icons.Outlined.Refresh, contentDescription = null)
                                     Spacer(Modifier.width(6.dp))
-                                    Text("Request Reading (MT-SICS / Serial)")
+                                    Text("Request Reading (Serial Poll)")
                                 }
                             }
                         }
@@ -333,7 +333,7 @@ fun BenchBLESensorDialog(
                     if (discoveredDevices.isEmpty()) {
                         Text(
                             if (isScanning) {
-                                "Searching for BLE balances, pH probes, thermometers, and UART adapters…"
+                                "Searching for Bluetooth SIG sensors and serial UART BLE adapters…"
                             } else {
                                 "Tap Scan to discover Bluetooth Low Energy lab instruments."
                             },
@@ -391,7 +391,7 @@ fun BenchBLESensorDialog(
                     }
 
                     Text(
-                        "Supports Bluetooth SIG Weight Scale (0x181D), Health Thermometer (0x1809), Environmental Sensing (0x181A), and serial BLE instruments over Nordic UART, HM-10, and Microchip Transparent UART.",
+                        "Supports Bluetooth SIG Weight Scale (0x181D), Health Thermometer (0x1809), Environmental Sensing (0x181A), and generic ASCII serial instruments over Nordic UART, HM-10, and Microchip Transparent UART. Proprietary vendor-specific BLE protocols require a serial UART bridge or Display OCR.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.secondary
                     )

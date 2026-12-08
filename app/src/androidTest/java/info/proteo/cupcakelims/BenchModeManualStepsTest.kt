@@ -307,7 +307,7 @@ class BenchModeManualStepsTest {
             bleController.injectSimulatedPacket(
                 characteristicUuid = BenchBLEGATTUUIDs.NORDIC_UART_TX_CHAR,
                 data = "pH 7.42, 23.4 C\r\n".toByteArray(),
-                deviceName = "Hanna HALO2"
+                deviceName = "BLE pH/Temp Sensor"
             )
             composeRule.waitForIdle()
             Thread.sleep(400)
@@ -329,7 +329,7 @@ class BenchModeManualStepsTest {
             composeRule.onNodeWithText("Done").performClick()
             composeRule.onNodeWithTag("benchQuickLogBLEButton").assertExistsWithWait()
             waitForAnyText("Logged BLE reading")
-            composeRule.onNode(hasScrollAction()).performScrollToNode(hasText("[BLE · Hanna HALO2]", substring = true))
+            composeRule.onNode(hasScrollAction()).performScrollToNode(hasText("[BLE · BLE pH/Temp Sensor]", substring = true))
             Thread.sleep(500)
             composeRule.waitForIdle()
             composeRule.captureManualScreenshot(
