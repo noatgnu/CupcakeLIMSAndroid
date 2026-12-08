@@ -106,6 +106,15 @@ class BenchCommandParserTest {
     }
 
     @Test
+    fun parsesBLESensorCommands() {
+        assertEquals(BenchCommand.ConnectSensor(null), BenchCommandParser.parse("Connect sensor"))
+        assertEquals(BenchCommand.ConnectSensor("balance"), BenchCommandParser.parse("Connect balance"))
+        assertEquals(BenchCommand.ConnectSensor("ph meter"), BenchCommandParser.parse("Pair pH meter"))
+        assertEquals(BenchCommand.LogSensorReading, BenchCommandParser.parse("Log sensor reading"))
+        assertEquals(BenchCommand.LogSensorReading, BenchCommandParser.parse("Save sensor reading"))
+    }
+
+    @Test
     fun resolvesFuzzyEntitiesAndMolarityMass() {
         val reagents = listOf(
             BenchReagentCandidate("r1", "Trypsin Gold (MS Grade)", 23300.0, 80.0, "µg"),

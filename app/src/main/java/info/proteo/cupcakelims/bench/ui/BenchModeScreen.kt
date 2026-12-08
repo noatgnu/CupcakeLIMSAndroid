@@ -29,6 +29,7 @@ import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.outlined.VolumeOff
 import androidx.compose.material.icons.automirrored.outlined.VolumeUp
+import androidx.compose.material.icons.outlined.Bluetooth
 import androidx.compose.material.icons.outlined.CameraAlt
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Close
@@ -84,6 +85,8 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.window.core.layout.WindowWidthSizeClass
+import info.proteo.cupcakelims.bench.data.BenchBLEConnectionState
+import info.proteo.cupcakelims.bench.data.BenchBLEReading
 import info.proteo.cupcakelims.bench.data.BenchCommandTrigger
 import info.proteo.cupcakelims.bench.data.BenchFeedbackVerbosity
 import info.proteo.cupcakelims.bench.data.BenchWakeWordSensitivity
@@ -127,6 +130,8 @@ fun BenchModeScreen(
     val allStoredReagents by viewModel.allStoredReagents.collectAsState()
     val allStorageLocations by viewModel.allStorageLocations.collectAsState()
     val pendingBenchModeInterruption by viewModel.pendingBenchModeInterruption.collectAsState()
+    val bleConnectionState by viewModel.bleController.connectionState.collectAsState()
+    val bleLatestReadings by viewModel.bleController.latestReadings.collectAsState()
 
     val view = LocalView.current
     val context = LocalContext.current
@@ -193,6 +198,7 @@ fun BenchModeScreen(
             viewModel.mediaButtonTrigger.deactivate()
             viewModel.speechController.stopListening(deliverPartial = false)
             viewModel.audioFeedback.stopSpeaking()
+            viewModel.bleController.disconnect()
         }
     }
 
@@ -324,6 +330,19 @@ fun BenchModeScreen(
                                 }
                             )
                             DropdownMenuItem(
+                                text = {
+                                    Text(
+                                        bleConnectionState.connectedDeviceName?.let { "BLE Lab Sensors ($it)" }
+                                            ?: "BLE Lab Sensors"
+                                    )
+                                },
+                                modifier = Modifier.testTag("benchMenuBLESensorsButton"),
+                                onClick = {
+                                    menuOpen = false
+                                    viewModel.openBleSensors()
+                                }
+                            )
+                            DropdownMenuItem(
                                 text = { Text("Print / Export Bench QR Deck (PDF)") },
                                 onClick = {
                                     menuOpen = false
@@ -422,7 +441,11 @@ fun BenchModeScreen(
                                     audioLevel = audioLevel,
                                     partialTranscript = partialTranscript,
                                     speechError = speechError,
-                                    wakeWordError = wakeWordError
+                                    wakeWordError = wakeWordError,
+                                    bleConnectionState = bleConnectionState,
+                                    bleLatestReadings = bleLatestReadings,
+                                    onOpenBleSensors = { viewModel.openBleSensors() },
+                                    onQuickLogBle = { viewModel.logBleSnapshotReadings(bleLatestReadings, "Quick log BLE") }
                                 )
                             }
                             item { BenchHotkeysCard() }
@@ -527,7 +550,11 @@ fun BenchModeScreen(
                                 audioLevel = audioLevel,
                                 partialTranscript = partialTranscript,
                                 speechError = speechError,
-                                wakeWordError = wakeWordError
+                                wakeWordError = wakeWordError,
+                                bleConnectionState = bleConnectionState,
+                                bleLatestReadings = bleLatestReadings,
+                                onOpenBleSensors = { viewModel.openBleSensors() },
+                                onQuickLogBle = { viewModel.logBleSnapshotReadings(bleLatestReadings, "Quick log BLE") }
                             )
                         }
                         if (stepNotes.isNotEmpty()) {
@@ -738,6 +765,15 @@ fun BenchModeScreen(
                 }
             },
             onDismiss = { viewModel.dismissScanStand() }
+        )
+    }
+
+    if (viewModel.showBleSensors) {
+        BenchBLESensorDialog(
+            bleController = viewModel.bleController,
+            onLogSnapshot = { readings -> viewModel.logBleSnapshotReadings(readings) },
+            onLogContinuousStream = { name, readings -> viewModel.logBleContinuousStream(name, readings) },
+            onDismiss = { viewModel.dismissBleSensors() }
         )
     }
 
@@ -1065,7 +1101,11 @@ private fun BenchStatusCard(
     audioLevel: Float,
     partialTranscript: String,
     speechError: String?,
-    wakeWordError: String?
+    wakeWordError: String?,
+    bleConnectionState: BenchBLEConnectionState,
+    bleLatestReadings: List<BenchBLEReading>,
+    onOpenBleSensors: () -> Unit,
+    onQuickLogBle: () -> Unit
 ) {
     Card(modifier = Modifier.fillMaxWidth()) {
         Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -1095,6 +1135,56 @@ private fun BenchStatusCard(
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.secondary
                 )
+            }
+            bleConnectionState.connectedDeviceName?.let { deviceName ->
+                Surface(
+                    shape = RoundedCornerShape(8.dp),
+                    color = MaterialTheme.colorScheme.primaryContainer,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable(onClick = onOpenBleSensors)
+                            .padding(horizontal = 10.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(
+                            Icons.Outlined.Bluetooth,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                deviceName,
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer
+                            )
+                            Text(
+                                if (bleLatestReadings.isEmpty()) {
+                                    "Waiting for reading…"
+                                } else {
+                                    bleLatestReadings.joinToString(", ") { it.formattedValue }
+                                },
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontFamily = FontFamily.Monospace,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer
+                            )
+                        }
+                        if (bleLatestReadings.isNotEmpty()) {
+                            Button(
+                                onClick = onQuickLogBle,
+                                modifier = Modifier.testTag("benchQuickLogBLEButton")
+                            ) {
+                                Text("Log")
+                            }
+                        }
+                    }
+                }
             }
             if (wakeWordEnabled) {
                 Text(

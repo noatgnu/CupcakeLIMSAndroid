@@ -2,6 +2,10 @@ package info.proteo.cupcakelims.bench.ui
 
 import info.proteo.cupcakelims.auth.data.InstanceRepository
 import info.proteo.cupcakelims.bench.data.BenchAudioFeedback
+import info.proteo.cupcakelims.bench.data.BenchBLEConnectionState
+import info.proteo.cupcakelims.bench.data.BenchBLEController
+import info.proteo.cupcakelims.bench.data.BenchBLEInstrumentCategory
+import info.proteo.cupcakelims.bench.data.BenchBLEReading
 import info.proteo.cupcakelims.bench.data.BenchLiveSpeechController
 import info.proteo.cupcakelims.bench.data.BenchMediaButtonTrigger
 import info.proteo.cupcakelims.bench.data.BenchSLMEngine
@@ -88,7 +92,11 @@ class BenchModeViewModelTest {
         },
         protocolRepository: ProtocolRepository = mockk(relaxed = true),
         databaseProvider: CupcakeDatabaseProvider = mockk(relaxed = true),
-        benchSlmEngine: BenchSLMEngine = mockk(relaxed = true)
+        benchSlmEngine: BenchSLMEngine = mockk(relaxed = true),
+        bleController: BenchBLEController = mockk(relaxed = true) {
+            every { connectionState } returns MutableStateFlow(BenchBLEConnectionState.Idle)
+            every { latestReadings } returns MutableStateFlow(emptyList())
+        }
     ): BenchModeViewModel {
         val instance = KnownInstance("inst-1", "Lab", "https://example.test/api/v1/")
         val instanceRepository = mockk<InstanceRepository> {
@@ -126,7 +134,8 @@ class BenchModeViewModelTest {
             speechController = speechController,
             wakeWordEngine = mockk<BenchWakeWordEngine>(relaxed = true),
             mediaButtonTrigger = mockk<BenchMediaButtonTrigger>(relaxed = true),
-            nfcController = mockk<CupcakeNFCController>(relaxed = true)
+            nfcController = mockk<CupcakeNFCController>(relaxed = true),
+            bleController = bleController
         )
     }
 
@@ -331,6 +340,97 @@ class BenchModeViewModelTest {
             sessionRepository.startStepTimer("inst-1", "sess-1", "step-1", 300)
         }
         collector.cancel()
+        stepCollector.cancel()
+    }
+
+    @Test
+    fun `voice command Log sensor reading saves BLE snapshot note to current step`() = runTest(testDispatcher) {
+        val sessionEntity = SessionEntity(
+            clientId = "sess-1",
+            serverId = 10L,
+            name = "Bench Run",
+            enabled = true,
+            protocolClientIds = listOf("proto-1"),
+            createdAt = 0L
+        )
+        val step = ProtocolStepEntity(
+            clientId = "step-1",
+            serverId = 55L,
+            sectionClientId = "sec-1",
+            stepDescription = "Weigh reagent",
+            order = 0,
+            stepDuration = null
+        )
+        val protoWithSections = ProtocolWithSectionsAndSteps(
+            protocol = ProtocolEntity(
+                clientId = "proto-1",
+                serverId = 1L,
+                protocolTitle = "Weighing",
+                protocolDescription = "",
+                enabled = true,
+                createdAt = 0L,
+                updatedAt = 0L
+            ),
+            sections = listOf(
+                SectionWithSteps(
+                    section = ProtocolSectionEntity(
+                        clientId = "sec-1",
+                        serverId = 2L,
+                        protocolClientId = "proto-1",
+                        sectionDescription = "Prep",
+                        sectionDuration = 0,
+                        order = 0
+                    ),
+                    steps = listOf(step)
+                )
+            )
+        )
+        val sessionRepository = mockk<SessionRepository>(relaxed = true) {
+            every { observeSession("inst-1", "sess-1") } returns flowOf(sessionEntity)
+            every { observeStepAnnotations("inst-1", "sess-1") } returns flowOf(emptyList())
+            every { observeTimeKeepers("inst-1", "sess-1") } returns flowOf(emptyList())
+        }
+        val protocolRepository = mockk<ProtocolRepository>(relaxed = true) {
+            every { observeProtocolWithSectionsAndSteps("inst-1", "proto-1") } returns flowOf(protoWithSections)
+            every { observeStepReagents("inst-1", "step-1") } returns flowOf(emptyList())
+        }
+        val liveReading = BenchBLEReading(
+            deviceName = "Mettler XPR",
+            category = BenchBLEInstrumentCategory.BALANCE,
+            label = "Mass",
+            value = 12.3456,
+            unit = "g",
+            isStable = true,
+            rawPayload = "S S     12.3456 g"
+        )
+        val bleController = mockk<BenchBLEController>(relaxed = true) {
+            every { connectionState } returns MutableStateFlow(BenchBLEConnectionState.Connected("Mettler XPR"))
+            every { latestReadings } returns MutableStateFlow(listOf(liveReading))
+        }
+
+        val viewModel = buildViewModel(
+            reagentRepository = mockk(relaxed = true),
+            sessionRepository = sessionRepository,
+            protocolRepository = protocolRepository,
+            bleController = bleController
+        )
+        val stepCollector = backgroundScope.launch {
+            viewModel.orderedSteps.collect {}
+        }
+        advanceUntilIdle()
+
+        viewModel.handleUtterance("Log sensor reading")
+        advanceUntilIdle()
+
+        coVerify {
+            sessionRepository.createStepAnnotation(
+                "inst-1",
+                "sess-1",
+                "step-1",
+                "[BLE · Mettler XPR] 12.346 g"
+            )
+        }
+        assertTrue(viewModel.statusBanner.contains("12.346 g"))
         stepCollector.cancel()
     }
 }

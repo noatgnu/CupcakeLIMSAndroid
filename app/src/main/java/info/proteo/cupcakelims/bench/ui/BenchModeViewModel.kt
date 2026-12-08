@@ -13,6 +13,9 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import info.proteo.cupcakelims.auth.data.InstanceRepository
 import info.proteo.cupcakelims.bench.data.BenchAudioFeedback
 import info.proteo.cupcakelims.bench.data.BenchAuditEntry
+import info.proteo.cupcakelims.bench.data.BenchBLEController
+import info.proteo.cupcakelims.bench.data.BenchBLEReading
+import info.proteo.cupcakelims.bench.data.BenchBLESessionFormatter
 import info.proteo.cupcakelims.bench.data.BenchCommand
 import info.proteo.cupcakelims.bench.data.BenchCommandParser
 import info.proteo.cupcakelims.bench.data.BenchCommandTrigger
@@ -206,7 +209,8 @@ class BenchModeViewModel @AssistedInject constructor(
     val speechController: BenchLiveSpeechController,
     val wakeWordEngine: BenchWakeWordEngine,
     val mediaButtonTrigger: BenchMediaButtonTrigger,
-    val nfcController: CupcakeNFCController
+    val nfcController: CupcakeNFCController,
+    val bleController: BenchBLEController
 ) : ViewModel() {
 
     @AssistedFactory
@@ -450,6 +454,7 @@ class BenchModeViewModel @AssistedInject constructor(
         speechController.release()
         audioFeedback.stopSpeaking()
         mediaButtonTrigger.deactivate()
+        bleController.disconnect()
         super.onCleared()
     }
 
@@ -480,6 +485,50 @@ class BenchModeViewModel @AssistedInject constructor(
 
     var showScanStand by mutableStateOf(false)
         private set
+
+    var showBleSensors by mutableStateOf(false)
+        private set
+
+    fun openBleSensors() {
+        showBleSensors = true
+    }
+
+    fun dismissBleSensors() {
+        showBleSensors = false
+        bleController.stopScan()
+    }
+
+    fun logBleSnapshotReadings(readings: List<BenchBLEReading>, transcript: String = "BLE sensor") {
+        val step = currentStep() ?: return
+        if (readings.isEmpty()) return
+        val noteText = BenchBLESessionFormatter.formatSnapshotNote(readings)
+        if (noteText.isEmpty()) return
+        viewModelScope.launch {
+            val instanceId = activeContext.first().instanceIdOrNull()
+            sessionRepository.createStepAnnotation(instanceId, sessionClientId, step.clientId, noteText)
+            val spokenValues = readings.joinToString(", ") { it.formattedValue }
+            statusBanner = "Logged BLE reading: $spokenValues"
+            audioFeedback.playEarcon(BenchEarconKind.CAPTURED, verbosity)
+            audioFeedback.speak("Logged $spokenValues.", verbosity)
+            recordAudit(transcript, noteText)
+        }
+    }
+
+    fun logBleContinuousStream(deviceName: String, readings: List<BenchBLEReading>) {
+        val step = currentStep() ?: return
+        if (readings.isEmpty()) return
+        val noteText = BenchBLESessionFormatter.formatContinuousLogNote(deviceName, readings)
+        if (noteText.isEmpty()) return
+        viewModelScope.launch {
+            val instanceId = activeContext.first().instanceIdOrNull()
+            sessionRepository.createStepAnnotation(instanceId, sessionClientId, step.clientId, noteText)
+            val summary = "Saved BLE stream (${readings.size} readings) from $deviceName."
+            statusBanner = summary
+            audioFeedback.playEarcon(BenchEarconKind.CAPTURED, verbosity)
+            audioFeedback.speak("Saved ${readings.size} sensor readings from $deviceName.", verbosity)
+            recordAudit("BLE stream", noteText)
+        }
+    }
 
     var unmatchedScanStandBarcode by mutableStateOf<String?>(null)
         private set
@@ -1049,6 +1098,27 @@ class BenchModeViewModel @AssistedInject constructor(
                     audioFeedback.playEarcon(BenchEarconKind.CAPTURED, verbosity)
                     audioFeedback.speak("Continuous display OCR ready.", verbosity)
                     recordAudit(transcript, "Opened OCR stream (${preset.title}).")
+                }
+                is BenchCommand.ConnectSensor -> {
+                    openBleSensors()
+                    val label = cmd.kind ?: "BLE sensor"
+                    statusBanner = "BLE sensors ready ($label)"
+                    audioFeedback.playEarcon(BenchEarconKind.CAPTURED, verbosity)
+                    audioFeedback.speak("Bluetooth lab sensors ready.", verbosity)
+                    recordAudit(transcript, "Opened BLE sensors ($label).")
+                }
+                BenchCommand.LogSensorReading -> {
+                    val live = bleController.latestReadings.value
+                    if (live.isEmpty()) {
+                        if (bleController.connectionState.value.isConnected) {
+                            reportError("No BLE reading received yet from connected sensor.", transcript)
+                        } else {
+                            openBleSensors()
+                            reportError("No BLE sensor connected. Select a sensor first.", transcript)
+                        }
+                    } else {
+                        logBleSnapshotReadings(live, transcript)
+                    }
                 }
                 is BenchCommand.DeductReagent -> {
                     val instanceId = activeContext.first().instanceIdOrNull()

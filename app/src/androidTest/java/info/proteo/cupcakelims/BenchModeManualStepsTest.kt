@@ -4,6 +4,7 @@ import android.graphics.Bitmap
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsNodeInteraction
+import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
@@ -13,6 +14,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
 import androidx.hilt.work.HiltWorkerFactory
@@ -22,6 +24,8 @@ import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.UiDevice
 import dagger.hilt.android.testing.HiltAndroidRule
 import dagger.hilt.android.testing.HiltAndroidTest
+import info.proteo.cupcakelims.bench.data.BenchBLEController
+import info.proteo.cupcakelims.bench.data.BenchBLEGATTUUIDs
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -42,6 +46,9 @@ class BenchModeManualStepsTest {
 
     @Inject
     lateinit var workerFactory: HiltWorkerFactory
+
+    @Inject
+    lateinit var bleController: BenchBLEController
 
     @Before
     fun setUp() {
@@ -265,6 +272,80 @@ class BenchModeManualStepsTest {
         val device = UiDevice.getInstance(InstrumentationRegistry.getInstrumentation())
         device.executeShellCommand("rm -rf /sdcard/manual_screenshots_slm")
         device.executeShellCommand("cp -r ${screenshotsDir.absolutePath} /sdcard/manual_screenshots_slm")
+    }
+
+    @Test
+    fun captureBenchBLEManualSteps() {
+        try {
+            signInIfNeeded()
+
+            composeRule.onNodeWithText("Sessions").assertExistsWithWait()
+            composeRule.onNodeWithText("Sessions").performClick()
+
+            if (composeRule.onAllNodesWithText("HEp-3 Dormancy Run 1", substring = true).fetchSemanticsNodes().isEmpty()) {
+                composeRule.waitUntil(10_000) {
+                    composeRule.onAllNodesWithText("HEp-3 Dormancy Run 1", substring = true).fetchSemanticsNodes().isNotEmpty() ||
+                        composeRule.onAllNodesWithText("Sync Now").fetchSemanticsNodes().isNotEmpty()
+                }
+                if (composeRule.onAllNodesWithText("HEp-3 Dormancy Run 1", substring = true).fetchSemanticsNodes().isEmpty() &&
+                    composeRule.onAllNodesWithText("Sync Now").fetchSemanticsNodes().isNotEmpty()
+                ) {
+                    composeRule.onAllNodesWithText("Sync Now").onFirst().performClick()
+                }
+            }
+
+            composeRule.onNode(hasText("HEp-3 Dormancy Run 1", substring = true)).assertExistsWithWait(25_000)
+            composeRule.onNode(hasText("HEp-3 Dormancy Run 1", substring = true)).performClick()
+
+            composeRule.onNodeWithContentDescription("Bench Mode").assertExistsWithWait()
+            composeRule.onNodeWithContentDescription("Bench Mode").performClick()
+
+            composeRule.onNodeWithTag("benchCommandField").assertExistsWithWait()
+            composeRule.waitForIdle()
+            Thread.sleep(400)
+
+            bleController.injectSimulatedPacket(
+                characteristicUuid = BenchBLEGATTUUIDs.NORDIC_UART_TX_CHAR,
+                data = "pH 7.42, 23.4 C\r\n".toByteArray(),
+                deviceName = "Hanna HALO2"
+            )
+            composeRule.waitForIdle()
+            Thread.sleep(400)
+
+            composeRule.onNodeWithContentDescription("Audio feedback").performClick()
+            composeRule.onNode(hasText("BLE Lab Sensors", substring = true)).assertExistsWithWait()
+            Thread.sleep(400)
+            composeRule.waitForIdle()
+            captureWindowScreenshotWithPopups("steps-android", "bench-04-controls-menu")
+
+            composeRule.onNode(hasText("BLE Lab Sensors", substring = true)).performClick()
+            composeRule.onNodeWithTag("bleLogSnapshotButton").assertExistsWithWait()
+            Thread.sleep(500)
+            composeRule.waitForIdle()
+            captureWindowScreenshotWithPopups("steps-android", "bench-11-ble-sensors")
+
+            composeRule.onNodeWithTag("bleLogSnapshotButton").performClick()
+            Thread.sleep(600)
+            composeRule.onNodeWithText("Done").performClick()
+            composeRule.onNodeWithTag("benchQuickLogBLEButton").assertExistsWithWait()
+            waitForAnyText("Logged BLE reading")
+            composeRule.onNode(hasScrollAction()).performScrollToNode(hasText("[BLE · Hanna HALO2]", substring = true))
+            Thread.sleep(500)
+            composeRule.waitForIdle()
+            composeRule.captureManualScreenshot(
+                "steps-android",
+                "bench-12-ble-live-logged",
+                "Connected BLE instruments appear in Bench Mode's live status card with a one-tap Log button, writing timestamped readings offline to the active step's notes and command audit trail."
+            )
+
+            val context = InstrumentationRegistry.getInstrumentation().targetContext
+            val screenshotsDir = File(context.getExternalFilesDir(null), "manual_screenshots")
+            val device = UiDevice.getInstance(InstrumentationRegistry.getInstrumentation())
+            device.executeShellCommand("rm -rf /sdcard/manual_screenshots_ble")
+            device.executeShellCommand("cp -r ${screenshotsDir.absolutePath} /sdcard/manual_screenshots_ble")
+        } finally {
+            bleController.disconnect()
+        }
     }
 
     @Test

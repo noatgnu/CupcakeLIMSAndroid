@@ -118,7 +118,7 @@ fun StoredReagentDetailScreen(
                         IconButton(onClick = viewModel::openAccessDialog) {
                             Icon(Icons.Outlined.Lock, contentDescription = "Manage access")
                         }
-                        viewModel.shareUrl?.let { link ->
+                        if (reagent?.serverId != null) {
                             Box {
                                 IconButton(onClick = { showMoreMenu = true }) {
                                     Icon(Icons.Outlined.MoreVert, contentDescription = "More options")
@@ -127,16 +127,18 @@ fun StoredReagentDetailScreen(
                                     expanded = showMoreMenu,
                                     onDismissRequest = { showMoreMenu = false }
                                 ) {
-                                    DropdownMenuItem(
-                                        text = { Text("Copy Share Link") },
-                                        leadingIcon = { Icon(Icons.Outlined.Link, contentDescription = null) },
-                                        onClick = {
-                                            showMoreMenu = false
-                                            val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                                            clipboard.setPrimaryClip(ClipData.newPlainText("Reagent Link", link))
-                                            scope.launch { snackbarHostState.showSnackbar("Share link copied to clipboard") }
-                                        }
-                                    )
+                                    viewModel.shareUrl?.let { link ->
+                                        DropdownMenuItem(
+                                            text = { Text("Copy Share Link") },
+                                            leadingIcon = { Icon(Icons.Outlined.Link, contentDescription = null) },
+                                            onClick = {
+                                                showMoreMenu = false
+                                                val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                                clipboard.setPrimaryClip(ClipData.newPlainText("Reagent Link", link))
+                                                scope.launch { snackbarHostState.showSnackbar("Share link copied to clipboard") }
+                                            }
+                                        )
+                                    }
                                     DropdownMenuItem(
                                         text = { Text("Print / Export QR Label") },
                                         leadingIcon = { Icon(Icons.Outlined.QrCode2, contentDescription = null) },

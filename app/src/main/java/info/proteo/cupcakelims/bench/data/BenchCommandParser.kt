@@ -139,6 +139,24 @@ object BenchCommandParser {
                 if (kind in streamTargets) return BenchCommand.OpenOCRStream(kind)
             }
         }
+        when (lower) {
+            "log sensor", "log sensor reading", "save sensor", "save sensor reading", "capture sensor", "record sensor reading" ->
+                return BenchCommand.LogSensorReading
+            "connect sensor", "connect sensors", "bluetooth sensor", "bluetooth sensors", "ble sensor", "ble sensors", "open sensors", "open ble sensors" ->
+                return BenchCommand.ConnectSensor(null)
+        }
+        val sensorTargets = setOf(
+            "balance", "scale", "ph", "ph meter", "ph probe", "probe",
+            "thermometer", "temperature probe", "pipette", "sensor"
+        )
+        for (prefix in listOf("connect ", "pair ")) {
+            if (lower.startsWith(prefix)) {
+                val target = lower.removePrefix(prefix).trim()
+                if (target in sensorTargets) {
+                    return BenchCommand.ConnectSensor(target)
+                }
+            }
+        }
         val readTargets = setOf(
             "balance", "the balance", "scale", "the scale", "ph", "ph meter", "the ph",
             "temperature", "the temperature", "temp", "incubator", "the incubator",

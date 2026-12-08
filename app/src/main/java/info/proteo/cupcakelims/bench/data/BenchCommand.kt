@@ -51,6 +51,8 @@ sealed interface BenchCommand {
     data object TakePhoto : BenchCommand
     data class ReadDisplay(val kind: String?) : BenchCommand
     data class OpenOCRStream(val kind: String?) : BenchCommand
+    data class ConnectSensor(val kind: String?) : BenchCommand
+    data object LogSensorReading : BenchCommand
     data class DeductReagent(
         val quantity: Double,
         val unit: String,
@@ -137,6 +139,10 @@ object BenchContextualVocabulary {
         "Read display",
         "Start OCR stream",
         "Record display",
+        "Connect sensor",
+        "Connect balance",
+        "Connect pH meter",
+        "Log sensor reading",
         "Add note",
         "Variation",
         "Used",
