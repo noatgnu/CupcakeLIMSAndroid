@@ -70,7 +70,8 @@ class SessionRepository @Inject constructor(
         instanceId: String?,
         name: String?,
         enabled: Boolean,
-        protocolClientIds: List<String>
+        protocolClientIds: List<String>,
+        projectIds: List<Long> = emptyList()
     ): Result<Unit> {
         val protocolDao = protocolDao(instanceId)
         val attachedProtocols = protocolClientIds.mapNotNull { protocolDao.getByClientId(it) }
@@ -79,6 +80,7 @@ class SessionRepository @Inject constructor(
             name = name,
             enabled = enabled,
             protocolClientIds = protocolClientIds,
+            projectIds = projectIds,
             protocolServerIds = attachedProtocols.mapNotNull { it.serverId },
             isLocallyAuthored = true,
             createdAt = System.currentTimeMillis()
@@ -98,7 +100,7 @@ class SessionRepository @Inject constructor(
 
         val result = safeApiCall {
             apiClientProvider.sessionApi(baseUrl)
-                .createSession(auth, CreateSessionRequest(name, enabled, entity.protocolServerIds))
+                .createSession(auth, CreateSessionRequest(name, enabled, entity.protocolServerIds, projectIds.ifEmpty { null }))
         }
         return result.fold(
             onSuccess = { dto ->
@@ -127,7 +129,7 @@ class SessionRepository @Inject constructor(
         val baseUrl = resolveBaseUrl(instanceId) ?: throw SyncDependencyException("No server configured")
         val auth = authHeader(instanceId) ?: throw SyncDependencyException("Not signed in")
         val dto = apiClientProvider.sessionApi(baseUrl)
-            .createSession(auth, CreateSessionRequest(entity.name, entity.enabled, resolvedServerIds))
+            .createSession(auth, CreateSessionRequest(entity.name, entity.enabled, resolvedServerIds, entity.projectIds.ifEmpty { null }))
         sessionDao(instanceId).upsert(entity.copy(serverId = dto.id, status = dto.status, protocolServerIds = resolvedServerIds))
     }
 
@@ -160,6 +162,7 @@ class SessionRepository @Inject constructor(
                     enabled = dto.enabled,
                     status = dto.status,
                     protocolServerIds = dto.protocols,
+                    projectIds = dto.projects ?: existing?.projectIds.orEmpty(),
                     protocolClientIds = resolvedClientIds,
                     isLocallyAuthored = existing?.isLocallyAuthored ?: false,
                     createdAt = existing?.createdAt ?: System.currentTimeMillis()
@@ -194,11 +197,11 @@ class SessionRepository @Inject constructor(
         )
     }
 
-    suspend fun updateSession(instanceId: String?, clientId: String, name: String?, enabled: Boolean): Result<Unit> {
+    suspend fun updateSession(instanceId: String?, clientId: String, name: String?, enabled: Boolean, projectIds: List<Long>? = null): Result<Unit> {
         val entity = sessionDao(instanceId).getByClientId(clientId)
             ?: return Result.failure(IllegalStateException("Session not found"))
         if (entity.serverId == null) {
-            sessionDao(instanceId).upsert(entity.copy(name = name, enabled = enabled))
+            sessionDao(instanceId).upsert(entity.copy(name = name, enabled = enabled, projectIds = projectIds ?: entity.projectIds))
             return Result.success(Unit)
         }
         val baseUrl = resolveBaseUrl(instanceId)
@@ -206,11 +209,11 @@ class SessionRepository @Inject constructor(
         if (baseUrl == null || auth == null) return Result.failure(ApiError.Transport(IOException("Not signed in")))
 
         val result = safeApiCall {
-            apiClientProvider.sessionApi(baseUrl).updateSession(auth, entity.serverId, UpdateSessionRequest(name, enabled))
+            apiClientProvider.sessionApi(baseUrl).updateSession(auth, entity.serverId, UpdateSessionRequest(name, enabled, projectIds))
         }
         return result.fold(
             onSuccess = { dto ->
-                sessionDao(instanceId).upsert(entity.copy(name = dto.name, enabled = dto.enabled, status = dto.status))
+                sessionDao(instanceId).upsert(entity.copy(name = dto.name, enabled = dto.enabled, status = dto.status, projectIds = dto.projects ?: projectIds ?: entity.projectIds))
                 Result.success(Unit)
             },
             onFailure = { Result.failure(it) }

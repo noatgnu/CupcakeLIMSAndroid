@@ -69,6 +69,7 @@ import info.proteo.cupcakelims.storage.data.StorageLocationEntity
 import info.proteo.cupcakelims.storage.data.StorageLocationRepository
 import info.proteo.cupcakelims.storage.data.StoredReagentEntity
 import info.proteo.cupcakelims.ui.text.StepTemplateRenderer
+import info.proteo.cupcakelims.wear.WearBenchSyncManager
 import info.proteo.cupcakelims.ui.text.htmlToPlainText
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
@@ -151,7 +152,7 @@ sealed interface PendingBenchMutation {
         val unit: String,
         override val transcript: String
     ) : PendingBenchMutation {
-        override val promptText: String = "Deduct ${formatQty(quantity)} $unit of $reagentName. Confirm?"
+        override val promptText: String = "Reserve ${formatQty(quantity)} $unit of $reagentName. Confirm?"
     }
 
     data class SetMetadata(
@@ -210,7 +211,8 @@ class BenchModeViewModel @AssistedInject constructor(
     val wakeWordEngine: BenchWakeWordEngine,
     val mediaButtonTrigger: BenchMediaButtonTrigger,
     val nfcController: CupcakeNFCController,
-    val bleController: BenchBLEController
+    val bleController: BenchBLEController,
+    private val wearBenchSyncManager: WearBenchSyncManager
 ) : ViewModel() {
 
     @AssistedFactory
@@ -396,6 +398,13 @@ class BenchModeViewModel @AssistedInject constructor(
 
     fun setWakeWordSensitivity(sensitivity: BenchWakeWordSensitivity) {
         viewModelScope.launch { transcriptionStore.setWakeWordSensitivity(sensitivity) }
+    }
+
+    fun syncToWearWatch() {
+        wearBenchSyncManager.requestSnapshotPush(
+            activeSessionClientId = sessionClientId,
+            activeStepIndex = currentStepIndex
+        )
     }
 
     private fun syncWakeWordState(state: WakeCoordinatorState) {
@@ -1260,7 +1269,7 @@ class BenchModeViewModel @AssistedInject constructor(
             for (call in proposal.reagentActions) {
                 val match = BenchEntityResolver.bestReagentMatch(call.reagentQuery, reagentCandidates)
                 if (match != null) {
-                    val verb = if (call.actionType == "add") "Add" else "Deduct"
+                    val verb = if (call.actionType == "add") "Add" else "Reserve"
                     items.add(
                         BenchSLMResolvedItem(
                             title = "$verb ${PendingBenchMutation.formatQty(call.quantity)} ${call.unit} of ${match.name}",

@@ -10,20 +10,23 @@ data class SessionDto(
     val protocols: List<Long> = emptyList(),
     val status: String = "draft",
     val createdAt: String? = null,
-    val updatedAt: String? = null
+    val updatedAt: String? = null,
+    val projects: List<Long>? = null
 )
 
 @Serializable
 data class CreateSessionRequest(
     val name: String?,
     val enabled: Boolean,
-    val protocols: List<Long>
+    val protocols: List<Long>,
+    val projects: List<Long>? = null
 )
 
 @Serializable
 data class UpdateSessionRequest(
     val name: String?,
-    val enabled: Boolean
+    val enabled: Boolean,
+    val projects: List<Long>? = null
 )
 
 @Serializable

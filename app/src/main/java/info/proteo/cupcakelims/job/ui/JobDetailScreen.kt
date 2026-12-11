@@ -41,6 +41,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import info.proteo.cupcakelims.project.ui.ProjectMembershipPicker
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -143,6 +144,11 @@ fun JobDetailScreen(
             Text(
                 "Status: ${current.status.replace('_', ' ').replaceFirstChar { it.uppercase() }}",
                 modifier = Modifier.padding(bottom = 4.dp)
+            )
+            ProjectMembershipPicker(
+                projects = viewModel.availableProjects.collectAsState().value,
+                selectedIds = listOfNotNull(current.projectId),
+                onSelect = { viewModel.assignProject(it.firstOrNull()) }
             )
             if (current.serverId == null) {
                 Text(
@@ -566,6 +572,10 @@ fun JobDetailScreen(
             showMatchTypePicker = viewModel.editFieldHasOntology,
             matchType = viewModel.editFieldMatchType,
             onMatchTypeChange = viewModel::onEditFieldMatchTypeChange,
+            projectSessionValues = viewModel.editFieldProjectHistory.sessionAnnotationValues,
+            projectHistoryValues = viewModel.editFieldProjectHistory.values.filterNot {
+                it in viewModel.editFieldProjectHistory.sessionAnnotationValues
+            },
             onSelectSuggestion = viewModel::selectEditFieldSuggestion
         )
     }

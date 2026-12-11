@@ -22,5 +22,6 @@ data class JobEntity(
     val canEditStaffOnlyColumns: Boolean = false,
     val isLocallyAuthored: Boolean = false,
     val createdAt: Long,
-    val updatedAt: Long
+    val updatedAt: Long,
+    val projectId: Long? = null
 )

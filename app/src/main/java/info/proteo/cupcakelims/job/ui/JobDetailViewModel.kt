@@ -5,6 +5,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import info.proteo.cupcakelims.project.data.ProjectRepository
 import dagger.assisted.Assisted
 import dagger.assisted.AssistedFactory
 import dagger.assisted.AssistedInject
@@ -17,6 +18,7 @@ import info.proteo.cupcakelims.core.storage.ActiveContext
 import info.proteo.cupcakelims.core.storage.instanceIdOrNull
 import info.proteo.cupcakelims.job.data.JobEntity
 import info.proteo.cupcakelims.job.data.JobRepository
+import info.proteo.cupcakelims.job.data.ProjectColumnHistory
 import info.proteo.cupcakelims.labgroup.data.LabGroupEntity
 import info.proteo.cupcakelims.labgroup.data.LabGroupRepository
 import info.proteo.cupcakelims.labgroup.data.MemberDto
@@ -54,6 +56,7 @@ class JobDetailViewModel @AssistedInject constructor(
     @Assisted val clientId: String,
     instanceRepository: InstanceRepository,
     private val jobRepository: JobRepository,
+    projectRepository: ProjectRepository,
     private val labGroupRepository: LabGroupRepository,
     private val asyncTaskRepository: AsyncTaskRepository,
     private val ontologyPreferencesStore: OntologyPreferencesStore,
@@ -72,6 +75,20 @@ class JobDetailViewModel @AssistedInject constructor(
     val job: StateFlow<JobEntity?> = activeContext
         .flatMapLatest { ctx -> jobRepository.observeJob(ctx.instanceIdOrNull(), clientId) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+    val availableProjects = activeContext
+        .flatMapLatest { projectRepository.observeProjects(it.instanceIdOrNull()) }
+        .map { projects -> projects.filter { it.serverId != null } }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+
+    fun assignProject(projectId: Long?) {
+        viewModelScope.launch {
+            jobRepository.updateProject(activeContext.value.instanceIdOrNull(), clientId, projectId)
+                .onFailure { error ->
+                    errorMessage = (error as? ApiError)?.userFacingMessage ?: error.message
+                }
+        }
+    }
 
     var showCancelDialog by mutableStateOf(false)
         private set
@@ -862,7 +879,21 @@ class JobDetailViewModel @AssistedInject constructor(
         }
     }
 
+    var editFieldProjectHistory by mutableStateOf(ProjectColumnHistory())
+        private set
+    private var projectHistoryJob: Job? = null
+
     fun openEditFieldDialog(column: MetadataColumnDto) {
+        projectHistoryJob?.cancel()
+        editFieldProjectHistory = ProjectColumnHistory()
+        val jobId = job.value?.serverId
+        if (jobId != null && !column.readonly) {
+            projectHistoryJob = viewModelScope.launch {
+                editFieldProjectHistory = jobRepository.fetchProjectColumnHistory(
+                    activeContext.value.instanceIdOrNull(), jobId, column.name
+                )
+            }
+        }
         editingColumn = column
         editFieldValue = column.value.orEmpty()
         editFieldSuggestions = emptyList()
@@ -876,6 +907,7 @@ class JobDetailViewModel @AssistedInject constructor(
     }
 
     fun dismissEditFieldDialog() {
+        projectHistoryJob?.cancel()
         editingColumn = null
         editFieldSuggestionJob?.cancel()
     }

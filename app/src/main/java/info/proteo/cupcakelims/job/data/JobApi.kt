@@ -1,15 +1,31 @@
 package info.proteo.cupcakelims.job.data
 
 import info.proteo.cupcakelims.protocol.data.PaginatedResponse
+import kotlinx.serialization.json.JsonObject
 import retrofit2.http.Body
 import retrofit2.http.GET
 import retrofit2.http.Header
 import retrofit2.http.PATCH
 import retrofit2.http.POST
 import retrofit2.http.Path
+import retrofit2.http.Query
 import retrofit2.http.Url
 
 interface JobApi {
+    @GET("instrument-jobs/project_column_values/")
+    suspend fun projectColumnHistory(
+        @Header("Authorization") authorization: String,
+        @Query("job_id") jobId: Long,
+        @Query("column_name") columnName: String
+    ): ProjectColumnHistory
+
+    @PATCH("instrument-jobs/{id}/")
+    suspend fun updateProject(
+        @Header("Authorization") authorization: String,
+        @Path("id") id: Long,
+        @Body body: JsonObject
+    ): JobDto
+
     @GET("instrument-jobs/")
     suspend fun listJobs(
         @Header("Authorization") authorization: String

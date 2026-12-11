@@ -349,6 +349,63 @@ class BenchModeManualStepsTest {
     }
 
     @Test
+    fun captureBenchWearManualSteps() {
+        signInIfNeeded()
+
+        composeRule.onNodeWithText("Sessions").assertExistsWithWait()
+        composeRule.onNodeWithText("Sessions").performClick()
+
+        if (composeRule.onAllNodesWithText("HEp-3 Dormancy Run 1", substring = true).fetchSemanticsNodes().isEmpty()) {
+            composeRule.waitUntil(10_000) {
+                composeRule.onAllNodesWithText("HEp-3 Dormancy Run 1", substring = true).fetchSemanticsNodes().isNotEmpty() ||
+                    composeRule.onAllNodesWithText("Sync Now").fetchSemanticsNodes().isNotEmpty()
+            }
+            if (composeRule.onAllNodesWithText("HEp-3 Dormancy Run 1", substring = true).fetchSemanticsNodes().isEmpty() &&
+                composeRule.onAllNodesWithText("Sync Now").fetchSemanticsNodes().isNotEmpty()
+            ) {
+                composeRule.onAllNodesWithText("Sync Now").onFirst().performClick()
+            }
+        }
+
+        composeRule.onNode(hasText("HEp-3 Dormancy Run 1", substring = true)).assertExistsWithWait(25_000)
+        composeRule.onNode(hasText("HEp-3 Dormancy Run 1", substring = true)).performClick()
+
+        composeRule.onNodeWithContentDescription("More options").assertExistsWithWait()
+        composeRule.onNodeWithContentDescription("More options").performClick()
+        composeRule.onNodeWithTag("pinSessionToWearButton").assertExistsWithWait()
+        composeRule.onNodeWithTag("pinSessionToWearButton").performClick()
+        composeRule.waitForIdle()
+        Thread.sleep(400)
+
+        composeRule.onNodeWithContentDescription("More options").performClick()
+        composeRule.onNode(hasText("Pinned to Wear OS Watch", substring = true)).assertExistsWithWait()
+        Thread.sleep(400)
+        composeRule.waitForIdle()
+        captureWindowScreenshotWithPopups("steps-android", "bench-13-wear-pin-android")
+
+        val device = UiDevice.getInstance(InstrumentationRegistry.getInstrumentation())
+        device.pressBack()
+        composeRule.waitForIdle()
+        Thread.sleep(300)
+
+        composeRule.onNodeWithContentDescription("Bench Mode").assertExistsWithWait()
+        composeRule.onNodeWithContentDescription("Bench Mode").performClick()
+        composeRule.onNodeWithTag("benchCommandField").assertExistsWithWait()
+        composeRule.waitForIdle()
+        Thread.sleep(400)
+
+        composeRule.onNodeWithContentDescription("Audio feedback").performClick()
+        composeRule.onNodeWithTag("benchMenuSyncWearButton").assertExistsWithWait()
+        composeRule.onNodeWithTag("benchMenuSyncWearButton").performClick()
+        composeRule.waitForIdle()
+
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val screenshotsDir = File(context.getExternalFilesDir(null), "manual_screenshots")
+        device.executeShellCommand("rm -rf /sdcard/manual_screenshots_wear")
+        device.executeShellCommand("cp -r ${screenshotsDir.absolutePath} /sdcard/manual_screenshots_wear")
+    }
+
+    @Test
     fun captureBenchOCRManualSteps() {
         val testContext = InstrumentationRegistry.getInstrumentation().context
         val targetContext = InstrumentationRegistry.getInstrumentation().targetContext

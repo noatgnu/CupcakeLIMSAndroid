@@ -22,6 +22,8 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import info.proteo.cupcakelims.project.ui.ProjectMembershipPicker
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -85,6 +87,12 @@ fun CreateJobScreen(
                     }
                 }
             }
+            ProjectMembershipPicker(
+                projects = viewModel.availableProjects.collectAsState().value,
+                selectedIds = listOfNotNull(viewModel.selectedProjectId),
+                enabled = !viewModel.isSaving,
+                onSelect = { viewModel.selectProject(it.firstOrNull()) }
+            )
             viewModel.errorMessage?.let { message ->
                 Text(message, color = MaterialTheme.colorScheme.error)
             }

@@ -30,6 +30,9 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import java.io.IOException
 import java.util.UUID
 import javax.inject.Inject
@@ -61,12 +64,21 @@ class JobRepository @Inject constructor(
     private fun authHeader(instanceId: String?): String? =
         secureTokenStore.deviceToken(instanceId)?.let { AuthHeaders.deviceToken(it) }
 
-    suspend fun createJob(instanceId: String?, jobName: String, jobType: String): Result<Unit> {
+    suspend fun fetchProjectColumnHistory(instanceId: String?, jobId: Long, columnName: String): ProjectColumnHistory {
+        val baseUrl = resolveBaseUrl(instanceId) ?: return ProjectColumnHistory()
+        val auth = authHeader(instanceId) ?: return ProjectColumnHistory()
+        return safeApiCall {
+            apiClientProvider.jobApi(baseUrl).projectColumnHistory(auth, jobId, columnName)
+        }.getOrDefault(ProjectColumnHistory())
+    }
+
+    suspend fun createJob(instanceId: String?, jobName: String, jobType: String, projectId: Long? = null): Result<Unit> {
         val now = System.currentTimeMillis()
         val entity = JobEntity(
             clientId = UUID.randomUUID().toString(),
             jobName = jobName,
             jobType = jobType,
+            projectId = projectId,
             isLocallyAuthored = true,
             createdAt = now,
             updatedAt = now
@@ -78,7 +90,7 @@ class JobRepository @Inject constructor(
         if (baseUrl == null || auth == null) return Result.success(Unit)
 
         val result = safeApiCall {
-            apiClientProvider.jobApi(baseUrl).createJob(auth, CreateJobRequest(jobName, jobType))
+            apiClientProvider.jobApi(baseUrl).createJob(auth, CreateJobRequest(jobName, jobType, projectId))
         }
         return result.fold(
             onSuccess = { dto ->
@@ -101,8 +113,29 @@ class JobRepository @Inject constructor(
         if (entity.serverId != null) return
         val baseUrl = resolveBaseUrl(instanceId) ?: throw SyncDependencyException("No server configured")
         val auth = authHeader(instanceId) ?: throw SyncDependencyException("Not signed in")
-        val dto = apiClientProvider.jobApi(baseUrl).createJob(auth, CreateJobRequest(entity.jobName, entity.jobType))
+        val dto = apiClientProvider.jobApi(baseUrl).createJob(auth, CreateJobRequest(entity.jobName, entity.jobType, entity.projectId))
         jobDao(instanceId).upsert(entity.copy(serverId = dto.id, status = dto.status))
+    }
+
+    suspend fun updateProject(instanceId: String?, clientId: String, projectId: Long?): Result<Unit> {
+        val dao = jobDao(instanceId)
+        val job = dao.getByClientId(clientId) ?: return Result.failure(IllegalStateException("Job not found"))
+        val serverId = job.serverId
+        if (serverId == null) {
+            dao.upsert(job.copy(projectId = projectId))
+            return Result.success(Unit)
+        }
+        val baseUrl = resolveBaseUrl(instanceId)
+        val auth = authHeader(instanceId)
+        if (baseUrl == null || auth == null) return Result.failure(IllegalStateException("Not signed in"))
+
+        return safeApiCall {
+            val body = JsonObject(mapOf("project" to (projectId?.let(::JsonPrimitive) ?: JsonNull)))
+            apiClientProvider.jobApi(baseUrl).updateProject(auth, serverId, body)
+        }.map { dto ->
+            val currentJob = dao.getByClientId(clientId)
+            if (currentJob != null) dao.upsert(currentJob.copy(projectId = dto.project))
+        }
     }
 
     suspend fun submitJob(instanceId: String?, clientId: String): Result<Unit> {
@@ -227,6 +260,7 @@ class JobRepository @Inject constructor(
                     serverId = dto.id,
                     jobName = dto.jobName,
                     jobType = dto.jobType,
+                    projectId = dto.project,
                     status = dto.status,
                     submittedAt = dto.submittedAt,
                     completedAt = dto.completedAt,

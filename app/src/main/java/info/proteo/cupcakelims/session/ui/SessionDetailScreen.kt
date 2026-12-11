@@ -43,6 +43,8 @@ import androidx.compose.material.icons.outlined.Subtitles
 import androidx.compose.material.icons.outlined.TableChart
 import androidx.compose.material.icons.outlined.Videocam
 import androidx.compose.material.icons.outlined.Visibility
+import androidx.compose.material.icons.outlined.Watch
+import androidx.compose.ui.platform.testTag
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material.icons.outlined.People
 import androidx.compose.material3.DropdownMenuItem
@@ -114,6 +116,7 @@ fun SessionDetailScreen(
     val spokenLanguage by viewModel.spokenLanguage.collectAsState()
     val transcribingServerIds by viewModel.transcribingServerIds.collectAsState()
     val timeKeepers by viewModel.timeKeepers.collectAsState()
+    val isPinnedToWear by viewModel.isPinnedToWear.collectAsState()
 
     LaunchedEffect(session?.serverId) { viewModel.refreshTimeKeepers() }
 
@@ -150,6 +153,16 @@ fun SessionDetailScreen(
                             Icon(Icons.Outlined.MoreVert, contentDescription = "More options")
                         }
                         DropdownMenu(expanded = overflowOpen, onDismissRequest = { overflowOpen = false }) {
+                            DropdownMenuItem(
+                                text = {
+                                    Text(if (isPinnedToWear) "Pinned to Wear OS Watch" else "Pin to Wear OS Watch")
+                                },
+                                leadingIcon = {
+                                    Icon(Icons.Outlined.Watch, contentDescription = null)
+                                },
+                                modifier = Modifier.testTag("pinSessionToWearButton"),
+                                onClick = { overflowOpen = false; viewModel.togglePinnedToWear() }
+                            )
                             DropdownMenuItem(
                                 text = {
                                     Text(if (viewModel.hideScratched) "Show scratched" else "Hide scratched")

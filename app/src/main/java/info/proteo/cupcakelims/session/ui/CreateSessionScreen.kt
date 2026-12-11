@@ -27,6 +27,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import info.proteo.cupcakelims.project.ui.ProjectMembershipPicker
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
@@ -80,6 +81,13 @@ fun CreateSessionScreen(
                 Switch(checked = viewModel.enabled, onCheckedChange = viewModel::onEnabledChange)
             }
 
+            ProjectMembershipPicker(
+                projects = viewModel.availableProjects.collectAsState().value,
+                selectedIds = viewModel.selectedProjectIds,
+                multiple = true,
+                enabled = !viewModel.isSaving,
+                onSelect = viewModel::selectProjects
+            )
             Text("Attach Protocols", style = MaterialTheme.typography.titleMedium)
             LazyColumn(modifier = Modifier.fillMaxWidth().weight(1f)) {
                 items(availableProtocols, key = { it.clientId }) { protocol ->

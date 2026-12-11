@@ -76,6 +76,9 @@ class SessionDetailViewModelTest {
             onDeviceTranslator = mockk<OnDeviceTranslator>(relaxed = true),
             transcriptionStore = mockk<TranscriptionStore>(relaxed = true),
             databaseProvider = mockk<CupcakeDatabaseProvider>(relaxed = true),
+            wearBenchSyncManager = mockk<info.proteo.cupcakelims.wear.WearBenchSyncManager>(relaxed = true) {
+                every { pinnedSessionIds } returns kotlinx.coroutines.flow.MutableStateFlow(emptyList())
+            },
             appearanceStore = mockk<AppearanceStore>(relaxed = true)
         )
         advanceUntilIdle()

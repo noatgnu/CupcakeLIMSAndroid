@@ -390,6 +390,8 @@ fun EditMetadataValueDialog(
     matchType: OntologyMatchType = OntologyMatchType.CONTAINS,
     onMatchTypeChange: (OntologyMatchType) -> Unit = {},
     onSelectSuggestion: (MetadataValueSuggestion) -> Unit = {},
+    projectSessionValues: List<String> = emptyList(),
+    projectHistoryValues: List<String> = emptyList(),
     favouritesViewModel: FavouritesViewModel = hiltViewModel()
 ) {
     LaunchedEffect(column.id) { favouritesViewModel.open(column) }
@@ -425,6 +427,18 @@ fun EditMetadataValueDialog(
                     onSelect = onSelectSuggestion
                 )
                 if (!column.readonly) {
+                    if (projectSessionValues.isNotEmpty()) {
+                        Text("Project Session Annotations", style = MaterialTheme.typography.titleSmall)
+                        projectSessionValues.forEach { suggestion ->
+                            TextButton(onClick = { onValueChange(suggestion) }) { Text(suggestion) }
+                        }
+                    }
+                    if (projectHistoryValues.isNotEmpty()) {
+                        Text("Project History", style = MaterialTheme.typography.titleSmall)
+                        projectHistoryValues.forEach { suggestion ->
+                            TextButton(onClick = { onValueChange(suggestion) }) { Text(suggestion) }
+                        }
+                    }
                     FavouritesSection(
                         viewModel = favouritesViewModel,
                         currentValue = value,

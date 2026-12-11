@@ -22,6 +22,9 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.collectAsState
+import info.proteo.cupcakelims.project.ui.ProjectMembershipPicker
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
@@ -71,6 +74,13 @@ fun EditSessionScreen(
                 Text("Public")
                 Switch(checked = viewModel.enabled, onCheckedChange = viewModel::onEnabledChange)
             }
+            ProjectMembershipPicker(
+                projects = viewModel.availableProjects.collectAsState().value,
+                selectedIds = viewModel.selectedProjectIds,
+                multiple = true,
+                enabled = !viewModel.isSaving,
+                onSelect = viewModel::selectProjects
+            )
             viewModel.errorMessage?.let { message ->
                 Text(message, color = MaterialTheme.colorScheme.error)
             }

@@ -20,13 +20,21 @@ data class JobDto(
     val staffUsernames: List<String> = emptyList(),
     val metadataTable: Long? = null,
     val metadataTableName: String? = null,
-    val canEditStaffOnlyColumns: Boolean = false
+    val canEditStaffOnlyColumns: Boolean = false,
+    val project: Long? = null
+)
+
+@Serializable
+data class ProjectColumnHistory(
+    val values: List<String> = emptyList(),
+    val sessionAnnotationValues: List<String> = emptyList()
 )
 
 @Serializable
 data class CreateJobRequest(
     val jobName: String?,
-    val jobType: String
+    val jobType: String,
+    val project: Long? = null
 )
 
 @Serializable

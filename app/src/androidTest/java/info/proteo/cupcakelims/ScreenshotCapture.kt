@@ -10,8 +10,17 @@ import org.json.JSONObject
 import java.io.File
 import java.io.FileOutputStream
 
-internal fun ComposeTestRule.captureManualScreenshot(lineup: String, name: String, caption: String) {
-    val bitmap = onRoot().captureToImage().asAndroidBitmap()
+internal fun ComposeTestRule.captureManualScreenshot(
+    lineup: String,
+    name: String,
+    caption: String,
+    fullWindow: Boolean = false
+) {
+    val bitmap = if (fullWindow) {
+        checkNotNull(InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot())
+    } else {
+        onRoot().captureToImage().asAndroidBitmap()
+    }
     val context = InstrumentationRegistry.getInstrumentation().targetContext
     val lineupDir = File(File(context.getExternalFilesDir(null), "manual_screenshots"), lineup)
     lineupDir.mkdirs()

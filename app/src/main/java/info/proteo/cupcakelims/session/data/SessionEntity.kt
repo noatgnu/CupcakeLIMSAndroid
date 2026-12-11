@@ -1,5 +1,6 @@
 package info.proteo.cupcakelims.session.data
 
+import androidx.room.ColumnInfo
 import androidx.room.Dao
 import androidx.room.Entity
 import androidx.room.PrimaryKey
@@ -17,7 +18,8 @@ data class SessionEntity(
     val protocolServerIds: List<Long> = emptyList(),
     val protocolClientIds: List<String> = emptyList(),
     val isLocallyAuthored: Boolean = false,
-    val createdAt: Long
+    val createdAt: Long,
+    @ColumnInfo(defaultValue = "'[]'") val projectIds: List<Long> = emptyList()
 )
 
 @Dao

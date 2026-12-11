@@ -133,6 +133,10 @@ fun BenchModeScreen(
     val bleConnectionState by viewModel.bleController.connectionState.collectAsState()
     val bleLatestReadings by viewModel.bleController.latestReadings.collectAsState()
 
+    LaunchedEffect(sessionClientId, viewModel.currentStepIndex) {
+        viewModel.syncToWearWatch()
+    }
+
     val view = LocalView.current
     val context = LocalContext.current
     val coroutineScope = rememberCoroutineScope()
@@ -340,6 +344,14 @@ fun BenchModeScreen(
                                 onClick = {
                                     menuOpen = false
                                     viewModel.openBleSensors()
+                                }
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Sync to Wear OS Watch") },
+                                modifier = Modifier.testTag("benchMenuSyncWearButton"),
+                                onClick = {
+                                    menuOpen = false
+                                    viewModel.syncToWearWatch()
                                 }
                             )
                             DropdownMenuItem(

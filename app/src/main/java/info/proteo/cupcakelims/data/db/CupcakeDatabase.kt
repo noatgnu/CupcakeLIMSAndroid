@@ -65,7 +65,7 @@ import info.proteo.cupcakelims.storage.data.StoredReagentEntity
         FavouriteMetadataOptionEntity::class,
         CachedMetadataTableEntity::class
     ],
-    version = 24,
+    version = 25,
     exportSchema = true
 )
 @TypeConverters(Converters::class)

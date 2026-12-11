@@ -29,6 +29,7 @@ import info.proteo.cupcakelims.session.data.SessionRepository
 import info.proteo.cupcakelims.storage.data.ReagentRepository
 import info.proteo.cupcakelims.transcription.data.ProtocolTranscriptionContext
 import info.proteo.cupcakelims.ui.text.htmlToPlainText
+import info.proteo.cupcakelims.wear.WearBenchSyncManager
 import info.proteo.cupcakelims.core.storage.TranscriptionStore
 import info.proteo.cupcakelims.transcription.data.OnDeviceTranslator
 import info.proteo.cupcakelims.transcription.data.TranscriptionCoordinator
@@ -66,6 +67,7 @@ class SessionDetailViewModel @AssistedInject constructor(
     private val onDeviceTranslator: OnDeviceTranslator,
     private val transcriptionStore: TranscriptionStore,
     private val databaseProvider: CupcakeDatabaseProvider,
+    private val wearBenchSyncManager: WearBenchSyncManager,
     appearanceStore: AppearanceStore
 ) : ViewModel() {
 
@@ -76,6 +78,14 @@ class SessionDetailViewModel @AssistedInject constructor(
 
     val keepScreenOnEnabled: StateFlow<Boolean> = appearanceStore.keepScreenOn
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
+
+    val isPinnedToWear: StateFlow<Boolean> = wearBenchSyncManager.pinnedSessionIds
+        .map { clientId in it }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), wearBenchSyncManager.isPinned(clientId))
+
+    fun togglePinnedToWear() {
+        wearBenchSyncManager.togglePinned(clientId)
+    }
 
     private val activeContext = instanceRepository.activeContext
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), ActiveContext.None)

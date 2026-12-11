@@ -5,6 +5,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import info.proteo.cupcakelims.project.data.ProjectRepository
+import kotlinx.coroutines.flow.map
 import dagger.hilt.android.lifecycle.HiltViewModel
 import info.proteo.cupcakelims.auth.data.InstanceRepository
 import info.proteo.cupcakelims.core.network.ApiError
@@ -28,8 +30,14 @@ import javax.inject.Inject
 class CreateSessionViewModel @Inject constructor(
     private val instanceRepository: InstanceRepository,
     private val sessionRepository: SessionRepository,
+    projectRepository: ProjectRepository,
     protocolRepository: ProtocolRepository
 ) : ViewModel() {
+    val availableProjects = instanceRepository.activeContext
+        .flatMapLatest { projectRepository.observeProjects(it.instanceIdOrNull()) }
+        .map { projects -> projects.filter { it.serverId != null } }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
 
     private val activeContext = instanceRepository.activeContext
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), ActiveContext.None)
@@ -37,6 +45,13 @@ class CreateSessionViewModel @Inject constructor(
     val availableProtocols: StateFlow<List<ProtocolEntity>> = activeContext
         .flatMapLatest { ctx -> protocolRepository.observeProtocols(ctx.instanceIdOrNull()) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    var selectedProjectIds by mutableStateOf<List<Long>>(emptyList())
+        private set
+
+    fun selectProjects(ids: List<Long>) {
+        selectedProjectIds = ids
+    }
 
     var name by mutableStateOf("")
         private set
@@ -74,7 +89,8 @@ class CreateSessionViewModel @Inject constructor(
                 instanceId = instanceId,
                 name = name.trim().ifBlank { null },
                 enabled = enabled,
-                protocolClientIds = selectedProtocolClientIds.toList()
+                protocolClientIds = selectedProtocolClientIds.toList(),
+                projectIds = selectedProjectIds
             )
             isSaving = false
             result.fold(

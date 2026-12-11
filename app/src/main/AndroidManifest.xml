@@ -58,6 +58,24 @@
         <receiver
             android:name=".session.data.TimerAlertReceiver"
             android:exported="false" />
+        <service
+            android:name=".wear.CupcakeWearListenerService"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="com.google.android.gms.wearable.MESSAGE_RECEIVED" />
+                <data
+                    android:host="*"
+                    android:pathPrefix="/cupcake/bench"
+                    android:scheme="wear" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="com.google.android.gms.wearable.CHANNEL_EVENT" />
+                <data
+                    android:host="*"
+                    android:pathPrefix="/cupcake/bench/audio"
+                    android:scheme="wear" />
+            </intent-filter>
+        </service>
         <activity
             android:name=".MainActivity"
             android:exported="true"

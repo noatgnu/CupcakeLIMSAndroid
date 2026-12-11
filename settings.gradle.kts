@@ -23,5 +23,5 @@ dependencyResolutionManagement {
 }
 
 rootProject.name = "Cupcake LIMS"
-include(":app")
+include(":app", ":wear-shared", ":wear")
  
