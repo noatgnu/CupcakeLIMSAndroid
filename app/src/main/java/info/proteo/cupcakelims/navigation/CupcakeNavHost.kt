@@ -3,6 +3,7 @@ package info.proteo.cupcakelims.navigation
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -44,6 +45,10 @@ import info.proteo.cupcakelims.protocol.ui.ImportProtocolScreen
 import info.proteo.cupcakelims.settings.ui.MetadataSettingsScreen
 import info.proteo.cupcakelims.metadata.ui.FavouritesManagementScreen
 import info.proteo.cupcakelims.ontology.ui.OfflineOntologyDataScreen
+import info.proteo.cupcakelims.ontology.ui.OfflineOntologyDataViewModel
+import info.proteo.cupcakelims.ontology.ui.ReferenceDataImportErrorDialog
+import info.proteo.cupcakelims.ontology.ui.ReferenceDataPreloadPrompt
+import info.proteo.cupcakelims.ontology.ui.ReferenceDataProgress
 import info.proteo.cupcakelims.ontology.ui.OntologyBrowserScreen
 import info.proteo.cupcakelims.sync.ui.SyncIssuesScreen
 import info.proteo.cupcakelims.project.ui.CreateProjectScreen
@@ -73,7 +78,8 @@ import info.proteo.cupcakelims.session.ui.SessionsTwoPane
 @Composable
 fun CupcakeNavHost(
     navController: NavHostController = rememberNavController(),
-    deepLinkResolver: DeepLinkResolverViewModel = hiltViewModel()
+    deepLinkResolver: DeepLinkResolverViewModel = hiltViewModel(),
+    referenceData: OfflineOntologyDataViewModel = hiltViewModel()
 ) {
     val pendingDeepLink by deepLinkResolver.dispatcher.pending.collectAsState()
     LaunchedEffect(pendingDeepLink) {
@@ -168,8 +174,15 @@ fun CupcakeNavHost(
                 onOpenApiTokens = { navController.navigate(DeviceTokensRoute) },
                 onOpenProtocolsIOAccount = { navController.navigate(ProtocolsIOAccountSettingsRoute) },
                 onOpenAppearance = { navController.navigate(AppearanceSettingsRoute) },
-                onOpenTranscription = { navController.navigate(TranscriptionSettingsRoute) }
+                onOpenTranscription = { navController.navigate(TranscriptionSettingsRoute) },
+                referenceDataProgress = {
+                    if (referenceData.isPreparingPreload || referenceData.importingTypeKey != null) {
+                        Surface { ReferenceDataProgress(referenceData) }
+                    }
+                }
             )
+            ReferenceDataPreloadPrompt(referenceData)
+            ReferenceDataImportErrorDialog(referenceData)
         }
 
         composable<ProtocolListRoute> {
@@ -385,7 +398,7 @@ fun CupcakeNavHost(
             )
         }
         composable<OfflineOntologyDataRoute> {
-            OfflineOntologyDataScreen(onBack = { navController.popBackStack() })
+            OfflineOntologyDataScreen(onBack = { navController.popBackStack() }, viewModel = referenceData)
         }
 
         composable<VocabularyBrowserRoute> {

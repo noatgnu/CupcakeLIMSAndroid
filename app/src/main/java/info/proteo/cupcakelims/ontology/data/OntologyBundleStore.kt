@@ -1,20 +1,32 @@
 package info.proteo.cupcakelims.ontology.data
 
 import android.content.Context
+import android.system.Os
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okio.Buffer
+import okio.ForwardingSource
+import okio.buffer
 import java.io.File
 import java.io.IOException
 import java.util.zip.GZIPInputStream
+import kotlin.coroutines.coroutineContext
 import javax.inject.Inject
 import javax.inject.Singleton
 
 private const val RELEASE_URL = "https://api.github.com/repos/noatgnu/cupcake-webgui/releases/latest"
 private const val BUNDLE_DIR = "ontology-bundles"
+
+sealed interface OntologyBundleProgress {
+    data class Downloading(val receivedBytes: Long, val totalBytes: Long) : OntologyBundleProgress
+    data object Saving : OntologyBundleProgress
+}
 
 @Singleton
 class OntologyBundleStore @Inject constructor(
@@ -68,41 +80,58 @@ class OntologyBundleStore @Inject constructor(
         }
     }
 
-    suspend fun downloadBundle(table: OntologyManifestTable): Result<File> = runCatching {
+    suspend fun downloadBundle(
+        table: OntologyManifestTable,
+        onProgress: (OntologyBundleProgress) -> Unit = {}
+    ): Result<File> = runCatching {
+        onProgress(OntologyBundleProgress.Downloading(0, table.compressedBytes))
         val assets = fetchAssets()
         val asset = assets.firstOrNull { it.name == table.file }
             ?: throw IOException("The release has no asset named ${table.file}.")
 
         withContext(Dispatchers.IO) {
+            val downloadContext = coroutineContext
             val target = bundleFile(table.name)
-            val partial = File(target.parentFile, "${target.name}.part")
-            partial.delete()
-
-            val request = Request.Builder().url(asset.browserDownloadUrl).build()
-            okHttpClient.newCall(request).execute().use { response ->
-                if (!response.isSuccessful) throw IOException("Download failed (HTTP ${response.code})")
-                val body = response.body ?: throw IOException("Download returned no content.")
-                GZIPInputStream(body.byteStream()).use { input ->
-                    partial.outputStream().use { output -> input.copyTo(output) }
+            val partial = File.createTempFile("ontology-", ".part", target.parentFile)
+            try {
+                val request = Request.Builder().url(asset.browserDownloadUrl).build()
+                okHttpClient.newCall(request).execute().use { response ->
+                    if (!response.isSuccessful) throw IOException("Download failed (HTTP ${response.code})")
+                    val body = response.body ?: throw IOException("Download returned no content.")
+                    val total = body.contentLength().takeIf { it > 0 } ?: table.compressedBytes
+                    var received = 0L
+                    var reported = 0L
+                    val source = object : ForwardingSource(body.source()) {
+                        override fun read(sink: Buffer, byteCount: Long): Long {
+                            downloadContext.ensureActive()
+                            val read = super.read(sink, byteCount)
+                            if (read > 0) {
+                                received += read
+                                if (received - reported >= 256 * 1024) {
+                                    onProgress(OntologyBundleProgress.Downloading(received, total))
+                                    reported = received
+                                }
+                            }
+                            return read
+                        }
+                    }
+                    GZIPInputStream(source.buffer().inputStream()).use { input ->
+                        partial.outputStream().use { output -> input.copyTo(output) }
+                    }
+                    onProgress(OntologyBundleProgress.Downloading(received, received))
                 }
-            }
 
-            if (partial.length() == 0L) {
+                downloadContext.ensureActive()
+                onProgress(OntologyBundleProgress.Saving)
+                if (partial.length() == 0L) throw IOException("The downloaded ontology file was empty.")
+                if (!isSqlite(partial)) throw IOException("The downloaded ontology file was not a database.")
+                Os.rename(partial.path, target.path)
+                target
+            } finally {
                 partial.delete()
-                throw IOException("The downloaded ontology file was empty.")
             }
-            if (!isSqlite(partial)) {
-                partial.delete()
-                throw IOException("The downloaded ontology file was not a database.")
-            }
-            target.delete()
-            if (!partial.renameTo(target)) {
-                partial.delete()
-                throw IOException("Could not save the ontology database.")
-            }
-            target
         }
-    }
+    }.onFailure { if (it is CancellationException) throw it }
 
     private fun isSqlite(file: File): Boolean {
         val header = ByteArray(16)

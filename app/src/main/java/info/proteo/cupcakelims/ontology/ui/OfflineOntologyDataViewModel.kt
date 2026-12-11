@@ -7,16 +7,22 @@ import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
+import info.proteo.cupcakelims.core.storage.OntologyPreferencesStore
+import info.proteo.cupcakelims.ontology.data.OntologyBundleProgress
 import info.proteo.cupcakelims.ontology.data.OntologyBundleState
 import info.proteo.cupcakelims.ontology.data.OntologyBundleStore
 import info.proteo.cupcakelims.ontology.data.OntologyManifestTable
 import info.proteo.cupcakelims.ontology.data.OntologyRegistry
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
 @HiltViewModel
 class OfflineOntologyDataViewModel @Inject constructor(
-    private val bundleStore: OntologyBundleStore
+    private val bundleStore: OntologyBundleStore,
+    private val preferences: OntologyPreferencesStore
 ) : ViewModel() {
 
     var tables by mutableStateOf<List<OntologyManifestTable>>(emptyList())
@@ -27,16 +33,49 @@ class OfflineOntologyDataViewModel @Inject constructor(
         private set
     var isImportingAll by mutableStateOf(false)
         private set
+    var processedTables by mutableStateOf(0)
+        private set
+    var totalTables by mutableStateOf(0)
+        private set
+    private val importProgress = MutableStateFlow<OntologyBundleProgress?>(null)
+    val progress = importProgress.asStateFlow()
+
     var errorMessage by mutableStateOf<String?>(null)
         private set
+
+    var showsPreloadPrompt by mutableStateOf(false)
+        private set
+    var isPreparingPreload by mutableStateOf(false)
+        private set
+    private var hasCheckedPreloadPrompt = false
 
     val states = mutableStateMapOf<String, OntologyBundleState>()
 
     val allImported: Boolean
         get() = tables.isNotEmpty() && tables.all { states[it.name]?.isImported == true }
 
-    init {
-        loadManifest()
+    fun checkForPreloadPrompt() {
+        if (hasCheckedPreloadPrompt) return
+        hasCheckedPreloadPrompt = true
+        viewModelScope.launch {
+            showsPreloadPrompt = !preferences.preloadPromptAnswered.first()
+        }
+    }
+
+    fun answerPreloadPrompt(preload: Boolean) {
+        if (!showsPreloadPrompt) return
+        showsPreloadPrompt = false
+        viewModelScope.launch {
+            preferences.markPreloadPromptAnswered()
+            if (preload) {
+                if (tables.isNotEmpty()) {
+                    importAll()
+                } else {
+                    isPreparingPreload = true
+                    loadManifest()
+                }
+            }
+        }
     }
 
     fun dismissError() {
@@ -44,17 +83,22 @@ class OfflineOntologyDataViewModel @Inject constructor(
     }
 
     fun loadManifest() {
+        if (isLoadingManifest || tables.isNotEmpty()) return
         viewModelScope.launch {
             isLoadingManifest = true
-            val result = bundleStore.fetchManifest()
-            isLoadingManifest = false
-            result.fold(
-                onSuccess = { manifest ->
-                    tables = manifest.tables
-                    refreshStates()
-                },
-                onFailure = { errorMessage = it.message ?: "Couldn't load the ontology list." }
-            )
+            try {
+                bundleStore.fetchManifest().fold(
+                    onSuccess = { manifest ->
+                        tables = manifest.tables
+                        refreshStates()
+                        if (isPreparingPreload) importAll()
+                    },
+                    onFailure = { errorMessage = it.message ?: "Couldn't load the ontology list." }
+                )
+            } finally {
+                isLoadingManifest = false
+                isPreparingPreload = false
+            }
         }
     }
 
@@ -62,40 +106,43 @@ class OfflineOntologyDataViewModel @Inject constructor(
         tables.forEach { states[it.name] = bundleStore.stateFor(it.name) }
     }
 
-    fun importTable(table: OntologyManifestTable) {
-        if (importingTypeKey != null || isImportingAll) return
-        viewModelScope.launch {
-            importingTypeKey = table.name
-            val result = bundleStore.downloadBundle(table)
-            importingTypeKey = null
-            result.fold(
-                onSuccess = { states[table.name] = bundleStore.stateFor(table.name) },
-                onFailure = { errorMessage = it.message ?: "Couldn't import ${table.name}." }
-            )
-        }
-    }
+    fun importTable(table: OntologyManifestTable) = importTables(listOf(table), all = false)
 
-    fun importAll() {
-        if (isImportingAll || importingTypeKey != null) return
+    fun importAll() = importTables(tables.filter { states[it.name]?.isImported != true }, all = true)
+
+    private fun importTables(pending: List<OntologyManifestTable>, all: Boolean) {
+        if (isImportingAll || importingTypeKey != null || pending.isEmpty()) return
         viewModelScope.launch {
-            isImportingAll = true
+            isImportingAll = all
+            processedTables = 0
+            totalTables = pending.size
             val failed = mutableListOf<String>()
-            tables.filter { states[it.name]?.isImported != true }.forEach { table ->
-                importingTypeKey = table.name
-                bundleStore.downloadBundle(table).fold(
-                    onSuccess = { states[table.name] = bundleStore.stateFor(table.name) },
-                    onFailure = { failed += OntologyRegistry.displayName(table.name) }
-                )
-            }
-            importingTypeKey = null
-            isImportingAll = false
-            if (failed.isNotEmpty()) {
-                errorMessage = "Couldn't import: ${failed.joinToString(", ")}"
+            try {
+                pending.forEach { table ->
+                    importingTypeKey = table.name
+                    importProgress.value = null
+                    bundleStore.downloadBundle(table) { importProgress.value = it }.fold(
+                        onSuccess = { states[table.name] = bundleStore.stateFor(table.name) },
+                        onFailure = {
+                            if (all) failed += OntologyRegistry.displayName(table.name)
+                            else errorMessage = it.message ?: "Couldn't import ${OntologyRegistry.displayName(table.name)}."
+                        }
+                    )
+                    processedTables++
+                }
+                if (failed.isNotEmpty()) {
+                    errorMessage = "Couldn't import: ${failed.joinToString(", ")}"
+                }
+            } finally {
+                importProgress.value = null
+                importingTypeKey = null
+                isImportingAll = false
             }
         }
     }
 
     fun removeTable(table: OntologyManifestTable) {
+        if (isImportingAll || importingTypeKey != null) return
         viewModelScope.launch {
             bundleStore.deleteBundle(table.name)
             states[table.name] = bundleStore.stateFor(table.name)

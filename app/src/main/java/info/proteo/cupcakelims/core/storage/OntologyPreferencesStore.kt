@@ -24,11 +24,19 @@ class OntologyPreferencesStore @Inject constructor(
     @ApplicationContext private val context: Context
 ) {
     private object Keys {
+        val PRELOAD_PROMPT_ANSWERED = booleanPreferencesKey("preload_prompt_answered")
         val ENABLED_ONLINE = stringSetPreferencesKey("enabled_online")
         val MATCH_TYPE = stringPreferencesKey("match_type")
         val DEFAULT_SDRF_SCHEMA = stringPreferencesKey("default_sdrf_schema")
         fun schemaOverrideEnabled(instanceId: String) = booleanPreferencesKey("schema_override_enabled_$instanceId")
         fun instanceSchema(instanceId: String) = stringPreferencesKey("schema_override_$instanceId")
+    }
+
+    val preloadPromptAnswered: Flow<Boolean> =
+        context.ontologyDataStore.data.map { it[Keys.PRELOAD_PROMPT_ANSWERED] ?: false }
+
+    suspend fun markPreloadPromptAnswered() {
+        context.ontologyDataStore.edit { it[Keys.PRELOAD_PROMPT_ANSWERED] = true }
     }
 
     val defaultSdrfSchema: Flow<String> =

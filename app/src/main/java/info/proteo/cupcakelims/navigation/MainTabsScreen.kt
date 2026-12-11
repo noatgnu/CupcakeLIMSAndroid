@@ -1,5 +1,7 @@
 package info.proteo.cupcakelims.navigation
 
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.material.icons.Icons
@@ -78,6 +80,7 @@ fun MainTabsScreen(
     onOpenProtocolsIOAccount: () -> Unit,
     onOpenAppearance: () -> Unit,
     onOpenTranscription: () -> Unit,
+    referenceDataProgress: @Composable () -> Unit,
     viewModel: HomeViewModel = hiltViewModel()
 ) {
     val activeContext by viewModel.activeContext.collectAsState()
@@ -112,63 +115,64 @@ fun MainTabsScreen(
             }
         }
     ) {
-        androidx.compose.foundation.layout.Box(
-            modifier = Modifier.fillMaxSize()
-        ) {
-            when (selectedTab) {
-                MainTab.PROTOCOLS -> ProtocolsTwoPane(
-                    onBack = null,
-                    onCreateProtocol = onCreateProtocol,
-                    onImportProtocol = onImportProtocol,
-                    onBrowseProtocolsIO = onBrowseProtocolsIO,
-                    onOpenSection = onOpenSection,
-                    onEditProtocol = onEditProtocol,
-                    onManageAccess = onManageProtocolAccess
-                )
-                MainTab.SESSIONS -> SessionsTwoPane(
-                    onBack = null,
-                    onCreateSession = onCreateSession,
-                    onEditSession = onEditSession,
-                    onOpenFolders = onOpenSessionFolders,
-                    onOpenBenchMode = onOpenBenchMode,
-                    onManageAccess = onManageSessionAccess,
-                    onExportToProtocolsIO = onExportSessionToProtocolsIO
-                )
-                MainTab.JOBS -> JobsTwoPane(
-                    onBack = null,
-                    onCreateJob = onCreateJob
-                )
-                MainTab.STORAGE -> StorageTwoPane(
-                    onBack = null,
-                    onCreateLocation = onCreateStorageLocation,
-                    onEditLocation = onEditStorageLocation,
-                    onCreateReagent = onCreateReagent,
-                    onOpenInstrument = onOpenInstrument
-                )
-                MainTab.MORE -> HomeScreen(
-                    showWorkspaceShortcuts = false,
-                    onSwitchInstance = onSwitchInstance,
-                    onSignedOut = onSignedOut,
-                    onOpenProtocols = {},
-                    onOpenSessions = {},
-                    onOpenJobs = {},
-                    onOpenProjects = onOpenProjects,
-                    onOpenSyncIssues = onOpenSyncIssues,
-                    onOpenAsyncTasks = onOpenAsyncTasks,
-                    onOpenOntologyBrowser = onOpenOntologyBrowser,
-                    onOpenVocabularyBrowser = onOpenVocabularyBrowser,
-                    onOpenMetadataSettings = onOpenMetadataSettings,
-                    onOpenFavouritesManagement = onOpenFavouritesManagement,
-                    onOpenLabGroups = onOpenLabGroups,
-                    onOpenInstruments = onOpenInstruments,
-                    onOpenAccountSettings = onOpenAccountSettings,
-                    onOpenApiTokens = onOpenApiTokens,
-                    onOpenProtocolsIOAccount = onOpenProtocolsIOAccount,
-                    onOpenStorage = {},
-                    onOpenAppearance = onOpenAppearance,
-                    onOpenTranscription = onOpenTranscription
-                )
+        Column(modifier = Modifier.fillMaxSize()) {
+            Box(modifier = Modifier.weight(1f).fillMaxSize()) {
+                when (selectedTab) {
+                    MainTab.PROTOCOLS -> ProtocolsTwoPane(
+                        onBack = null,
+                        onCreateProtocol = onCreateProtocol,
+                        onImportProtocol = onImportProtocol,
+                        onBrowseProtocolsIO = onBrowseProtocolsIO,
+                        onOpenSection = onOpenSection,
+                        onEditProtocol = onEditProtocol,
+                        onManageAccess = onManageProtocolAccess
+                    )
+                    MainTab.SESSIONS -> SessionsTwoPane(
+                        onBack = null,
+                        onCreateSession = onCreateSession,
+                        onEditSession = onEditSession,
+                        onOpenFolders = onOpenSessionFolders,
+                        onOpenBenchMode = onOpenBenchMode,
+                        onManageAccess = onManageSessionAccess,
+                        onExportToProtocolsIO = onExportSessionToProtocolsIO
+                    )
+                    MainTab.JOBS -> JobsTwoPane(
+                        onBack = null,
+                        onCreateJob = onCreateJob
+                    )
+                    MainTab.STORAGE -> StorageTwoPane(
+                        onBack = null,
+                        onCreateLocation = onCreateStorageLocation,
+                        onEditLocation = onEditStorageLocation,
+                        onCreateReagent = onCreateReagent,
+                        onOpenInstrument = onOpenInstrument
+                    )
+                    MainTab.MORE -> HomeScreen(
+                        showWorkspaceShortcuts = false,
+                        onSwitchInstance = onSwitchInstance,
+                        onSignedOut = onSignedOut,
+                        onOpenProtocols = {},
+                        onOpenSessions = {},
+                        onOpenJobs = {},
+                        onOpenProjects = onOpenProjects,
+                        onOpenSyncIssues = onOpenSyncIssues,
+                        onOpenAsyncTasks = onOpenAsyncTasks,
+                        onOpenOntologyBrowser = onOpenOntologyBrowser,
+                        onOpenVocabularyBrowser = onOpenVocabularyBrowser,
+                        onOpenMetadataSettings = onOpenMetadataSettings,
+                        onOpenFavouritesManagement = onOpenFavouritesManagement,
+                        onOpenLabGroups = onOpenLabGroups,
+                        onOpenInstruments = onOpenInstruments,
+                        onOpenAccountSettings = onOpenAccountSettings,
+                        onOpenApiTokens = onOpenApiTokens,
+                        onOpenProtocolsIOAccount = onOpenProtocolsIOAccount,
+                        onOpenStorage = {},
+                        onOpenAppearance = onOpenAppearance,
+                        onOpenTranscription = onOpenTranscription
+                    )
+                }
             }
+            referenceDataProgress()
         }
     }
 }
