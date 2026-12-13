@@ -60,7 +60,11 @@ class HomeViewModel @Inject constructor(
 
     fun signOut(onDone: () -> Unit) {
         viewModelScope.launch {
-            authRepository.signOut(activeContext.value.instanceIdOrNull())
+            if (activeContext.value is ActiveContext.Instance) {
+                authRepository.signOut(activeContext.value.instanceIdOrNull())
+            } else {
+                instanceRepository.leaveActiveContext()
+            }
             onDone()
         }
     }

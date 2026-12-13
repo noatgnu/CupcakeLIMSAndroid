@@ -49,6 +49,7 @@ dependencies {
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.lifecycle.runtime.ktx)
     implementation(libs.androidx.wear)
+    implementation(libs.androidx.wear.ongoing)
     implementation(libs.androidx.wear.input)
     implementation(libs.androidx.wear.tiles)
     implementation(libs.androidx.wear.tiles.material)

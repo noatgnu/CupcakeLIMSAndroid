@@ -39,6 +39,9 @@ interface ReagentActionDao {
     @Query("SELECT * FROM reagent_actions WHERE storedReagentClientId = :storedReagentClientId ORDER BY createdAt DESC")
     fun observeForReagent(storedReagentClientId: String): Flow<List<ReagentActionEntity>>
 
+    @Query("SELECT * FROM reagent_actions")
+    suspend fun all(): List<ReagentActionEntity>
+
     @Query("SELECT * FROM reagent_actions WHERE clientId = :clientId")
     suspend fun getByClientId(clientId: String): ReagentActionEntity?
 

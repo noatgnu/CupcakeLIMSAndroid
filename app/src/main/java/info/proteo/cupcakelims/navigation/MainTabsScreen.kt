@@ -1,17 +1,28 @@
 package info.proteo.cupcakelims.navigation
 
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Assignment
 import androidx.compose.material.icons.outlined.Inventory2
 import androidx.compose.material.icons.outlined.ListAlt
+import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.MoreHoriz
 import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.unit.dp
 import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteScaffold
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -79,14 +90,15 @@ fun MainTabsScreen(
     onOpenApiTokens: () -> Unit,
     onOpenProtocolsIOAccount: () -> Unit,
     onOpenAppearance: () -> Unit,
+    onOpenBackupSettings: () -> Unit,
     onOpenTranscription: () -> Unit,
     referenceDataProgress: @Composable () -> Unit,
     viewModel: HomeViewModel = hiltViewModel()
 ) {
     val activeContext by viewModel.activeContext.collectAsState()
-    val isSignedIn = activeContext is ActiveContext.Instance
+    val hasStorageTab = activeContext is ActiveContext.Instance || activeContext is ActiveContext.Restored
     var selectedTab by rememberSaveable { mutableStateOf(MainTab.PROTOCOLS) }
-    val tabs = MainTab.entries.filter { it != MainTab.STORAGE || isSignedIn }
+    val tabs = MainTab.entries.filter { it != MainTab.STORAGE || hasStorageTab }
     if (selectedTab !in tabs) selectedTab = MainTab.PROTOCOLS
 
     val focusManager = LocalFocusManager.current
@@ -116,6 +128,42 @@ fun MainTabsScreen(
         }
     ) {
         Column(modifier = Modifier.fillMaxSize()) {
+            val restoredContext = activeContext as? ActiveContext.Restored
+            if (restoredContext != null) {
+                Surface(
+                    color = MaterialTheme.colorScheme.secondaryContainer,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(
+                            Icons.Outlined.Lock,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp),
+                            tint = MaterialTheme.colorScheme.onSecondaryContainer
+                        )
+                        Text(
+                            text = buildString {
+                                append("Restored Offline: ${restoredContext.notebook.label}")
+                                if (restoredContext.notebook.pausedOperationCount > 0) {
+                                    append(" (${restoredContext.notebook.pausedOperationCount} paused)")
+                                }
+                            },
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSecondaryContainer,
+                            modifier = Modifier.weight(1f)
+                        )
+                        TextButton(onClick = onOpenBackupSettings) {
+                            Text("Details")
+                        }
+                    }
+                }
+            }
             Box(modifier = Modifier.weight(1f).fillMaxSize()) {
                 when (selectedTab) {
                     MainTab.PROTOCOLS -> ProtocolsTwoPane(
@@ -168,6 +216,7 @@ fun MainTabsScreen(
                         onOpenProtocolsIOAccount = onOpenProtocolsIOAccount,
                         onOpenStorage = {},
                         onOpenAppearance = onOpenAppearance,
+                        onOpenBackupSettings = onOpenBackupSettings,
                         onOpenTranscription = onOpenTranscription
                     )
                 }

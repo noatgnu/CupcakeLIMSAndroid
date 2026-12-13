@@ -10,6 +10,9 @@ interface JobDao {
     @Query("SELECT * FROM jobs ORDER BY createdAt DESC")
     fun observeAll(): Flow<List<JobEntity>>
 
+    @Query("SELECT * FROM jobs")
+    suspend fun all(): List<JobEntity>
+
     @Query("SELECT * FROM jobs WHERE clientId = :clientId")
     fun observeByClientId(clientId: String): Flow<JobEntity?>
 

@@ -28,6 +28,7 @@ object NetworkModule {
     fun provideOkHttpClient(forceOfflineInterceptor: ForceOfflineInterceptor): OkHttpClient =
         OkHttpClient.Builder()
             .addInterceptor(forceOfflineInterceptor)
+            .addInterceptor(IdempotencyKey.Interceptor)
             .apply {
                 if (BuildConfig.DEBUG) {
                     addInterceptor(HttpLoggingInterceptor().apply {

@@ -6,6 +6,7 @@ import info.proteo.cupcakelims.core.network.AuthHeaders
 import info.proteo.cupcakelims.core.network.safeApiCall
 import info.proteo.cupcakelims.core.storage.KnownInstanceStore
 import info.proteo.cupcakelims.core.storage.SecureTokenStore
+import info.proteo.cupcakelims.data.backup.RestoredNotebookSummary
 import info.proteo.cupcakelims.data.db.CupcakeDatabaseProvider
 import info.proteo.cupcakelims.data.sync.OutboxOperationType
 import info.proteo.cupcakelims.data.sync.OutboxRepository
@@ -411,6 +412,7 @@ class SessionRepository @Inject constructor(
     }
 
     private suspend fun uploadFileAnnotation(
+        instanceId: String?,
         baseUrl: String,
         auth: String,
         sessionServerId: Long,
@@ -418,7 +420,9 @@ class SessionRepository @Inject constructor(
         entity: StepAnnotationEntity
     ): AnnotationChunkedUploadResponse {
         val fileName = entity.pendingFileName ?: throw IllegalStateException("No pending file for annotation ${entity.clientId}")
-        val bytes = pendingAnnotationFileStorage.file(fileName).readBytes()
+        val contextKey = PendingAnnotationFileStorage.contextKey(instanceId)
+        val allowLegacyFallback = !RestoredNotebookSummary.isRestoredKey(instanceId)
+        val bytes = pendingAnnotationFileStorage.file(fileName, contextKey, allowLegacyFallback).readBytes()
         val mimeType = annotationMimeType(entity.annotationType, fileName.substringAfterLast('.', ""))
         val filePart = MultipartBody.Part.createFormData(
             "file", fileName, bytes.toRequestBody(mimeType.toMediaTypeOrNull())
@@ -691,7 +695,8 @@ class SessionRepository @Inject constructor(
         translation: String? = null
     ): Result<Unit> {
         val clientId = UUID.randomUUID().toString()
-        val fileName = pendingAnnotationFileStorage.persist(fileBytes, clientId, fileExtension)
+        val contextKey = PendingAnnotationFileStorage.contextKey(instanceId)
+        val fileName = pendingAnnotationFileStorage.persist(fileBytes, clientId, fileExtension, contextKey)
         val entity = StepAnnotationEntity(
             clientId = clientId,
             sessionClientId = sessionClientId,
@@ -717,7 +722,7 @@ class SessionRepository @Inject constructor(
         val auth = authHeader(instanceId)
         if (baseUrl == null || auth == null) return Result.failure(ApiError.Transport(IOException("Not signed in")))
 
-        val result = safeApiCall { uploadFileAnnotation(baseUrl, auth, sessionServerId, stepServerId, entity) }
+        val result = safeApiCall { uploadFileAnnotation(instanceId, baseUrl, auth, sessionServerId, stepServerId, entity) }
         return result.fold(
             onSuccess = { response ->
                 val stepAnnotationId = response.stepAnnotationId
@@ -726,7 +731,7 @@ class SessionRepository @Inject constructor(
                         IllegalStateException(response.warning ?: response.message ?: "Upload did not return a step annotation id")
                     )
                 }
-                pendingAnnotationFileStorage.remove(fileName)
+                pendingAnnotationFileStorage.remove(fileName, contextKey, !RestoredNotebookSummary.isRestoredKey(instanceId))
                 stepAnnotationDao(instanceId).upsert(entity.copy(serverId = stepAnnotationId, pendingFileName = null))
                 if (transcription != null) {
                     updateTranscription(instanceId, clientId, transcription, languageCode, translation)
@@ -754,12 +759,13 @@ class SessionRepository @Inject constructor(
         val baseUrl = resolveBaseUrl(instanceId) ?: throw SyncDependencyException("No server configured")
         val auth = authHeader(instanceId) ?: throw SyncDependencyException("Not signed in")
 
-        val response = uploadFileAnnotation(baseUrl, auth, sessionServerId, stepServerId, entity)
+        val contextKey = PendingAnnotationFileStorage.contextKey(instanceId)
+        val response = uploadFileAnnotation(instanceId, baseUrl, auth, sessionServerId, stepServerId, entity)
         val stepAnnotationId = response.stepAnnotationId
         if (stepAnnotationId == null || response.warning != null) {
             throw IllegalStateException(response.warning ?: response.message ?: "Upload did not return a step annotation id")
         }
-        entity.pendingFileName?.let { pendingAnnotationFileStorage.remove(it) }
+        entity.pendingFileName?.let { pendingAnnotationFileStorage.remove(it, contextKey, !RestoredNotebookSummary.isRestoredKey(instanceId)) }
         stepAnnotationDao(instanceId).upsert(entity.copy(serverId = stepAnnotationId, pendingFileName = null))
         val existingTranscription = entity.transcription
         if (!existingTranscription.isNullOrBlank()) {

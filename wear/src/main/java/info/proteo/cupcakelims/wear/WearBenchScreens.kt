@@ -4,6 +4,7 @@ import android.Manifest
 import android.app.RemoteInput
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.os.Build
 import android.os.Bundle
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -25,6 +26,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.outlined.Notes
+import androidx.compose.material.icons.outlined.Bluetooth
+import androidx.compose.material.icons.outlined.BluetoothConnected
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Mic
 import androidx.compose.material.icons.outlined.PushPin
@@ -78,6 +81,7 @@ import androidx.wear.compose.navigation.SwipeDismissableNavHost
 import androidx.wear.compose.navigation.composable
 import androidx.wear.compose.navigation.rememberSwipeDismissableNavController
 import androidx.wear.input.RemoteInputIntentHelper
+import info.proteo.cupcakelims.wear.shared.BenchBLESessionFormatter
 import info.proteo.cupcakelims.wear.shared.WearBenchSession
 import info.proteo.cupcakelims.wear.shared.WearBenchStep
 import info.proteo.cupcakelims.wear.shared.WearBenchStepReagent
@@ -91,8 +95,10 @@ import java.util.UUID
 @Composable
 fun WearCupcakeApp(
     repository: WearBenchRepository,
+    bleController: WearBLEController,
     initialPreviewScreen: String? = null,
-    initialOpenSessionId: String? = null
+    openSessionId: String? = null,
+    openSessionNonce: Long = 0L
 ) {
     val navController = rememberSwipeDismissableNavController()
     val snapshot by repository.snapshot.collectAsState()
@@ -100,11 +106,13 @@ fun WearCupcakeApp(
     val isPhoneConnected by repository.isPhoneConnected.collectAsState()
     val lastSyncedAtMs by repository.lastSyncedAtMs.collectAsState()
 
-    LaunchedEffect(initialPreviewScreen, initialOpenSessionId) {
-        if (!initialOpenSessionId.isNullOrBlank() &&
-            snapshot?.sessions?.any { it.sessionClientId == initialOpenSessionId } == true
+    LaunchedEffect(initialPreviewScreen, openSessionId, openSessionNonce) {
+        if (!openSessionId.isNullOrBlank() &&
+            snapshot?.sessions?.any { it.sessionClientId == openSessionId } == true
         ) {
-            navController.navigate("step/$initialOpenSessionId")
+            navController.navigate("step/$openSessionId") {
+                launchSingleTop = true
+            }
             return@LaunchedEffect
         }
         val firstSessionId = snapshot?.sessions?.firstOrNull()?.sessionClientId ?: return@LaunchedEffect
@@ -112,6 +120,10 @@ fun WearCupcakeApp(
             "step" -> navController.navigate("step/$firstSessionId")
             "reagents" -> navController.navigate("reagents/$firstSessionId")
             "voice_memo" -> navController.navigate("voice/$firstSessionId")
+            "ble" -> {
+                bleController.simulateGenericPHMeter()
+                navController.navigate("ble/$firstSessionId")
+            }
         }
     }
 
@@ -134,16 +146,57 @@ fun WearCupcakeApp(
         composable("step/{sessionId}") { backStackEntry ->
             val sessionId = backStackEntry.arguments?.getString("sessionId").orEmpty()
             val session = snapshot?.sessions?.firstOrNull { it.sessionClientId == sessionId }
+            val stepContext = LocalContext.current
+            val notificationPermissionLauncher = rememberLauncherForActivityResult(
+                ActivityResultContracts.RequestPermission()
+            ) { granted ->
+                if (granted) {
+                    repository.syncOngoingActivity()
+                }
+            }
             WearBenchStepScreen(
                 session = session,
+                bleController = bleController,
                 onSelectStep = { idx -> repository.setActiveStep(sessionId, idx) },
-                onToggleTimer = { step -> repository.toggleTimer(sessionId, step) },
+                onToggleTimer = { step ->
+                    val starting = step.timer?.started != true
+                    repository.toggleTimer(sessionId, step)
+                    if (starting &&
+                        initialPreviewScreen.isNullOrBlank() &&
+                        Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                        ContextCompat.checkSelfPermission(
+                            stepContext,
+                            Manifest.permission.POST_NOTIFICATIONS
+                        ) != PackageManager.PERMISSION_GRANTED
+                    ) {
+                        notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                    }
+                },
                 onResetTimer = { step -> repository.resetTimer(sessionId, step) },
+                onLogBLENote = { stepClientId, text ->
+                    repository.logNote(sessionId, stepClientId, text, isVariation = false)
+                },
                 onOpenVoiceMemo = { navController.navigate("voice/$sessionId") },
                 onOpenQuickNote = { navController.navigate("note/$sessionId") },
                 onOpenReagents = { navController.navigate("reagents/$sessionId") },
+                onOpenBLESensor = { navController.navigate("ble/$sessionId") },
                 onOpenNotesInfo = { navController.navigate("info/$sessionId") }
             )
+        }
+
+        composable("ble/{sessionId}") { backStackEntry ->
+            val sessionId = backStackEntry.arguments?.getString("sessionId").orEmpty()
+            val session = snapshot?.sessions?.firstOrNull { it.sessionClientId == sessionId }
+            val step = session?.currentStepOrNull()
+            if (session != null && step != null) {
+                WearBLESensorScreen(
+                    bleController = bleController,
+                    stepNumber = step.stepNumber,
+                    onLogNote = { text ->
+                        repository.logNote(session.sessionClientId, step.stepClientId, text, isVariation = false)
+                    }
+                )
+            }
         }
 
         composable("voice/{sessionId}") { backStackEntry ->
@@ -352,14 +405,19 @@ private fun WearSessionListScreen(
 @Composable
 private fun WearBenchStepScreen(
     session: WearBenchSession?,
+    bleController: WearBLEController,
     onSelectStep: (Int) -> Unit,
     onToggleTimer: (WearBenchStep) -> Unit,
     onResetTimer: (WearBenchStep) -> Unit,
+    onLogBLENote: (String, String) -> Unit,
     onOpenVoiceMemo: () -> Unit,
     onOpenQuickNote: () -> Unit,
     onOpenReagents: () -> Unit,
+    onOpenBLESensor: () -> Unit,
     onOpenNotesInfo: () -> Unit
 ) {
+    val bleConnectionState by bleController.connectionState.collectAsState()
+    val bleLatestReadings by bleController.latestReadings.collectAsState()
     val listState = rememberScalingLazyListState()
     var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
 
@@ -461,6 +519,21 @@ private fun WearBenchStepScreen(
                 }
             }
 
+            if (bleConnectionState.isConnected) {
+                item {
+                    WearLiveBLEBanner(
+                        bleController = bleController,
+                        onLog = {
+                            val note = BenchBLESessionFormatter.formatSnapshotNote(bleLatestReadings)
+                            if (note.isNotBlank()) {
+                                onLogBLENote(step.stepClientId, note)
+                            }
+                        },
+                        onOpenSensors = onOpenBLESensor
+                    )
+                }
+            }
+
             item {
                 Card(
                     onClick = {},
@@ -528,6 +601,32 @@ private fun WearBenchStepScreen(
                         label = { Text("Reagents (${step.reagents.size})") }
                     )
                 }
+            }
+
+            item {
+                Chip(
+                    onClick = onOpenBLESensor,
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = if (bleConnectionState.isConnected) {
+                        ChipDefaults.chipColors(
+                            backgroundColor = Color(0xFF1F4D2E),
+                            contentColor = Color.White
+                        )
+                    } else {
+                        ChipDefaults.secondaryChipColors()
+                    },
+                    icon = {
+                        Icon(
+                            imageVector = if (bleConnectionState.isConnected) {
+                                Icons.Outlined.BluetoothConnected
+                            } else {
+                                Icons.Outlined.Bluetooth
+                            },
+                            contentDescription = null
+                        )
+                    },
+                    label = { Text(if (bleConnectionState.isConnected) "BLE Connected" else "BLE Sensor") }
+                )
             }
 
             item {

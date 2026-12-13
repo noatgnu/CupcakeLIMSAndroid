@@ -178,6 +178,7 @@ class WearBenchRepository(private val context: Context) : DataClient.OnDataChang
         )
         _snapshot.value = preview
         _lastSyncedAtMs.value = nowMs
+        WearOngoingTimerController.sync(context, preview, nowMs)
         if (previewScreen == "sessions") {
             _pendingActions.value = listOf(
                 WearBenchAction(
@@ -443,6 +444,10 @@ class WearBenchRepository(private val context: Context) : DataClient.OnDataChang
         Log.d(TAG, "Deferred Wear audio transfer: ${err.message}")
     }.getOrDefault(false)
 
+    fun syncOngoingActivity() {
+        WearOngoingTimerController.sync(context, _snapshot.value)
+    }
+
     private fun loadFromDisk() {
         runCatching {
             if (snapshotFile.exists()) {
@@ -456,6 +461,7 @@ class WearBenchRepository(private val context: Context) : DataClient.OnDataChang
                 _pendingActions.value = WearBenchCodec.decodeActions(queueFile.readText())
             }
         }
+        WearOngoingTimerController.sync(context, _snapshot.value)
     }
 
     private fun saveToDisk() {
@@ -465,6 +471,7 @@ class WearBenchRepository(private val context: Context) : DataClient.OnDataChang
             }
             queueFile.writeText(WearBenchCodec.encodeActions(_pendingActions.value))
         }
+        WearOngoingTimerController.sync(context, _snapshot.value)
         CupcakeBenchTileService.requestUpdate(context)
         CupcakeBenchComplicationService.requestUpdate(context)
     }
@@ -476,6 +483,10 @@ class WearBenchRepository(private val context: Context) : DataClient.OnDataChang
             runCatching {
                 val dir = File(context.filesDir, "cupcake_wear").apply { mkdirs() }
                 File(dir, "snapshot.json").writeText(rawJson)
+            }
+            runCatching {
+                val decoded = WearBenchCodec.decodeSnapshot(rawJson)
+                WearOngoingTimerController.sync(context, decoded)
             }
             CupcakeBenchTileService.requestUpdate(context)
             CupcakeBenchComplicationService.requestUpdate(context)

@@ -18,6 +18,12 @@ class WearTimerAlertReceiver : BroadcastReceiver() {
         val stepNumber = intent.getIntExtra(EXTRA_STEP_NUMBER, 1)
 
         WearTimerAlertScheduler.vibrateTimerComplete(context)
+        runCatching {
+            val repo = WearBenchRepository(context.applicationContext)
+            WearOngoingTimerController.sync(context.applicationContext, repo.snapshot.value)
+        }
+        CupcakeBenchTileService.requestUpdate(context.applicationContext)
+        CupcakeBenchComplicationService.requestUpdate(context.applicationContext)
 
         val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
         val channel = NotificationChannel(
@@ -40,7 +46,7 @@ class WearTimerAlertReceiver : BroadcastReceiver() {
         val body = if (sectionTitle.isNotBlank()) sectionTitle else "Your preset step timer has finished."
 
         val notification = NotificationCompat.Builder(context, CHANNEL_ID)
-            .setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
+            .setSmallIcon(R.drawable.ic_bench_timer)
             .setContentTitle(title)
             .setContentText(body)
             .setPriority(NotificationCompat.PRIORITY_HIGH)

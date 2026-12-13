@@ -24,6 +24,9 @@ data class SessionEntity(
 
 @Dao
 interface SessionDao {
+    @Query("SELECT * FROM sessions")
+    suspend fun all(): List<SessionEntity>
+
     @Query("SELECT * FROM sessions ORDER BY createdAt DESC")
     fun observeAll(): Flow<List<SessionEntity>>
 

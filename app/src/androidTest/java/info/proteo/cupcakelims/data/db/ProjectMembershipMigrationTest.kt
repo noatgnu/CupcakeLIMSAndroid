@@ -1,9 +1,18 @@
 package info.proteo.cupcakelims.data.db
 
+import android.content.Context
+import android.database.sqlite.SQLiteDatabase
 import androidx.room.testing.MigrationTestHelper
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import info.proteo.cupcakelims.session.data.PendingAnnotationFileStorage
+import java.io.File
+import java.io.IOException
+import java.util.UUID
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -13,6 +22,257 @@ import org.junit.runner.RunWith
 class ProjectMembershipMigrationTest {
     @get:Rule
     val helper = MigrationTestHelper(InstrumentationRegistry.getInstrumentation(), CupcakeDatabase::class.java)
+
+    @Test
+    fun unsupportedDowngradePreservesTheNewerSchemaAndOutbox() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val instanceId = "unsupported-downgrade-test"
+        val databaseName = "cupcake-$instanceId.db"
+        context.deleteDatabase(databaseName)
+        try {
+            helper.createDatabase(databaseName, 25).use { db ->
+                db.execSQL("PRAGMA user_version = 26")
+                db.execSQL(
+                    "INSERT INTO outbox (id, operationType, relatedClientId, status, retryCount, createdAt, sequence) " +
+                        "VALUES ('operation', 'CREATE_JOB', 'job', 'pending', 0, 1, 1)"
+                )
+            }
+            val room = CupcakeDatabaseProvider(context).databaseFor(instanceId)
+            try {
+                assertThrows(IllegalStateException::class.java) {
+                    room.openHelper.writableDatabase
+                }
+            } finally {
+                room.close()
+            }
+            SQLiteDatabase.openDatabase(
+                context.getDatabasePath(databaseName).path,
+                null,
+                SQLiteDatabase.OPEN_READONLY
+            ).use { db ->
+                assertEquals(26, db.version)
+                db.rawQuery("SELECT relatedClientId FROM outbox WHERE id = 'operation'", null).use { row ->
+                    assertTrue(row.moveToFirst())
+                    assertEquals("job", row.getString(0))
+                }
+            }
+        } finally {
+            context.deleteDatabase(databaseName)
+        }
+    }
+
+    @Test
+    fun everyHistoricalSchemaUpgradesThroughTheProductionProvider() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        for (version in 1..24) {
+            val instanceId = "historical-migration-$version-${UUID.randomUUID()}"
+            val databaseName = "cupcake-$instanceId.db"
+            context.deleteDatabase(databaseName)
+            try {
+                helper.createDatabase(databaseName, version).use { db ->
+                    db.execSQL(
+                        "INSERT INTO instance_metadata (id, isStaff, username, isForceOffline) VALUES (0, 0, 'offline-user', 1)"
+                    )
+                    if (version >= 2) {
+                        db.execSQL(
+                            "INSERT INTO outbox (id, operationType, relatedClientId, status, retryCount, createdAt, sequence) " +
+                                "VALUES ('operation', 'CREATE_JOB', 'job', 'pending', 0, 1, 1)"
+                        )
+                    }
+                    if (version in 19..22) {
+                        db.execSQL(
+                            "INSERT INTO time_keepers (serverId, sessionClientId, stepClientId, started, currentDuration, originalDuration) " +
+                                "VALUES (42, 'session', 'step', 1, 10, 60)"
+                        )
+                    }
+                }
+
+                val room = CupcakeDatabaseProvider(context).databaseFor(instanceId)
+                try {
+                    val db = room.openHelper.writableDatabase
+                    assertEquals("Schema starting at $version", 25, db.version)
+                    db.query("SELECT username, isForceOffline FROM instance_metadata WHERE id = 0").use { row ->
+                        assertTrue("Metadata starting at $version", row.moveToFirst())
+                        assertEquals("offline-user", row.getString(0))
+                        assertEquals(1, row.getInt(1))
+                    }
+                    if (version >= 2) {
+                        db.query("SELECT relatedClientId, status FROM outbox WHERE id = 'operation'").use { row ->
+                            assertTrue("Outbox starting at $version", row.moveToFirst())
+                            assertEquals("job", row.getString(0))
+                            assertEquals("pending", row.getString(1))
+                        }
+                    }
+                    if (version in 19..22) {
+                        db.query("SELECT clientId, sessionClientId, stepClientId, started, currentDuration, originalDuration FROM time_keepers WHERE serverId = 42").use { row ->
+                            assertTrue("Timer starting at $version", row.moveToFirst())
+                            assertEquals("legacy-time-keeper-42", row.getString(0))
+                            assertEquals("session", row.getString(1))
+                            assertEquals("step", row.getString(2))
+                            assertEquals(1, row.getInt(3))
+                            assertEquals(10, row.getInt(4))
+                            assertEquals(60, row.getInt(5))
+                        }
+                    }
+                } finally {
+                    room.close()
+                }
+            } finally {
+                context.deleteDatabase(databaseName)
+                context.getDatabasePath("$databaseName.generations").deleteRecursively()
+            }
+        }
+    }
+
+    @Test
+    fun stagedUpgradePreservesTheOldDatabaseAndAttachmentAndReopensThePublishedGeneration() {
+        withAttachmentFixture { context, instanceId, original, sourceAttachment, bytes ->
+            sourceAttachment.writeBytes(bytes)
+            val generations = original.resolveSibling("${original.name}.generations")
+
+            val first = CupcakeDatabaseProvider(context).databaseFor(instanceId)
+            try {
+                val database = first.openHelper.writableDatabase
+                assertEquals(25, database.version)
+                database.execSQL("UPDATE sessions SET name = 'Edited after upgrade' WHERE clientId = 'session'")
+                database.execSQL("UPDATE step_annotations SET pendingFileName = NULL WHERE clientId = 'annotation'")
+            } finally {
+                first.close()
+            }
+
+            assertOriginalSession(original)
+            assertArrayEquals(bytes, generations.resolve("recovery-24").resolve(sourceAttachment.name).readBytes())
+            assertArrayEquals(bytes, sourceAttachment.readBytes())
+            sourceAttachment.delete()
+            assertArrayEquals(bytes, generations.resolve("recovery-24").resolve(sourceAttachment.name).readBytes())
+
+            val reopened = CupcakeDatabaseProvider(context).databaseFor(instanceId)
+            try {
+                reopened.openHelper.writableDatabase.query("SELECT name FROM sessions WHERE clientId = 'session'").use { row ->
+                    assertTrue(row.moveToFirst())
+                    assertEquals("Edited after upgrade", row.getString(0))
+                }
+            } finally {
+                reopened.close()
+            }
+        }
+    }
+
+    @Test
+    fun stagedUpgradeIncludesCommitsInTheSourceWriteAheadLog() {
+        withAttachmentFixture { context, instanceId, original, sourceAttachment, bytes ->
+            sourceAttachment.writeBytes(bytes)
+            val cloneId = "$instanceId-wal"
+            val clone = context.getDatabasePath("cupcake-$cloneId.db")
+            val cloneWal = clone.resolveSibling("${clone.name}-wal")
+            try {
+                SQLiteDatabase.openDatabase(original.path, null, SQLiteDatabase.OPEN_READWRITE).use { writer ->
+                    assertTrue(writer.enableWriteAheadLogging())
+                    writer.rawQuery("PRAGMA wal_autocheckpoint = 0", null).use { it.moveToFirst() }
+                    writer.execSQL("UPDATE sessions SET name = 'Committed in WAL' WHERE clientId = 'session'")
+                    val originalWal = original.resolveSibling("${original.name}-wal")
+                    assertTrue(originalWal.length() > 32)
+                    original.copyTo(clone)
+                    originalWal.copyTo(cloneWal)
+                }
+
+                val upgraded = CupcakeDatabaseProvider(context).databaseFor(cloneId)
+                try {
+                    upgraded.openHelper.writableDatabase.query("SELECT name FROM sessions WHERE clientId = 'session'").use { row ->
+                        assertTrue(row.moveToFirst())
+                        assertEquals("Committed in WAL", row.getString(0))
+                    }
+                } finally {
+                    upgraded.close()
+                }
+            } finally {
+                context.deleteDatabase(clone.name)
+                clone.resolveSibling("${clone.name}.generations").deleteRecursively()
+            }
+        }
+    }
+
+    @Test
+    fun aFailedStagedMigrationLeavesTheSourceAndRecoveryAttachmentAvailable() {
+        withAttachmentFixture { context, instanceId, original, sourceAttachment, bytes ->
+            sourceAttachment.writeBytes(bytes)
+            val generations = original.resolveSibling("${original.name}.generations")
+
+            assertThrows(IOException::class.java) {
+                NotebookMigrationStorage(context).prepare(original, 25) { staged ->
+                    staged.writeText("interrupted migration")
+                    throw IOException("Simulated interrupted migration")
+                }
+            }
+
+            assertOriginalSession(original)
+            assertFalse(generations.resolve("25").exists())
+            assertArrayEquals(bytes, generations.resolve("recovery-24").resolve(sourceAttachment.name).readBytes())
+
+            val retry = CupcakeDatabaseProvider(context).databaseFor(instanceId)
+            try {
+                assertEquals(25, retry.openHelper.writableDatabase.version)
+            } finally {
+                retry.close()
+            }
+        }
+    }
+
+    @Test
+    fun aMissingPendingAttachmentBlocksPublicationAndAllowsRetry() {
+        withAttachmentFixture { context, instanceId, original, sourceAttachment, bytes ->
+            val room = CupcakeDatabaseProvider(context).databaseFor(instanceId)
+            try {
+                assertThrows(IOException::class.java) {
+                    room.openHelper.writableDatabase
+                }
+                assertOriginalSession(original)
+                assertFalse(original.resolveSibling("${original.name}.generations").resolve("25").exists())
+
+                sourceAttachment.writeBytes(bytes)
+                assertEquals(25, room.openHelper.writableDatabase.version)
+            } finally {
+                room.close()
+            }
+        }
+    }
+
+    private fun withAttachmentFixture(action: (Context, String, File, File, ByteArray) -> Unit) {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val instanceId = "staged-${UUID.randomUUID()}"
+        val databaseName = "cupcake-$instanceId.db"
+        val original = context.getDatabasePath(databaseName)
+        val pendingDirectory = PendingAnnotationFileStorage.directory(context).apply { mkdirs() }
+        val attachment = pendingDirectory.resolve("$instanceId.png")
+        try {
+            helper.createDatabase(databaseName, 24).use { db ->
+                db.execSQL(
+                    "INSERT INTO sessions (clientId, name, enabled, status, protocolServerIds, protocolClientIds, " +
+                        "isLocallyAuthored, createdAt) VALUES ('session', 'Local session', 0, 'draft', '[]', '[]', 1, 1)"
+                )
+                db.execSQL(
+                    "INSERT INTO step_annotations (clientId, sessionClientId, stepClientId, annotationText, annotationType, " +
+                        "pendingFileName, scratched, `order`, createdAt) VALUES ('annotation', 'session', 'step', '', 'image', ?, 0, 0, 1)",
+                    arrayOf(attachment.name)
+                )
+            }
+            action(context, instanceId, original, attachment, byteArrayOf(1, 3, 5, 7))
+        } finally {
+            context.deleteDatabase(databaseName)
+            original.resolveSibling("${original.name}.generations").deleteRecursively()
+            attachment.delete()
+        }
+    }
+
+    private fun assertOriginalSession(original: File) {
+        SQLiteDatabase.openDatabase(original.path, null, SQLiteDatabase.OPEN_READONLY).use { database ->
+            assertEquals(24, database.version)
+            database.rawQuery("SELECT name FROM sessions WHERE clientId = 'session'", null).use { row ->
+                assertTrue(row.moveToFirst())
+                assertEquals("Local session", row.getString(0))
+            }
+        }
+    }
 
     @Test
     fun upgradesExistingJobsSessionsAndOutbox() {

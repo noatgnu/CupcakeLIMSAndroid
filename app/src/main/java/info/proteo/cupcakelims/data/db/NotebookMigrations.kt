@@ -1,0 +1,54 @@
+package info.proteo.cupcakelims.data.db
+
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
+
+internal val projectMembershipMigration = object : Migration(24, 25) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE jobs ADD COLUMN projectId INTEGER")
+        db.execSQL("ALTER TABLE sessions ADD COLUMN projectIds TEXT NOT NULL DEFAULT '[]'")
+    }
+}
+
+internal val notebookMigrations = arrayOf(
+    migration(6, 7,
+        "ALTER TABLE jobs ADD COLUMN labGroupId INTEGER",
+        "ALTER TABLE jobs ADD COLUMN labGroupName TEXT",
+        "ALTER TABLE jobs ADD COLUMN staffUsernames TEXT NOT NULL DEFAULT '[]'"
+    ),
+    migration(15, 16,
+        "ALTER TABLE step_annotations ADD COLUMN pendingFileName TEXT",
+        "ALTER TABLE step_annotations ADD COLUMN annotationType TEXT NOT NULL DEFAULT 'text'",
+        "ALTER TABLE step_annotations ADD COLUMN fileUrl TEXT"
+    ),
+    migration(21, 22,
+        "ALTER TABLE jobs ADD COLUMN canEditStaffOnlyColumns INTEGER NOT NULL DEFAULT 0"
+    ),
+    migration(22, 23,
+        "ALTER TABLE outbox ADD COLUMN payloadJson TEXT",
+        "CREATE TABLE IF NOT EXISTS `time_keepers_migrating` (`clientId` TEXT NOT NULL, `serverId` INTEGER, `sessionClientId` TEXT NOT NULL, `stepClientId` TEXT, `started` INTEGER NOT NULL, `startTime` TEXT, `currentDuration` INTEGER NOT NULL, `originalDuration` INTEGER NOT NULL, PRIMARY KEY(`clientId`))",
+        "INSERT INTO time_keepers_migrating (clientId, serverId, sessionClientId, stepClientId, started, startTime, currentDuration, originalDuration) SELECT 'legacy-time-keeper-' || serverId, serverId, sessionClientId, stepClientId, started, startTime, currentDuration, originalDuration FROM time_keepers",
+        "DROP TABLE time_keepers",
+        "ALTER TABLE time_keepers_migrating RENAME TO time_keepers",
+        "CREATE TABLE IF NOT EXISTS `cached_metadata_tables` (`cacheKey` TEXT NOT NULL, `tableId` INTEGER NOT NULL, `payloadJson` TEXT NOT NULL, PRIMARY KEY(`cacheKey`))",
+        "CREATE TABLE IF NOT EXISTS `favourite_metadata_options` (`clientId` TEXT NOT NULL, `serverId` INTEGER, `name` TEXT NOT NULL, `type` TEXT NOT NULL, `value` TEXT, `displayValue` TEXT, `userId` INTEGER, `userUsername` TEXT, `labGroupId` INTEGER, `labGroupName` TEXT, `isGlobal` INTEGER NOT NULL, `pendingDeletion` INTEGER NOT NULL, PRIMARY KEY(`clientId`))"
+    ),
+    migration(23, 24,
+        "ALTER TABLE reagent_actions ADD COLUMN sessionServerId INTEGER",
+        "ALTER TABLE reagent_actions ADD COLUMN stepServerId INTEGER",
+        "ALTER TABLE reagent_actions ADD COLUMN stepReagentServerId INTEGER",
+        "ALTER TABLE storage_locations ADD COLUMN accessLabGroupsCsv TEXT NOT NULL DEFAULT ''",
+        "ALTER TABLE storage_locations ADD COLUMN pngBase64 TEXT",
+        "ALTER TABLE stored_reagents ADD COLUMN accessLabGroupsCsv TEXT NOT NULL DEFAULT ''",
+        "ALTER TABLE stored_reagents ADD COLUMN accessAll INTEGER NOT NULL DEFAULT 0",
+        "ALTER TABLE stored_reagents ADD COLUMN accessUsersCsv TEXT NOT NULL DEFAULT ''",
+        "ALTER TABLE stored_reagents ADD COLUMN pngBase64 TEXT"
+    ),
+    projectMembershipMigration
+)
+
+private fun migration(from: Int, to: Int, vararg statements: String): Migration = object : Migration(from, to) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        statements.forEach { db.execSQL(it) }
+    }
+}

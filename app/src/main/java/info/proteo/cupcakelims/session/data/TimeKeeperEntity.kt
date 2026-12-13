@@ -26,6 +26,9 @@ interface TimeKeeperDao {
     @Query("SELECT * FROM time_keepers WHERE sessionClientId = :sessionClientId")
     fun observeForSession(sessionClientId: String): Flow<List<TimeKeeperEntity>>
 
+    @Query("SELECT * FROM time_keepers")
+    suspend fun all(): List<TimeKeeperEntity>
+
     @Query("SELECT * FROM time_keepers WHERE sessionClientId = :sessionClientId")
     suspend fun getForSession(sessionClientId: String): List<TimeKeeperEntity>
 

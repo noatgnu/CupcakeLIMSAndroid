@@ -39,7 +39,7 @@ class ApiClientProvider @Inject constructor(
 
         val retrofit = Retrofit.Builder()
             .baseUrl(normalized)
-            .client(okHttpClient)
+            .callFactory(IdempotencyKey.callFactory(okHttpClient))
             .addConverterFactory(json.asConverterFactory("application/json".toMediaType()))
             .build()
         cachedRetrofit = retrofit

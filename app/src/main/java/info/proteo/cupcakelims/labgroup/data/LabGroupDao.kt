@@ -10,6 +10,9 @@ interface LabGroupDao {
     @Query("SELECT * FROM lab_groups ORDER BY name ASC")
     fun observeAll(): Flow<List<LabGroupEntity>>
 
+    @Query("SELECT * FROM lab_groups")
+    suspend fun all(): List<LabGroupEntity>
+
     @Query("SELECT * FROM lab_groups WHERE serverId = :serverId")
     fun observeByServerId(serverId: Long): Flow<LabGroupEntity?>
 

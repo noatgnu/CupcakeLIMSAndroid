@@ -167,3 +167,16 @@ data class WearBenchTileSummary(
     val timerPresetSeconds: Int? = null,
     val pendingActionCount: Int = 0
 )
+
+@Serializable
+data class WearBenchActiveTimer(
+    val sessionClientId: String,
+    val sessionName: String,
+    val stepClientId: String,
+    val stepNumber: Int,
+    val totalSteps: Int,
+    val sectionTitle: String,
+    val remainingSeconds: Int,
+    val endEpochMs: Long,
+    val presetDurationSeconds: Int
+)

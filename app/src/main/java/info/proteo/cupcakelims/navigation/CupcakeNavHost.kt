@@ -57,6 +57,7 @@ import info.proteo.cupcakelims.protocol.ui.ProtocolsTwoPane
 import info.proteo.cupcakelims.protocol.ui.SectionDetailScreen
 import info.proteo.cupcakelims.settings.ui.AccountSettingsScreen
 import info.proteo.cupcakelims.settings.ui.AppearanceSettingsScreen
+import info.proteo.cupcakelims.settings.ui.BackupSettingsScreen
 import info.proteo.cupcakelims.settings.ui.TranscriptionSettingsScreen
 import info.proteo.cupcakelims.settings.ui.DeviceTokensScreen
 import info.proteo.cupcakelims.protocolsio.ui.ProtocolsIOAccountSettingsScreen
@@ -125,7 +126,14 @@ fun CupcakeNavHost(
             )
         }
 
-        composable<LoginRoute> {
+        composable<LoginRoute> { entry ->
+            val instanceId = entry.toRoute<LoginRoute>().instanceId
+            if (!notebookIsOpen(
+                    key = instanceId,
+                    onChooseNotebook = { navController.navigateAndClear(InstanceListRoute) },
+                    inspect = { it.inspectNotebook(instanceId) }
+                )
+            ) return@composable
             LoginScreen(
                 onSignedIn = { navController.navigateAndClear(HomeRoute) },
                 onSwitchInstance = { navController.navigateAndClear(InstanceListRoute) }
@@ -133,6 +141,11 @@ fun CupcakeNavHost(
         }
 
         composable<HomeRoute> {
+            if (!notebookIsOpen(
+                    onChooseNotebook = { navController.navigateAndClear(InstanceListRoute) },
+                    inspect = AppStartViewModel::inspectActiveNotebook
+                )
+            ) return@composable
             MainTabsScreen(
                 onSwitchInstance = { navController.navigateAndClear(InstanceListRoute) },
                 onSignedOut = { navController.navigateAndClear(InstanceListRoute) },
@@ -174,6 +187,7 @@ fun CupcakeNavHost(
                 onOpenApiTokens = { navController.navigate(DeviceTokensRoute) },
                 onOpenProtocolsIOAccount = { navController.navigate(ProtocolsIOAccountSettingsRoute) },
                 onOpenAppearance = { navController.navigate(AppearanceSettingsRoute) },
+                onOpenBackupSettings = { navController.navigate(BackupSettingsRoute) },
                 onOpenTranscription = { navController.navigate(TranscriptionSettingsRoute) },
                 referenceDataProgress = {
                     if (referenceData.isPreparingPreload || referenceData.importingTypeKey != null) {
@@ -439,6 +453,13 @@ fun CupcakeNavHost(
             MetadataSettingsScreen(
                 onBack = { navController.popBackStack() },
                 onOpenOfflineData = { navController.navigate(OfflineOntologyDataRoute) }
+            )
+        }
+        composable<BackupSettingsRoute> {
+            BackupSettingsScreen(
+                onBack = { navController.popBackStack() },
+                onSwitchToRestored = { navController.navigateAndClear(HomeRoute) },
+                onLeaveRestored = { navController.navigateAndClear(InstanceListRoute) }
             )
         }
         composable<FavouritesManagementRoute> {

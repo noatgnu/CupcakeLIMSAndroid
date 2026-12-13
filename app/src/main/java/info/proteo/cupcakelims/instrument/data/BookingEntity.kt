@@ -38,6 +38,9 @@ interface BookingDao {
     @Query("SELECT * FROM instrument_bookings WHERE instrumentServerId = :instrumentServerId ORDER BY timeStarted DESC")
     fun observeForInstrument(instrumentServerId: Long): Flow<List<BookingEntity>>
 
+    @Query("SELECT * FROM instrument_bookings")
+    suspend fun all(): List<BookingEntity>
+
     @Query("SELECT * FROM instrument_bookings WHERE clientId = :clientId")
     suspend fun getByClientId(clientId: String): BookingEntity?
 

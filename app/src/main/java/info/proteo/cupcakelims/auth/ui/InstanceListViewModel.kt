@@ -5,6 +5,7 @@ import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import info.proteo.cupcakelims.auth.data.InstanceRepository
 import info.proteo.cupcakelims.core.storage.KnownInstance
+import info.proteo.cupcakelims.data.backup.RestoredNotebookSummary
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -21,6 +22,9 @@ class InstanceListViewModel @Inject constructor(
     val knownInstances: StateFlow<List<KnownInstance>> = instanceRepository.knownInstances
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
+    val restoredNotebooks: StateFlow<List<RestoredNotebookSummary>> = instanceRepository.restoredNotebooks
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
     fun selectInstance(instance: KnownInstance, onNeedsLogin: () -> Unit, onSignedIn: () -> Unit) {
         viewModelScope.launch {
             instanceRepository.switchToInstance(instance)
@@ -28,6 +32,13 @@ class InstanceListViewModel @Inject constructor(
                 instanceRepository.deviceTokenFor(instance.id) != null
             }
             if (hasToken) onSignedIn() else onNeedsLogin()
+        }
+    }
+
+    fun selectRestoredNotebook(notebook: RestoredNotebookSummary, onOpened: () -> Unit) {
+        viewModelScope.launch {
+            instanceRepository.switchToRestoredNotebook(notebook)
+            onOpened()
         }
     }
 
@@ -40,5 +51,9 @@ class InstanceListViewModel @Inject constructor(
 
     fun removeInstance(instance: KnownInstance) {
         viewModelScope.launch { instanceRepository.removeInstance(instance) }
+    }
+
+    fun removeRestoredNotebook(notebook: RestoredNotebookSummary) {
+        viewModelScope.launch { instanceRepository.removeRestoredNotebook(notebook) }
     }
 }

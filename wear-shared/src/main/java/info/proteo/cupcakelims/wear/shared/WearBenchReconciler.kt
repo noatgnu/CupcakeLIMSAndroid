@@ -243,6 +243,43 @@ object WearBenchReconciler {
             pendingActionCount = pendingActionCount
         )
     }
+
+    fun activeRunningTimer(
+        snapshot: WearBenchSnapshot?,
+        nowEpochMs: Long
+    ): WearBenchActiveTimer? {
+        if (snapshot == null || snapshot.sessions.isEmpty()) return null
+
+        fun buildActive(session: WearBenchSession, step: WearBenchStep): WearBenchActiveTimer? {
+            val preset = step.presetDurationSeconds?.takeIf { it > 0 } ?: return null
+            val timer = step.timer ?: return null
+            if (!timer.started) return null
+            val remaining = timer.remainingSeconds(nowEpochMs)
+            if (remaining <= 0) return null
+            return WearBenchActiveTimer(
+                sessionClientId = session.sessionClientId,
+                sessionName = session.name,
+                stepClientId = step.stepClientId,
+                stepNumber = step.stepNumber,
+                totalSteps = maxOf(1, session.steps.size),
+                sectionTitle = step.sectionTitle,
+                remainingSeconds = remaining,
+                endEpochMs = nowEpochMs + remaining * 1000L,
+                presetDurationSeconds = preset
+            )
+        }
+
+        for (session in snapshot.sessions) {
+            if (session.steps.isEmpty()) continue
+            val idx = session.activeStepIndex.coerceIn(0, session.steps.lastIndex)
+            buildActive(session, session.steps[idx])?.let { return it }
+        }
+
+        val candidates = snapshot.sessions.flatMap { session ->
+            session.steps.mapNotNull { step -> buildActive(session, step) }
+        }
+        return candidates.minByOrNull { it.remainingSeconds }
+    }
 }
 
 @Serializable

@@ -1,0 +1,539 @@
+package info.proteo.cupcakelims.data.backup
+
+import androidx.room.Room
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import info.proteo.cupcakelims.data.db.CupcakeDatabase
+import info.proteo.cupcakelims.data.db.CupcakeDatabaseProvider
+import info.proteo.cupcakelims.data.db.InstanceMetadataEntity
+import info.proteo.cupcakelims.data.db.NotebookRecoveryArchive
+import info.proteo.cupcakelims.data.db.NotebookRecoveryImport
+import info.proteo.cupcakelims.data.sync.OutboxEntity
+import info.proteo.cupcakelims.data.sync.OutboxOperationType
+import info.proteo.cupcakelims.instrument.data.BookingEntity
+import info.proteo.cupcakelims.instrument.data.InstrumentEntity
+import info.proteo.cupcakelims.job.data.JobEntity
+import info.proteo.cupcakelims.labgroup.data.LabGroupEntity
+import info.proteo.cupcakelims.metadata.data.CachedMetadataTableEntity
+import info.proteo.cupcakelims.metadata.data.FavouriteMetadataOptionEntity
+import info.proteo.cupcakelims.metadata.data.MetadataColumnDto
+import info.proteo.cupcakelims.metadata.data.MetadataTableDto
+import info.proteo.cupcakelims.project.data.ProjectEntity
+import info.proteo.cupcakelims.protocol.data.ProtocolEntity
+import info.proteo.cupcakelims.protocol.data.ProtocolRatingEntity
+import info.proteo.cupcakelims.protocol.data.ProtocolSectionEntity
+import info.proteo.cupcakelims.protocol.data.ProtocolStepEntity
+import info.proteo.cupcakelims.protocol.data.StepReagentEntity
+import info.proteo.cupcakelims.session.data.PendingAnnotationFileStorage
+import info.proteo.cupcakelims.session.data.SessionEntity
+import info.proteo.cupcakelims.session.data.StepAnnotationEntity
+import info.proteo.cupcakelims.session.data.TimeKeeperEntity
+import info.proteo.cupcakelims.storage.data.ReagentActionEntity
+import info.proteo.cupcakelims.storage.data.StorageLocationEntity
+import info.proteo.cupcakelims.storage.data.StoredReagentEntity
+import java.io.File
+import java.nio.ByteBuffer
+import java.util.UUID
+import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
+import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+
+@RunWith(AndroidJUnit4::class)
+class NotebookBackupRestoreTest {
+    private val json = Json { ignoreUnknownKeys = true }
+
+    @Test
+    fun exportsAndRestoresCompleteNotebookOfflineWithIsolatedAttachmentsAndZeroLiveOutbox() = runBlocking {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val sourceInstanceId = "restore-src-${UUID.randomUUID()}"
+        val provider = CupcakeDatabaseProvider(context)
+        val sourceDb = provider.databaseFor(sourceInstanceId)
+        val sourceContextKey = PendingAnnotationFileStorage.contextKey(sourceInstanceId)
+        val storage = PendingAnnotationFileStorage(context)
+        val restoreDbDir = File(context.cacheDir, "restore-e2e-${UUID.randomUUID()}").apply { mkdirs() }
+
+        val photoId = UUID.randomUUID().toString()
+        val excludedId = UUID.randomUUID().toString()
+        val photoBytes = byteArrayOf(0xff.toByte(), 0xd8.toByte(), 1, 2, 3, 0xff.toByte(), 0xd9.toByte())
+        val photoFileName = storage.persist(photoBytes, photoId, "jpg", sourceContextKey)
+
+        var stagedExport: NotebookBackupExport.StagedExport? = null
+        var restoredContextKey: String? = null
+        try {
+            sourceDb.instanceMetadataDao().upsert(
+                InstanceMetadataEntity(
+                    id = 0,
+                    currentUserId = 42L,
+                    isStaff = true,
+                    baseUrlString = "https://lab.example.org",
+                    username = "researcher",
+                    email = "researcher@example.org",
+                    isForceOffline = false
+                )
+            )
+
+            val projectId = UUID.randomUUID().toString()
+            sourceDb.projectDao().upsert(ProjectEntity(projectId, 7L, "Cohort Alpha", "Benchmark", 1, 1_700_000_000_000L))
+            sourceDb.labGroupDao().upsert(LabGroupEntity(10L, "Core Lab"))
+            sourceDb.labGroupDao().upsert(LabGroupEntity(11L, "Analytical Unit", parentGroupId = 10L))
+            sourceDb.storageLocationDao().upsert(StorageLocationEntity(100L, "Freezer -80C", "freezer"))
+            sourceDb.storageLocationDao().upsert(StorageLocationEntity(101L, "Shelf B", "shelf", parentId = 100L))
+
+            val protocolId = UUID.randomUUID().toString()
+            val sectionId = UUID.randomUUID().toString()
+            val stepId = UUID.randomUUID().toString()
+            sourceDb.protocolDao().upsert(ProtocolEntity(protocolId, 12L, "Sample Prep", "Standard prep", true, false, 1_700_000_000_000L, 1_700_000_000_000L))
+            sourceDb.protocolSectionDao().upsert(ProtocolSectionEntity(sectionId, 21L, protocolId, "Lysis", 0, 300))
+            sourceDb.protocolStepDao().upsert(ProtocolStepEntity(stepId, 31L, sectionId, "Add lysis buffer", 0, 180))
+            sourceDb.protocolRatingDao().upsert(ProtocolRatingEntity(12L, 40L, 3, 4))
+
+            val stepReagentId = UUID.randomUUID().toString()
+            sourceDb.stepReagentDao().upsert(StepReagentEntity(stepReagentId, 22L, stepId, 20L, "Lysis Buffer", "mL", 2.5, true, 1.5))
+
+            val storedReagentId = UUID.randomUUID().toString()
+            sourceDb.storedReagentDao().upsert(
+                StoredReagentEntity(
+                    clientId = storedReagentId,
+                    serverId = 200L,
+                    storageLocationServerId = 101L,
+                    reagentServerId = 20L,
+                    reagentName = "Lysis Buffer",
+                    reagentUnit = "mL",
+                    quantity = 50.0,
+                    currentQuantity = 47.5,
+                    barcode = "BUF-001",
+                    createdAt = 1_700_000_000_000L
+                )
+            )
+            sourceDb.reagentActionDao().upsert(
+                ReagentActionEntity(
+                    clientId = UUID.randomUUID().toString(),
+                    serverId = 201L,
+                    storedReagentClientId = storedReagentId,
+                    actionType = "reserve",
+                    quantity = 2.5,
+                    notes = "Bench reservation",
+                    createdAt = 1_700_000_001_000L
+                )
+            )
+
+            sourceDb.instrumentDao().upsert(InstrumentEntity(300L, "Analytical Balance A", "0.1 mg", true, true))
+            sourceDb.bookingDao().upsert(
+                BookingEntity(UUID.randomUUID().toString(), 301L, 300L, 1_700_000_000_000L, 1_700_003_600_000L, "Weighing", false, true, 1_700_000_000_000L)
+            )
+            val jobId = UUID.randomUUID().toString()
+            sourceDb.jobDao().upsert(
+                JobEntity(jobId, 303L, "Run 1", "analysis", "submitted", labGroupId = 11L, metadataTableId = 400L, createdAt = 1_700_000_000_000L, updatedAt = 1_700_000_000_000L, projectId = 7L)
+            )
+
+            val metadataDto = MetadataTableDto(
+                id = 400L,
+                name = "Sample Sheet",
+                sampleCount = 3,
+                columns = listOf(
+                    MetadataColumnDto(401L, "characteristics[organism]", "Organism", "characteristics", 0, "Homo sapiens"),
+                    MetadataColumnDto(-1L, "comment[note]", "Note", "comment", 1, "Offline draft")
+                ),
+                canEdit = true,
+                shareToken = "secret-must-not-export"
+            )
+            sourceDb.cachedMetadataTableDao().upsert(
+                CachedMetadataTableEntity("table:400", 400L, json.encodeToString(metadataDto))
+            )
+            sourceDb.favouriteMetadataOptionDao().upsert(
+                FavouriteMetadataOptionEntity(UUID.randomUUID().toString(), 403L, "Organism", "characteristics", "Homo sapiens", "Human")
+            )
+
+            val sessionId = UUID.randomUUID().toString()
+            sourceDb.sessionDao().upsert(
+                SessionEntity(sessionId, 50L, "Bench Session 1", true, "active", listOf(12L), listOf(protocolId), false, 1_700_000_000_000L, listOf(7L))
+            )
+            sourceDb.stepAnnotationDao().upsert(
+                StepAnnotationEntity(photoId, null, sessionId, stepId, "Gel band photo", "image", photoFileName, null, null, false, 0, 1_700_000_002_000L)
+            )
+            sourceDb.stepAnnotationDao().upsert(
+                StepAnnotationEntity(excludedId, 500L, sessionId, stepId, "Server image", "image", null, "https://lab.example.org/img.jpg", null, false, 1, 1_700_000_003_000L)
+            )
+            sourceDb.timeKeeperDao().upsert(
+                TimeKeeperEntity(UUID.randomUUID().toString(), 700L, sessionId, stepId, true, "2026-12-13T10:05:00Z", 120, 180)
+            )
+            sourceDb.outboxDao().insert(
+                OutboxEntity(UUID.randomUUID().toString(), OutboxOperationType.CREATE_FILE_ANNOTATION.wireValue, photoId, null, "pending", 0, null, 1_700_000_004_000L, 1L)
+            )
+            sourceDb.outboxDao().insert(
+                OutboxEntity(UUID.randomUUID().toString(), OutboxOperationType.DELETE_STORED_REAGENT.wireValue, storedReagentId, "200", "failed", 2, "Local diagnostic", 1_700_000_005_000L, 2L)
+            )
+
+            val observedStages = mutableListOf<NotebookBackupExport.Stage>()
+            stagedExport = NotebookBackupExport.prepareVerified(
+                context = context,
+                database = sourceDb,
+                attachmentContextKey = sourceContextKey,
+                allowLegacyAttachmentFallback = false,
+                passphrase = "correct horse battery staple",
+                appVersion = "1.0.0",
+                onStage = { observedStages.add(it) }
+            )
+            assertEquals(
+                listOf(
+                    NotebookBackupExport.Stage.Snapshotting,
+                    NotebookBackupExport.Stage.Encrypting,
+                    NotebookBackupExport.Stage.Verifying
+                ),
+                observedStages
+            )
+
+            val restored = NotebookBackupRestore.restore(
+                context = context,
+                backupFile = stagedExport.archiveFile,
+                passphrase = "correct horse battery staple",
+                databaseDirectory = restoreDbDir
+            )
+            restoredContextKey = PendingAnnotationFileStorage.contextKey(restored.metadata.summary.storageKey)
+
+            assertEquals("Restored lab.example.org", restored.metadata.label)
+            assertEquals(NotebookBackupPayload.Platform.Android, restored.metadata.sourcePlatform)
+            assertEquals("https://lab.example.org", restored.metadata.sourceBaseUrl)
+            assertEquals("researcher", restored.metadata.sourceUsername)
+            assertEquals(listOf(excludedId), restored.metadata.excludedAttachmentIds)
+            assertEquals(2, restored.metadata.pausedPendingOperations.size)
+            assertTrue(restored.metadata.pausedPendingOperations.all { it.dispatch == PortablePendingOperationV1.Dispatch.Paused })
+            assertEquals(restored.metadata, RestoredNotebookMetadata.load(restored.databaseFile))
+
+            storage.removeContext(sourceContextKey)
+
+            val restoredDb = Room.databaseBuilder(context, CupcakeDatabase::class.java, restored.databaseFile.absolutePath).build()
+            try {
+                assertTrue(restoredDb.outboxDao().fetchPending().isEmpty())
+                val meta = restoredDb.instanceMetadataDao().get()!!
+                assertTrue(meta.isForceOffline)
+                assertEquals("https://lab.example.org", meta.baseUrlString)
+                assertEquals(1, restoredDb.projectDao().all().size)
+                assertEquals(2, restoredDb.labGroupDao().all().size)
+                assertEquals(2, restoredDb.storageLocationDao().getAll().size)
+                assertEquals(1, restoredDb.storedReagentDao().getAll().size)
+                assertEquals(1, restoredDb.reagentActionDao().all().size)
+                assertEquals(1, restoredDb.instrumentDao().all().size)
+                assertEquals(1, restoredDb.bookingDao().all().size)
+                assertEquals(1, restoredDb.jobDao().all().size)
+                assertEquals(1, restoredDb.protocolDao().allWithSectionsAndSteps().size)
+                assertEquals(1, restoredDb.protocolRatingDao().all().size)
+                assertEquals(1, restoredDb.stepReagentDao().all().size)
+                assertEquals(1, restoredDb.sessionDao().all().size)
+                assertEquals(2, restoredDb.stepAnnotationDao().all().size)
+                assertEquals(1, restoredDb.timeKeeperDao().all().size)
+                assertEquals(1, restoredDb.favouriteMetadataOptionDao().getAll().size)
+
+                val restoredTable = restoredDb.cachedMetadataTableDao().getAll().single()
+                val restoredDto = json.decodeFromString<MetadataTableDto>(restoredTable.payloadJson)
+                assertEquals(null, restoredDto.shareToken)
+                assertTrue(restoredDto.columns.any { it.id == -1L && it.value == "Offline draft" })
+
+                val restoredPhotoAnn = restoredDb.stepAnnotationDao().getByClientId(photoId)!!
+                val restoredPhotoFile = storage.file(
+                    restoredPhotoAnn.pendingFileName!!,
+                    restoredContextKey,
+                    allowLegacyFallback = false
+                )
+                assertTrue(restoredPhotoFile.isFile)
+                assertArrayEquals(photoBytes, restoredPhotoFile.readBytes())
+            } finally {
+                restoredDb.close()
+            }
+        } finally {
+            stagedExport?.discard()
+            storage.removeContext(sourceContextKey)
+            restoredContextKey?.let(storage::removeContext)
+            sourceDb.close()
+            context.deleteDatabase("cupcake-$sourceInstanceId.db")
+            restoreDbDir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun restoresAppleExportedCrossPlatformBackupAndRejectsInvalidInputs() = runBlocking {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val tempRoot = File(context.cacheDir, "restore-xplat-${UUID.randomUUID()}").apply { mkdirs() }
+        val restoreDbDir = File(tempRoot, "databases").apply { mkdirs() }
+        var restoredContextKey: String? = null
+        try {
+            val protoId = UUID.randomUUID().toString()
+            val secId = UUID.randomUUID().toString()
+            val stepId = UUID.randomUUID().toString()
+            val sessId = UUID.randomUUID().toString()
+            val photoId = UUID.randomUUID().toString()
+            val sessionNoteId = UUID.randomUUID().toString()
+            val instId = PortableInstrumentRecordV1.localId(300L)
+            val usageId = UUID.randomUUID().toString()
+            val photoBytes = byteArrayOf(0x89.toByte(), 0x50, 0x4e, 0x47, 1, 2, 3)
+
+            val provFile = File(tempRoot, "prov.ndjson").apply {
+                writeText("""{"id":"${PortableNotebookProvenanceRecordV1.canonicalId}","baseUrl":"https://apple-lab.example.org","username":"appleuser","isStaff":false}""" + "\n")
+            }
+            val protoFile = File(tempRoot, "proto.ndjson").apply {
+                writeText("""{"id":"$protoId","title":"Apple Protocol","enabled":true,"isLocallyAuthored":true,"createdAtUnixMs":1700000000000,"updatedAtUnixMs":1700000000000,"source":{},"sections":[{"id":"$secId","order":0,"steps":[{"id":"$stepId","description":"Mix gently","order":0,"durationSeconds":90}]}]}""" + "\n")
+            }
+            val sessFile = File(tempRoot, "sess.ndjson").apply {
+                writeText("""{"id":"$sessId","name":"Apple Bench Run","enabled":true,"status":"active","createdAtUnixMs":1700000000000,"protocolIds":["$protoId"],"source":{"protocolServerIds":[]}}""" + "\n")
+            }
+            val annFile = File(tempRoot, "ann.ndjson").apply {
+                writeText(
+                    """{"id":"$photoId","sessionId":"$sessId","stepId":"$stepId","annotationType":"image","text":"Apple step photo","order":0,"scratched":false,"createdAtUnixMs":1700000001000,"attachment":{"id":"$photoId","origin":"pendingLocal","fileExtension":"png"}}""" + "\n" +
+                        """{"id":"$sessionNoteId","sessionId":"$sessId","annotationType":"text","text":"Apple session-level note","order":1,"scratched":false,"createdAtUnixMs":1700000002000}""" + "\n"
+                )
+            }
+            val instFile = File(tempRoot, "inst.ndjson").apply {
+                writeText("""{"id":"$instId","sourceServerId":"300","name":"Bench pH Meter","enabled":true,"acceptsBookings":true,"allowOverlappingBookings":false,"maintenanceOverdue":false}""" + "\n")
+            }
+            val usageFile = File(tempRoot, "usage.ndjson").apply {
+                writeText("""{"id":"$usageId","instrumentId":"$instId","instrumentServerId":"300","instrumentName":"Bench pH Meter","timeStartedIso":"2026-12-13T10:00:00Z","description":"Calibration","approved":true,"maintenance":false}""" + "\n")
+            }
+            val maintFile = File(tempRoot, "maint.ndjson").apply {
+                writeText("""{"id":"${UUID.randomUUID()}","sourceServerId":"901","instrumentId":"$instId","instrumentServerId":"300","instrumentName":"Bench pH Meter","maintenanceType":"calibration","status":"completed","isTemplate":false}""" + "\n")
+            }
+            val pendingFile = File(tempRoot, "pending.ndjson").apply {
+                writeText("""{"id":"${UUID.randomUUID()}","sourcePlatform":"apple","operation":"createStepImageAnnotation","targetKind":"local","relatedId":"$photoId","sourceState":"pending","dispatch":"paused","retryCount":0,"createdAtUnixMs":1700000001000,"sequence":"1"}""" + "\n")
+            }
+            val photoFile = File(tempRoot, "$photoId.bin").apply { writeBytes(photoBytes) }
+
+            val payload = File(tempRoot, "apple.payload")
+            val backup = File(tempRoot, "apple.cupcakebackup")
+            NotebookBackupPayload.write(
+                NotebookBackupPayload.Metadata(NotebookBackupPayload.Platform.Apple, "1.0.0", "1.0.0", emptyList()),
+                listOf(
+                    NotebookBackupPayload.Source(NotebookBackupPayload.EntryKind.Records, "notebook_provenance", provFile),
+                    NotebookBackupPayload.Source(NotebookBackupPayload.EntryKind.Records, "protocols", protoFile),
+                    NotebookBackupPayload.Source(NotebookBackupPayload.EntryKind.Records, "sessions", sessFile),
+                    NotebookBackupPayload.Source(NotebookBackupPayload.EntryKind.Records, "annotations", annFile),
+                    NotebookBackupPayload.Source(NotebookBackupPayload.EntryKind.Records, "instruments", instFile),
+                    NotebookBackupPayload.Source(NotebookBackupPayload.EntryKind.Records, "instrument_usages", usageFile),
+                    NotebookBackupPayload.Source(NotebookBackupPayload.EntryKind.Records, "maintenance_logs", maintFile),
+                    NotebookBackupPayload.Source(NotebookBackupPayload.EntryKind.Records, "pending_operations", pendingFile),
+                    NotebookBackupPayload.Source(NotebookBackupPayload.EntryKind.Attachment, photoId, photoFile)
+                ),
+                payload
+            )
+            NotebookBackupEnvelope.encrypt(payload, backup, "apple-to-android-pass")
+
+            val restored = NotebookBackupRestore.restore(context, backup, "apple-to-android-pass", restoreDbDir)
+            restoredContextKey = PendingAnnotationFileStorage.contextKey(restored.metadata.summary.storageKey)
+            assertEquals(NotebookBackupPayload.Platform.Apple, restored.metadata.sourcePlatform)
+            assertEquals("Restored apple-lab.example.org", restored.metadata.label)
+            assertEquals(1, restored.metadata.pausedPendingOperations.size)
+
+            val db = Room.databaseBuilder(context, CupcakeDatabase::class.java, restored.databaseFile.absolutePath).build()
+            try {
+                assertTrue(db.outboxDao().fetchPending().isEmpty())
+                assertEquals(1, db.sessionDao().all().size)
+                assertEquals(2, db.stepAnnotationDao().all().size)
+                val restoredBooking = db.bookingDao().all().single()
+                assertTrue(restoredBooking.timeStarted > 0L)
+                val restoredPhoto = db.stepAnnotationDao().getByClientId(photoId)!!
+                val photoOnDisk = PendingAnnotationFileStorage(context).file(
+                    restoredPhoto.pendingFileName!!,
+                    restoredContextKey,
+                    allowLegacyFallback = false
+                )
+                assertArrayEquals(photoBytes, photoOnDisk.readBytes())
+            } finally {
+                db.close()
+            }
+
+            val emptyDir = File(tempRoot, "empty-reject-dir").apply { mkdirs() }
+            val wrongPassError = runCatching {
+                NotebookBackupRestore.restore(context, backup, "wrong-pass", emptyDir)
+            }.exceptionOrNull()
+            assertEquals(
+                NotebookBackupRestore.Failure.AuthenticationFailed,
+                (wrongPassError as? NotebookBackupRestore.RestoreException)?.failure
+            )
+            assertTrue(emptyDir.listFiles().orEmpty().isEmpty())
+
+            val futureManifest = """{"entries":[],"metadata":{"appVersion":"2.0","excludedAttachments":[],"platform":"apple","schemaVersion":"2.0.0"},"recordSchemaVersion":2,"version":1}"""
+                .encodeToByteArray()
+            val futurePayload = File(tempRoot, "future.payload").apply {
+                writeBytes(
+                    "CUPPAY01".encodeToByteArray() +
+                        ByteBuffer.allocate(4).putInt(futureManifest.size).array() +
+                        futureManifest
+                )
+            }
+            val futureBackup = File(tempRoot, "future.cupcakebackup")
+            NotebookBackupEnvelope.encrypt(futurePayload, futureBackup, "pass")
+            val versionError = runCatching {
+                NotebookBackupRestore.restore(context, futureBackup, "pass", emptyDir)
+            }.exceptionOrNull()
+            assertEquals(
+                NotebookBackupRestore.Failure.UnsupportedVersion,
+                (versionError as? NotebookBackupRestore.RestoreException)?.failure
+            )
+            assertTrue(emptyDir.listFiles().orEmpty().isEmpty())
+        } finally {
+            restoredContextKey?.let { PendingAnnotationFileStorage(context).removeContext(it) }
+            tempRoot.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun bundlesPreDownloadedSyncedServerAttachmentsAndFallsBackToExcludedOnFailure() = runBlocking {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val sourceInstanceId = "synced-dl-src-${UUID.randomUUID()}"
+        val provider = CupcakeDatabaseProvider(context)
+        val sourceDb = provider.databaseFor(sourceInstanceId)
+        val sourceContextKey = PendingAnnotationFileStorage.contextKey(sourceInstanceId)
+        val restoreDbDir = File(context.cacheDir, "restore-dl-${UUID.randomUUID()}").apply { mkdirs() }
+
+        val protoId = UUID.randomUUID().toString()
+        val secId = UUID.randomUUID().toString()
+        val stepId = UUID.randomUUID().toString()
+        val sessId = UUID.randomUUID().toString()
+        val downloadableId = UUID.randomUUID().toString()
+        val unavailableId = UUID.randomUUID().toString()
+        val serverPhotoBytes = byteArrayOf(0xff.toByte(), 0xd8.toByte(), 0xaa.toByte(), 0xbb.toByte(), 0xff.toByte(), 0xd9.toByte())
+
+        var stagedExport: NotebookBackupExport.StagedExport? = null
+        var restoredContextKey: String? = null
+        try {
+            sourceDb.protocolDao().upsert(ProtocolEntity(protoId, 12L, "Prep", null, true, false, 1_700_000_000_000L, 1_700_000_000_000L))
+            sourceDb.protocolSectionDao().upsert(ProtocolSectionEntity(secId, 21L, protoId, "S1", 0, null))
+            sourceDb.protocolStepDao().upsert(ProtocolStepEntity(stepId, 31L, secId, "Step 1", 0, null))
+            sourceDb.sessionDao().upsert(SessionEntity(sessId, 50L, "Synced Run", true, "active", listOf(12L), listOf(protoId), false, 1_700_000_000_000L))
+            sourceDb.stepAnnotationDao().upsert(
+                StepAnnotationEntity(downloadableId, 501L, sessId, stepId, "Downloaded photo", "image", null, "https://lab.example.org/501.jpg", null, false, 0, 1_700_000_001_000L)
+            )
+            sourceDb.stepAnnotationDao().upsert(
+                StepAnnotationEntity(unavailableId, 502L, sessId, stepId, "Unavailable photo", "image", null, "https://lab.example.org/502.jpg", null, false, 1, 1_700_000_002_000L)
+            )
+
+            val candidates = NotebookBackupExport.syncedServerAttachments(sourceDb)
+            assertEquals(2, candidates.size)
+
+            var sawDownloadStage = false
+            stagedExport = NotebookBackupExport.prepareVerified(
+                context = context,
+                database = sourceDb,
+                attachmentContextKey = sourceContextKey,
+                allowLegacyAttachmentFallback = false,
+                passphrase = "synced-android-passphrase",
+                appVersion = "1.0.0",
+                serverAttachmentsToDownload = candidates,
+                downloadServerAttachment = { candidate, target ->
+                    if (candidate.clientId == downloadableId) {
+                        target.writeBytes(serverPhotoBytes)
+                    } else {
+                        throw java.io.IOException("Simulated 404")
+                    }
+                },
+                onStage = { stage ->
+                    if (stage is NotebookBackupExport.Stage.DownloadingAttachments) {
+                        sawDownloadStage = true
+                    }
+                }
+            )
+            assertTrue(sawDownloadStage)
+            assertEquals(1, stagedExport.summary.downloadedServerAttachmentCount)
+            assertEquals(1, stagedExport.summary.failedServerAttachmentCount)
+            assertEquals(1, stagedExport.summary.attachmentEntryCount)
+            assertEquals(1, stagedExport.summary.excludedAttachmentCount)
+
+            val restored = NotebookBackupRestore.restore(context, stagedExport.archiveFile, "synced-android-passphrase", restoreDbDir)
+            restoredContextKey = PendingAnnotationFileStorage.contextKey(restored.metadata.summary.storageKey)
+            assertEquals(listOf(unavailableId), restored.metadata.excludedAttachmentIds)
+
+            val restoredDb = Room.databaseBuilder(context, CupcakeDatabase::class.java, restored.databaseFile.absolutePath).build()
+            try {
+                val downloadedAnn = restoredDb.stepAnnotationDao().getByClientId(downloadableId)!!
+                val unavailableAnn = restoredDb.stepAnnotationDao().getByClientId(unavailableId)!!
+                val restoredFile = PendingAnnotationFileStorage(context).file(
+                    downloadedAnn.pendingFileName!!,
+                    restoredContextKey,
+                    allowLegacyFallback = false
+                )
+                assertArrayEquals(serverPhotoBytes, restoredFile.readBytes())
+                assertEquals(null, unavailableAnn.pendingFileName)
+            } finally {
+                restoredDb.close()
+            }
+        } finally {
+            stagedExport?.discard()
+            restoredContextKey?.let { PendingAnnotationFileStorage(context).removeContext(it) }
+            sourceDb.close()
+            context.deleteDatabase("cupcake-$sourceInstanceId.db")
+            restoreDbDir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun recoversNotebookFromRecoveryZipWithAttachmentsAndPausedOutbox() = runBlocking {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val sourceInstanceId = "zip-recover-src-${UUID.randomUUID()}"
+        val provider = CupcakeDatabaseProvider(context)
+        val sourceDb = provider.databaseFor(sourceInstanceId)
+        val sourceContextKey = PendingAnnotationFileStorage.contextKey(sourceInstanceId)
+        val storage = PendingAnnotationFileStorage(context)
+        val restoreDbDir = File(context.cacheDir, "zip-recover-out-${UUID.randomUUID()}").apply { mkdirs() }
+
+        val protoId = UUID.randomUUID().toString()
+        val secId = UUID.randomUUID().toString()
+        val stepId = UUID.randomUUID().toString()
+        val sessId = UUID.randomUUID().toString()
+        val photoId = UUID.randomUUID().toString()
+        val photoBytes = byteArrayOf(0xff.toByte(), 0xd8.toByte(), 7, 8, 9, 0xff.toByte(), 0xd9.toByte())
+        val photoFileName = storage.persist(photoBytes, photoId, "jpg", sourceContextKey)
+
+        var zipFile: File? = null
+        var restoredContextKey: String? = null
+        try {
+            sourceDb.instanceMetadataDao().upsert(
+                InstanceMetadataEntity(id = 0, baseUrlString = "https://recover.example.org", username = "labuser", isForceOffline = false)
+            )
+            sourceDb.protocolDao().upsert(ProtocolEntity(protoId, 12L, "Recovery Proto", null, true, false, 1_700_000_000_000L, 1_700_000_000_000L))
+            sourceDb.protocolSectionDao().upsert(ProtocolSectionEntity(secId, 21L, protoId, "S1", 0, null))
+            sourceDb.protocolStepDao().upsert(ProtocolStepEntity(stepId, 31L, secId, "Step 1", 0, null))
+            sourceDb.sessionDao().upsert(SessionEntity(sessId, 50L, "Recovery Session", true, "active", listOf(12L), listOf(protoId), false, 1_700_000_000_000L))
+            sourceDb.stepAnnotationDao().upsert(
+                StepAnnotationEntity(photoId, null, sessId, stepId, "Recovered photo", "image", photoFileName, null, null, false, 0, 1_700_000_001_000L)
+            )
+            sourceDb.outboxDao().insert(
+                OutboxEntity(UUID.randomUUID().toString(), OutboxOperationType.CREATE_FILE_ANNOTATION.wireValue, photoId, null, "pending", 0, null, 1_700_000_002_000L, 1L)
+            )
+            sourceDb.close()
+
+            val staged = NotebookRecoveryArchive.stage(context, context.getDatabasePath("cupcake-$sourceInstanceId.db"))
+            zipFile = NotebookRecoveryArchive.compress(staged, context.cacheDir)
+
+            val recovered = NotebookRecoveryImport.recover(context, zipFile, restoreDbDir)
+            restoredContextKey = PendingAnnotationFileStorage.contextKey(recovered.metadata.summary.storageKey)
+
+            assertEquals("Recovered recover.example.org", recovered.metadata.label)
+            assertEquals("https://recover.example.org", recovered.metadata.sourceBaseUrl)
+            assertEquals(1, recovered.metadata.pausedPendingOperations.size)
+
+            storage.removeContext(sourceContextKey)
+
+            val recoveredDb = Room.databaseBuilder(context, CupcakeDatabase::class.java, recovered.databaseFile.absolutePath).build()
+            try {
+                assertTrue(recoveredDb.outboxDao().fetchPending().isEmpty())
+                assertEquals(1, recoveredDb.sessionDao().all().size)
+                assertEquals(1, recoveredDb.protocolDao().allWithSectionsAndSteps().size)
+                assertTrue(recoveredDb.instanceMetadataDao().get()!!.isForceOffline)
+                val ann = recoveredDb.stepAnnotationDao().getByClientId(photoId)!!
+                val recoveredPhoto = storage.file(ann.pendingFileName!!, restoredContextKey, allowLegacyFallback = false)
+                assertArrayEquals(photoBytes, recoveredPhoto.readBytes())
+            } finally {
+                recoveredDb.close()
+            }
+        } finally {
+            zipFile?.delete()
+            storage.removeContext(sourceContextKey)
+            restoredContextKey?.let(storage::removeContext)
+            context.deleteDatabase("cupcake-$sourceInstanceId.db")
+            restoreDbDir.deleteRecursively()
+        }
+    }
+}

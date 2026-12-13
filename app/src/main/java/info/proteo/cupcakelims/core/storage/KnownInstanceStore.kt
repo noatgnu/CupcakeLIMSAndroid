@@ -4,9 +4,11 @@ import android.content.Context
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import dagger.hilt.android.qualifiers.ApplicationContext
+import info.proteo.cupcakelims.data.backup.RestoredNotebookSummary
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
@@ -26,6 +28,9 @@ class KnownInstanceStore @Inject constructor(
         val INSTANCES = stringPreferencesKey("known_instances")
         val ACTIVE_ID = stringPreferencesKey("active_instance_id")
         val ACTIVE_STANDALONE = booleanPreferencesKey("active_is_standalone")
+        val RESTORED_NOTEBOOKS = stringPreferencesKey("restored_notebooks")
+        val ACTIVE_RESTORED_ID = stringPreferencesKey("active_restored_id")
+        fun lastVerifiedBackup(storageKey: String) = longPreferencesKey("last_verified_backup_$storageKey")
     }
 
     private fun Preferences.decodedInstances(): List<KnownInstance> =
@@ -33,12 +38,23 @@ class KnownInstanceStore @Inject constructor(
             runCatching { json.decodeFromString<List<KnownInstance>>(raw) }.getOrDefault(emptyList())
         } ?: emptyList()
 
+    private fun Preferences.decodedRestoredNotebooks(): List<RestoredNotebookSummary> =
+        this[Keys.RESTORED_NOTEBOOKS]?.let { raw ->
+            runCatching { json.decodeFromString<List<RestoredNotebookSummary>>(raw) }.getOrDefault(emptyList())
+        } ?: emptyList()
+
     val instances: Flow<List<KnownInstance>> =
         context.instanceDataStore.data.map { it.decodedInstances() }
+
+    val restoredNotebooks: Flow<List<RestoredNotebookSummary>> =
+        context.instanceDataStore.data.map { it.decodedRestoredNotebooks() }
 
     val activeContext: Flow<ActiveContext> = context.instanceDataStore.data.map { prefs ->
         when {
             prefs[Keys.ACTIVE_STANDALONE] == true -> ActiveContext.Standalone
+            prefs[Keys.ACTIVE_RESTORED_ID] != null ->
+                prefs.decodedRestoredNotebooks().firstOrNull { it.id == prefs[Keys.ACTIVE_RESTORED_ID] }
+                    ?.let { ActiveContext.Restored(it) } ?: ActiveContext.None
             prefs[Keys.ACTIVE_ID] != null ->
                 prefs.decodedInstances().firstOrNull { it.id == prefs[Keys.ACTIVE_ID] }
                     ?.let { ActiveContext.Instance(it) } ?: ActiveContext.None
@@ -61,10 +77,27 @@ class KnownInstanceStore @Inject constructor(
         }
     }
 
+    suspend fun addOrUpdateRestored(notebook: RestoredNotebookSummary) {
+        context.instanceDataStore.edit { prefs ->
+            val updated = listOf(notebook) + prefs.decodedRestoredNotebooks().filterNot { it.id == notebook.id }
+            prefs[Keys.RESTORED_NOTEBOOKS] = json.encodeToString(updated)
+        }
+    }
+
+    suspend fun removeRestored(id: String) {
+        context.instanceDataStore.edit { prefs ->
+            prefs[Keys.RESTORED_NOTEBOOKS] = json.encodeToString(prefs.decodedRestoredNotebooks().filterNot { it.id == id })
+            if (prefs[Keys.ACTIVE_RESTORED_ID] == id) {
+                prefs.remove(Keys.ACTIVE_RESTORED_ID)
+            }
+        }
+    }
+
     suspend fun setActiveInstance(id: String) {
         context.instanceDataStore.edit { prefs ->
             prefs[Keys.ACTIVE_ID] = id
             prefs.remove(Keys.ACTIVE_STANDALONE)
+            prefs.remove(Keys.ACTIVE_RESTORED_ID)
         }
     }
 
@@ -72,6 +105,15 @@ class KnownInstanceStore @Inject constructor(
         context.instanceDataStore.edit { prefs ->
             prefs[Keys.ACTIVE_STANDALONE] = true
             prefs.remove(Keys.ACTIVE_ID)
+            prefs.remove(Keys.ACTIVE_RESTORED_ID)
+        }
+    }
+
+    suspend fun setActiveRestored(id: String) {
+        context.instanceDataStore.edit { prefs ->
+            prefs[Keys.ACTIVE_RESTORED_ID] = id
+            prefs.remove(Keys.ACTIVE_ID)
+            prefs.remove(Keys.ACTIVE_STANDALONE)
         }
     }
 
@@ -79,6 +121,16 @@ class KnownInstanceStore @Inject constructor(
         context.instanceDataStore.edit { prefs ->
             prefs.remove(Keys.ACTIVE_ID)
             prefs.remove(Keys.ACTIVE_STANDALONE)
+            prefs.remove(Keys.ACTIVE_RESTORED_ID)
+        }
+    }
+
+    fun observeLastVerifiedBackup(storageKey: String): Flow<Long?> =
+        context.instanceDataStore.data.map { it[Keys.lastVerifiedBackup(storageKey)] }
+
+    suspend fun recordVerifiedBackup(storageKey: String, epochMillis: Long = System.currentTimeMillis()) {
+        context.instanceDataStore.edit { prefs ->
+            prefs[Keys.lastVerifiedBackup(storageKey)] = epochMillis
         }
     }
 }

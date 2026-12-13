@@ -10,6 +10,9 @@ interface InstrumentDao {
     @Query("SELECT * FROM instruments ORDER BY name ASC")
     fun observeAll(): Flow<List<InstrumentEntity>>
 
+    @Query("SELECT * FROM instruments")
+    suspend fun all(): List<InstrumentEntity>
+
     @Query("SELECT * FROM instruments WHERE serverId = :serverId")
     fun observeByServerId(serverId: Long): Flow<InstrumentEntity?>
 

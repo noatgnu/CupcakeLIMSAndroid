@@ -38,6 +38,9 @@ data class StepAnnotationEntity(
 
 @Dao
 interface StepAnnotationDao {
+    @Query("SELECT * FROM step_annotations")
+    suspend fun all(): List<StepAnnotationEntity>
+
     @Query("SELECT * FROM step_annotations WHERE sessionClientId = :sessionClientId ORDER BY stepClientId, `order`, createdAt")
     fun observeForSession(sessionClientId: String): Flow<List<StepAnnotationEntity>>
 

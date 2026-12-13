@@ -233,4 +233,120 @@ class WearBenchSharedTest {
         assertEquals(nowMs + 255_000L, summary.timerEndEpochMs)
         assertEquals(3, summary.pendingActionCount)
     }
+
+    @Test
+    fun activeRunningTimerPrioritizesActiveStepThenSoonestRunningPresetTimer() {
+        val nowMs = 5_000_000L
+        val snapshot = WearBenchSnapshot(
+            instanceLabel = "Proteomics Lab",
+            sessions = listOf(
+                WearBenchSession(
+                    sessionClientId = "sess-a",
+                    name = "Run A",
+                    activeStepIndex = 1,
+                    steps = listOf(
+                        WearBenchStep(
+                            stepClientId = "step-a1",
+                            sectionTitle = "Lysis",
+                            stepNumber = 1,
+                            plainInstructions = "Incubate 5 min",
+                            presetDurationSeconds = 300,
+                            timer = WearBenchTimerState(
+                                started = true,
+                                startTimeEpochMs = nowMs - 200_000L,
+                                currentDurationSeconds = 300,
+                                originalDurationSeconds = 300
+                            )
+                        ),
+                        WearBenchStep(
+                            stepClientId = "step-a2",
+                            sectionTitle = "Clarification",
+                            stepNumber = 2,
+                            plainInstructions = "Centrifuge",
+                            presetDurationSeconds = 900,
+                            timer = WearBenchTimerState(
+                                started = false,
+                                startTimeEpochMs = null,
+                                currentDurationSeconds = 900,
+                                originalDurationSeconds = 900
+                            )
+                        )
+                    )
+                ),
+                WearBenchSession(
+                    sessionClientId = "sess-b",
+                    name = "Run B",
+                    activeStepIndex = 0,
+                    steps = listOf(
+                        WearBenchStep(
+                            stepClientId = "step-b1",
+                            sectionTitle = "Expired",
+                            stepNumber = 1,
+                            plainInstructions = "Done",
+                            presetDurationSeconds = 60,
+                            timer = WearBenchTimerState(
+                                started = true,
+                                startTimeEpochMs = nowMs - 120_000L,
+                                currentDurationSeconds = 60,
+                                originalDurationSeconds = 60
+                            )
+                        )
+                    )
+                )
+            )
+        )
+
+        val fallbackRunning = WearBenchReconciler.activeRunningTimer(snapshot, nowMs)
+        assertNotNull(fallbackRunning)
+        assertEquals("sess-a", fallbackRunning!!.sessionClientId)
+        assertEquals("step-a1", fallbackRunning.stepClientId)
+        assertEquals(100, fallbackRunning.remainingSeconds)
+        assertEquals(nowMs + 100_000L, fallbackRunning.endEpochMs)
+
+        val expiredOnly = WearBenchReconciler.activeRunningTimer(
+            snapshot.copy(sessions = listOf(snapshot.sessions[1])),
+            nowMs
+        )
+        assertNull(expiredOnly)
+    }
+
+    @Test
+    fun watchDirectBleParserFormatsSnapshotAndAppliesToStepNotes() {
+        val readings = BenchBLEGATTParser.parseSerialLine(
+            "pH 7.42, 22.4 °C",
+            deviceName = "BLE pH Meter"
+        )
+        assertEquals(2, readings.size)
+        val note = BenchBLESessionFormatter.formatSnapshotNote(readings)
+        assertEquals("[BLE · BLE pH Meter] pH 7.42, 22.4 °C", note)
+
+        val snapshot = WearBenchSnapshot(
+            instanceLabel = "Proteomics Lab",
+            sessions = listOf(
+                WearBenchSession(
+                    sessionClientId = "sess-ble",
+                    name = "Buffer Prep",
+                    activeStepIndex = 0,
+                    steps = listOf(
+                        WearBenchStep(
+                            stepClientId = "step-ble",
+                            sectionTitle = "Adjust pH",
+                            stepNumber = 1,
+                            plainInstructions = "Adjust buffer pH to 7.4"
+                        )
+                    )
+                )
+            )
+        )
+        val updated = WearBenchReconciler.apply(
+            WearBenchAction(
+                actionId = "act-ble-1",
+                sessionClientId = "sess-ble",
+                stepClientId = "step-ble",
+                kind = WearBenchActionKind.AddNote(note)
+            ),
+            snapshot
+        )
+        assertEquals(note, updated.sessions[0].steps[0].recentNotes.first().text)
+    }
 }

@@ -8,6 +8,10 @@ import kotlinx.coroutines.flow.Flow
 
 @Dao
 interface ProtocolDao {
+    @Transaction
+    @Query("SELECT * FROM protocols")
+    suspend fun allWithSectionsAndSteps(): List<ProtocolWithSectionsAndSteps>
+
     @Query("SELECT * FROM protocols ORDER BY createdAt DESC")
     fun observeAll(): Flow<List<ProtocolEntity>>
 

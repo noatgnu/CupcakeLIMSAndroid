@@ -35,10 +35,18 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import info.proteo.cupcakelims.core.storage.KnownInstance
+import info.proteo.cupcakelims.data.backup.RestoredNotebookSummary
+import info.proteo.cupcakelims.settings.ui.BackupSettingsViewModel
+import info.proteo.cupcakelims.settings.ui.RestoreBackupDialog
+import java.text.DateFormat
+import java.util.Date
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -46,23 +54,27 @@ fun InstanceListScreen(
     onAddInstance: () -> Unit,
     onNeedsLogin: (String) -> Unit,
     onSignedIn: () -> Unit,
-    viewModel: InstanceListViewModel = hiltViewModel()
+    viewModel: InstanceListViewModel = hiltViewModel(),
+    backupViewModel: BackupSettingsViewModel = hiltViewModel()
 ) {
     val instances by viewModel.knownInstances.collectAsState()
+    val restoredNotebooks by viewModel.restoredNotebooks.collectAsState()
+    val restoreState by backupViewModel.restoreState.collectAsState()
+    var showRestoreDialog by remember { mutableStateOf(false) }
 
-    val instancesEmpty = instances.isEmpty()
+    val allEmpty = instances.isEmpty() && restoredNotebooks.isEmpty()
 
     Scaffold(
         topBar = {
-            if (!instancesEmpty) {
-                TopAppBar(title = { Text("Cupcake Instances") })
+            if (!allEmpty) {
+                TopAppBar(title = { Text("Cupcake Notebooks") })
             }
         }
     ) { padding ->
         val isWide = currentWindowAdaptiveInfo().windowSizeClass.windowWidthSizeClass !=
             WindowWidthSizeClass.COMPACT
 
-        if (instances.isEmpty()) {
+        if (allEmpty) {
             Box(
                 modifier = Modifier.fillMaxSize().padding(padding).padding(24.dp),
                 contentAlignment = Alignment.Center
@@ -82,7 +94,7 @@ fun InstanceListScreen(
                         modifier = Modifier.padding(top = 16.dp)
                     )
                     Text(
-                        "Connect to a lab server, or work offline on this device.",
+                        "Connect to a lab server, work offline, or restore an encrypted backup.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         textAlign = TextAlign.Center,
@@ -91,37 +103,81 @@ fun InstanceListScreen(
                     StartActions(
                         isWide = isWide,
                         onAddInstance = onAddInstance,
-                        onContinueOffline = { viewModel.continueOffline(onSignedIn) }
+                        onContinueOffline = { viewModel.continueOffline(onSignedIn) },
+                        onRestoreBackup = {
+                            backupViewModel.resetRestoreState()
+                            showRestoreDialog = true
+                        }
                     )
                 }
             }
         } else {
             Column(modifier = Modifier.fillMaxSize().padding(padding)) {
                 LazyColumn(modifier = Modifier.fillMaxWidth().weight(1f)) {
-                    items(instances, key = { it.id }) { instance ->
-                        InstanceRow(
-                            instance = instance,
-                            onClick = {
-                                viewModel.selectInstance(
-                                    instance = instance,
-                                    onNeedsLogin = { onNeedsLogin(instance.id) },
-                                    onSignedIn = onSignedIn
-                                )
-                            },
-                            onRemove = { viewModel.removeInstance(instance) }
-                        )
-                        HorizontalDivider()
+                    if (instances.isNotEmpty()) {
+                        items(instances, key = { it.id }) { instance ->
+                            InstanceRow(
+                                instance = instance,
+                                onClick = {
+                                    viewModel.selectInstance(
+                                        instance = instance,
+                                        onNeedsLogin = { onNeedsLogin(instance.id) },
+                                        onSignedIn = onSignedIn
+                                    )
+                                },
+                                onRemove = { viewModel.removeInstance(instance) }
+                            )
+                            HorizontalDivider()
+                        }
+                    }
+                    if (restoredNotebooks.isNotEmpty()) {
+                        item(key = "restored-header") {
+                            Text(
+                                text = "Restored Offline Notebooks",
+                                style = MaterialTheme.typography.titleSmall,
+                                color = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.padding(start = 16.dp, top = 16.dp, bottom = 4.dp)
+                            )
+                        }
+                        items(restoredNotebooks, key = { "restored-${it.id}" }) { notebook ->
+                            RestoredNotebookRow(
+                                notebook = notebook,
+                                onClick = { viewModel.selectRestoredNotebook(notebook, onSignedIn) },
+                                onRemove = { viewModel.removeRestoredNotebook(notebook) }
+                            )
+                            HorizontalDivider()
+                        }
                     }
                 }
                 Box(modifier = Modifier.fillMaxWidth().padding(16.dp)) {
                     StartActions(
                         isWide = isWide,
                         onAddInstance = onAddInstance,
-                        onContinueOffline = { viewModel.continueOffline(onSignedIn) }
+                        onContinueOffline = { viewModel.continueOffline(onSignedIn) },
+                        onRestoreBackup = {
+                            backupViewModel.resetRestoreState()
+                            showRestoreDialog = true
+                        }
                     )
                 }
             }
         }
+    }
+
+    if (showRestoreDialog) {
+        RestoreBackupDialog(
+            state = restoreState,
+            displayNameForUri = backupViewModel::displayNameForUri,
+            onStartRestore = backupViewModel::restoreFromUri,
+            onOpenRestored = { summary ->
+                showRestoreDialog = false
+                viewModel.selectRestoredNotebook(summary, onSignedIn)
+            },
+            onDismiss = {
+                backupViewModel.resetRestoreState()
+                showRestoreDialog = false
+            }
+        )
     }
 }
 
@@ -142,10 +198,38 @@ private fun InstanceRow(instance: KnownInstance, onClick: () -> Unit, onRemove: 
 }
 
 @Composable
+private fun RestoredNotebookRow(
+    notebook: RestoredNotebookSummary,
+    onClick: () -> Unit,
+    onRemove: () -> Unit
+) {
+    ListItem(
+        headlineContent = { Text(notebook.label) },
+        supportingContent = {
+            Text(
+                buildString {
+                    append("Offline Backup Copy")
+                    notebook.sourceBaseUrl?.let { append(" | $it") }
+                    append(" | ")
+                    append(DateFormat.getDateInstance(DateFormat.MEDIUM).format(Date(notebook.restoredAtEpochMillis)))
+                }
+            )
+        },
+        trailingContent = {
+            TextButton(onClick = onRemove) {
+                Text("Delete")
+            }
+        },
+        modifier = Modifier.fillMaxWidth().clickable(onClick = onClick)
+    )
+}
+
+@Composable
 private fun StartActions(
     isWide: Boolean,
     onAddInstance: () -> Unit,
-    onContinueOffline: () -> Unit
+    onContinueOffline: () -> Unit,
+    onRestoreBackup: () -> Unit
 ) {
     if (isWide) {
         Row(
@@ -158,6 +242,9 @@ private fun StartActions(
             OutlinedButton(onClick = onContinueOffline, modifier = Modifier.weight(1f)) {
                 Text("Continue Offline")
             }
+            OutlinedButton(onClick = onRestoreBackup, modifier = Modifier.weight(1f)) {
+                Text("Restore Backup")
+            }
         }
     } else {
         Column(
@@ -169,6 +256,9 @@ private fun StartActions(
             }
             OutlinedButton(onClick = onContinueOffline, modifier = Modifier.fillMaxWidth()) {
                 Text("Continue Offline")
+            }
+            OutlinedButton(onClick = onRestoreBackup, modifier = Modifier.fillMaxWidth()) {
+                Text("Restore from Backup")
             }
         }
     }

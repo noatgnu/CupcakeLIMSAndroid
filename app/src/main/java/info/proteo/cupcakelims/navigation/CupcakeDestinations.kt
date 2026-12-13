@@ -87,6 +87,9 @@ data object AccountSettingsRoute
 data object AppearanceSettingsRoute
 
 @Serializable
+data object BackupSettingsRoute
+
+@Serializable
 data object SyncIssuesRoute
 
 @Serializable

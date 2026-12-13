@@ -25,6 +25,7 @@ import androidx.compose.material.icons.outlined.Inventory2
 import androidx.compose.material.icons.outlined.Key
 import androidx.compose.material.icons.outlined.Link
 import androidx.compose.material.icons.outlined.ListAlt
+import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.MenuBook
 import androidx.compose.material.icons.outlined.HelpOutline
 import androidx.compose.material.icons.outlined.Logout
@@ -75,6 +76,7 @@ fun HomeScreen(
     onOpenProtocolsIOAccount: () -> Unit,
     onOpenStorage: () -> Unit,
     onOpenAppearance: () -> Unit,
+    onOpenBackupSettings: () -> Unit = {},
     onOpenTranscription: () -> Unit,
     viewModel: HomeViewModel = hiltViewModel()
 ) {
@@ -83,6 +85,8 @@ fun HomeScreen(
     val isForceOffline by viewModel.isForceOffline.collectAsState()
 
     val isInstance = activeContext is ActiveContext.Instance
+    val isRestored = activeContext is ActiveContext.Restored
+    val hasLabData = isInstance || isRestored
 
     val context = LocalContext.current
 
@@ -115,6 +119,20 @@ fun HomeScreen(
                         leadingContent = { Icon(Icons.Outlined.CloudOff, contentDescription = null) }
                     )
                 }
+                is ActiveContext.Restored -> {
+                    ListItem(
+                        headlineContent = { Text(ctx.notebook.label) },
+                        supportingContent = {
+                            Column {
+                                Text("Restored offline notebook (no server sync)")
+                                ctx.notebook.sourceBaseUrl?.let {
+                                    Text(it, style = MaterialTheme.typography.bodySmall)
+                                }
+                            }
+                        },
+                        leadingContent = { Icon(Icons.Outlined.Lock, contentDescription = null) }
+                    )
+                }
                 ActiveContext.None -> {
                     ListItem(
                         headlineContent = { Text("No active instance") },
@@ -130,12 +148,12 @@ fun HomeScreen(
                 SettingsRow(Icons.Outlined.ListAlt, "Protocols", onClick = onOpenProtocols)
                 SettingsRow(Icons.Outlined.Schedule, "Sessions", onClick = onOpenSessions)
                 SettingsRow(Icons.Outlined.Assignment, "Jobs", onClick = onOpenJobs)
-                if (isInstance) {
+                if (hasLabData) {
                     SettingsRow(Icons.Outlined.Inventory2, "Storage", onClick = onOpenStorage)
                 }
             }
 
-            if (isInstance) {
+            if (hasLabData) {
                 SectionHeader("Lab")
                 SettingsRow(Icons.Outlined.Folder, "Projects", onClick = onOpenProjects)
                 SettingsRow(Icons.Outlined.Group, "Lab Groups", onClick = onOpenLabGroups)
@@ -144,6 +162,7 @@ fun HomeScreen(
             }
 
             SectionHeader("Settings")
+            SettingsRow(Icons.Outlined.Lock, "Backup & Restore", onClick = onOpenBackupSettings)
             SettingsRow(Icons.Outlined.Contrast, "Appearance", onClick = onOpenAppearance)
             SettingsRow(Icons.Outlined.Biotech, "Ontology Browser", onClick = onOpenOntologyBrowser)
             SettingsRow(Icons.Outlined.Dataset, "Metadata", onClick = onOpenMetadataSettings)
@@ -176,9 +195,14 @@ fun HomeScreen(
             }
 
             HorizontalDivider(modifier = Modifier.padding(top = 12.dp))
-            SettingsRow(Icons.Outlined.SwapHoriz, "Switch Instance", onClick = onSwitchInstance)
+            SettingsRow(Icons.Outlined.SwapHoriz, "Switch Notebook", onClick = onSwitchInstance)
             ListItem(
-                headlineContent = { Text("Sign Out", color = MaterialTheme.colorScheme.error) },
+                headlineContent = {
+                    Text(
+                        if (isInstance) "Sign Out" else if (isRestored) "Leave Restored Notebook" else "Exit Offline Mode",
+                        color = MaterialTheme.colorScheme.error
+                    )
+                },
                 leadingContent = {
                     Icon(
                         Icons.Outlined.Logout,

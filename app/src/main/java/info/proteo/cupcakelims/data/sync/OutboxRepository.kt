@@ -1,5 +1,6 @@
 package info.proteo.cupcakelims.data.sync
 
+import info.proteo.cupcakelims.core.network.IdempotencyKey
 import info.proteo.cupcakelims.data.db.CupcakeDatabaseProvider
 import info.proteo.cupcakelims.metadata.data.QueuedMetadataValueUpdatePayload
 import kotlinx.coroutines.CancellationException
@@ -66,7 +67,7 @@ class OutboxRepository @Inject constructor(
         val dao = daoFor(instanceId)
         for (entry in dao.fetchPending()) {
             try {
-                replay(entry)
+                IdempotencyKey.withKey(entry.id) { replay(entry) }
                 dao.delete(entry.id)
             } catch (e: CancellationException) {
                 throw e
