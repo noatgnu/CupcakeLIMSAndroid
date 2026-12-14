@@ -6,6 +6,7 @@ import androidx.core.content.edit
 import androidx.security.crypto.EncryptedSharedPreferences
 import androidx.security.crypto.MasterKey
 import dagger.hilt.android.qualifiers.ApplicationContext
+import info.proteo.cupcakelims.data.backup.TutorialNotebook
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -28,14 +29,18 @@ class SecureTokenStore @Inject constructor(
             EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM
         )
 
-    fun deviceToken(instanceId: String?): String? =
-        prefsFor(instanceId).getString(KEY_DEVICE_TOKEN, null)
+    fun deviceToken(instanceId: String?): String? {
+        if (TutorialNotebook.isTutorialKey(instanceId)) return null
+        return prefsFor(instanceId).getString(KEY_DEVICE_TOKEN, null)
+    }
 
     fun save(instanceId: String?, token: String) {
+        if (TutorialNotebook.isTutorialKey(instanceId)) return
         prefsFor(instanceId).edit { putString(KEY_DEVICE_TOKEN, token) }
     }
 
     fun clear(instanceId: String?) {
+        if (TutorialNotebook.isTutorialKey(instanceId)) return
         prefsFor(instanceId).edit { remove(KEY_DEVICE_TOKEN) }
     }
 

@@ -10,6 +10,16 @@ internal val projectMembershipMigration = object : Migration(24, 25) {
     }
 }
 
+internal val jobProjectClientIdMigration = object : Migration(25, 26) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE jobs ADD COLUMN projectClientId TEXT")
+        db.execSQL(
+            "UPDATE jobs SET projectClientId = (SELECT clientId FROM projects WHERE projects.serverId = jobs.projectId LIMIT 1) " +
+                "WHERE projectId IS NOT NULL"
+        )
+    }
+}
+
 internal val notebookMigrations = arrayOf(
     migration(6, 7,
         "ALTER TABLE jobs ADD COLUMN labGroupId INTEGER",
@@ -44,7 +54,8 @@ internal val notebookMigrations = arrayOf(
         "ALTER TABLE stored_reagents ADD COLUMN accessUsersCsv TEXT NOT NULL DEFAULT ''",
         "ALTER TABLE stored_reagents ADD COLUMN pngBase64 TEXT"
     ),
-    projectMembershipMigration
+    projectMembershipMigration,
+    jobProjectClientIdMigration
 )
 
 private fun migration(from: Int, to: Int, vararg statements: String): Migration = object : Migration(from, to) {

@@ -29,6 +29,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
 
+internal object AnnotationTestMediaHook {
+    @Volatile
+    var photoBytes: ByteArray? = null
+}
+
 enum class AnnotationKind(val label: String, val icon: ImageVector) {
     TEXT("Text note", Icons.Outlined.Notes),
     PHOTO("Photo", Icons.Outlined.Photo),
@@ -82,10 +87,16 @@ fun AddAnnotationSheet(
                     leadingContent = { Icon(kind.icon, contentDescription = null) },
                     modifier = Modifier.fillMaxWidth().clickable {
                         when (kind) {
-                            AnnotationKind.PHOTO ->
-                                pickPhoto.launch(
-                                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-                                )
+                            AnnotationKind.PHOTO -> {
+                                val testPhoto = AnnotationTestMediaHook.photoBytes
+                                if (testPhoto != null) {
+                                    photoPicker(testPhoto)
+                                } else {
+                                    pickPhoto.launch(
+                                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                                    )
+                                }
+                            }
                             AnnotationKind.VIDEO ->
                                 pickVideo.launch(
                                     PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly)

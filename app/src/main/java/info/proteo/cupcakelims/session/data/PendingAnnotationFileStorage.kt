@@ -2,6 +2,7 @@ package info.proteo.cupcakelims.session.data
 
 import android.content.Context
 import dagger.hilt.android.qualifiers.ApplicationContext
+import info.proteo.cupcakelims.data.backup.TutorialNotebook
 import java.io.File
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -69,6 +70,13 @@ class PendingAnnotationFileStorage @Inject constructor(
         }
     }
 
+    fun removeDatabaseContext(databaseFile: File) {
+        synchronized(storageLock) {
+            val base = File(File(context.filesDir, "pending_annotation_files"), "contexts")
+            File(base, contextKeyForDatabaseFile(databaseFile)).deleteRecursively()
+        }
+    }
+
     companion object {
         private val storageLock = Any()
 
@@ -80,7 +88,12 @@ class PendingAnnotationFileStorage @Inject constructor(
         internal fun directory(context: Context, contextKey: String? = null): File {
             val base = File(context.filesDir, "pending_annotation_files")
             if (contextKey.isNullOrBlank()) return base
-            return File(File(base, "contexts"), sanitizeKey(contextKey))
+            val resolvedKey = if (contextKey == TutorialNotebook.attachmentContextKey()) {
+                contextKeyForDatabaseFile(TutorialNotebook.databaseFile(context))
+            } else {
+                contextKey
+            }
+            return File(File(base, "contexts"), sanitizeKey(resolvedKey))
         }
 
         internal fun resolveExistingFile(

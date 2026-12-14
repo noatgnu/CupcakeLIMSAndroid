@@ -67,7 +67,7 @@ class InstrumentDetailViewModel @AssistedInject constructor(
     }
 
     private val activeContext = instanceRepository.activeContext
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), ActiveContext.None)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), instanceRepository.currentContext())
 
     val instrument: StateFlow<InstrumentEntity?> = activeContext
         .flatMapLatest { ctx -> instrumentRepository.observeInstrument(ctx.instanceIdOrNull(), serverId) }

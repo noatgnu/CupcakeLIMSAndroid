@@ -183,10 +183,12 @@ internal object NotebookBackupSnapshot {
         }
         uniqueIds(instrumentUsages.map { it.id })
 
+        val exportedProjectIds = projects.map { it.id }.toSet()
         val instrumentJobs = database.jobDao().all().map { job ->
             PortableInstrumentJobRecordV1.from(
                 entity = job,
-                resolvedProjectId = job.projectId?.let(projectIdsByServerId::get),
+                resolvedProjectId = job.projectClientId?.let(PortableRecordValuesV1::canonicalId)?.takeIf { it in exportedProjectIds }
+                    ?: job.projectId?.let(projectIdsByServerId::get),
                 resolvedLabGroupId = job.labGroupId?.let(labGroupIdsByServerId::get)
             )
         }

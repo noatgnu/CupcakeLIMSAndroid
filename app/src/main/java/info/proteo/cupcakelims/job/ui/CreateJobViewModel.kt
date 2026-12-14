@@ -6,7 +6,6 @@ import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import info.proteo.cupcakelims.project.data.ProjectRepository
-import kotlinx.coroutines.flow.map
 import dagger.hilt.android.lifecycle.HiltViewModel
 import info.proteo.cupcakelims.auth.data.InstanceRepository
 import info.proteo.cupcakelims.core.network.ApiError
@@ -30,15 +29,14 @@ class CreateJobViewModel @Inject constructor(
 ) : ViewModel() {
     val availableProjects = instanceRepository.activeContext
         .flatMapLatest { projectRepository.observeProjects(it.instanceIdOrNull()) }
-        .map { projects -> projects.filter { it.serverId != null } }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
 
-    var selectedProjectId by mutableStateOf<Long?>(null)
+    var selectedProjectClientId by mutableStateOf<String?>(null)
         private set
 
-    fun selectProject(id: Long?) {
-        selectedProjectId = id
+    fun selectProject(clientId: String?) {
+        selectedProjectClientId = clientId
     }
 
     var jobName by mutableStateOf("")
@@ -70,7 +68,7 @@ class CreateJobViewModel @Inject constructor(
                 instanceId = instanceId,
                 jobName = jobName.trim(),
                 jobType = jobType,
-                projectId = selectedProjectId
+                projectClientId = selectedProjectClientId
             )
             isSaving = false
             result.fold(

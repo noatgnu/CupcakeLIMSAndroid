@@ -76,6 +76,7 @@ class WearBenchSyncManager @Inject constructor(
     fun isPinned(sessionClientId: String): Boolean = sessionClientId in _pinnedSessionIds.value
 
     fun togglePinned(sessionClientId: String) {
+        if (knownInstanceStore.isTutorialActive()) return
         val current = _pinnedSessionIds.value.toMutableList()
         if (sessionClientId in current) {
             current.remove(sessionClientId)
@@ -93,6 +94,7 @@ class WearBenchSyncManager @Inject constructor(
     }
 
     fun requestSnapshotPush(activeSessionClientId: String? = null, activeStepIndex: Int? = null) {
+        if (knownInstanceStore.isTutorialActive()) return
         if (activeSessionClientId != null) {
             recentActiveSessionClientId = activeSessionClientId
             if (activeStepIndex != null) {
@@ -108,6 +110,9 @@ class WearBenchSyncManager @Inject constructor(
         activeSessionClientId: String? = null,
         activeStepIndex: Int? = null
     ): WearBenchSnapshot = withContext(Dispatchers.IO) {
+        if (knownInstanceStore.isTutorialActive()) {
+            return@withContext WearBenchSnapshot(instanceLabel = "Tutorial", sessions = emptyList())
+        }
         if (activeSessionClientId != null) {
             recentActiveSessionClientId = activeSessionClientId
             if (activeStepIndex != null) {

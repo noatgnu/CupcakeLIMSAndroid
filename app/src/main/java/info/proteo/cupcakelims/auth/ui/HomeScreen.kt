@@ -52,6 +52,7 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import info.proteo.cupcakelims.core.storage.ActiveContext
 import info.proteo.cupcakelims.settings.ui.SectionHeader
 import info.proteo.cupcakelims.settings.ui.SettingsRow
+import info.proteo.cupcakelims.tutorial.ui.tutorialAnchor
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -78,6 +79,7 @@ fun HomeScreen(
     onOpenAppearance: () -> Unit,
     onOpenBackupSettings: () -> Unit = {},
     onOpenTranscription: () -> Unit,
+    onOpenHelp: () -> Unit = {},
     viewModel: HomeViewModel = hiltViewModel()
 ) {
     val activeContext by viewModel.activeContext.collectAsState()
@@ -86,7 +88,8 @@ fun HomeScreen(
 
     val isInstance = activeContext is ActiveContext.Instance
     val isRestored = activeContext is ActiveContext.Restored
-    val hasLabData = isInstance || isRestored
+    val isTutorial = activeContext is ActiveContext.Tutorial
+    val hasLabData = isInstance || isRestored || isTutorial
 
     val context = LocalContext.current
 
@@ -133,6 +136,13 @@ fun HomeScreen(
                         leadingContent = { Icon(Icons.Outlined.Lock, contentDescription = null) }
                     )
                 }
+                is ActiveContext.Tutorial -> {
+                    ListItem(
+                        headlineContent = { Text("Tutorial Notebook") },
+                        supportingContent = { Text("Offline tutorial notebook (no server sync)") },
+                        leadingContent = { Icon(Icons.Outlined.MenuBook, contentDescription = null) }
+                    )
+                }
                 ActiveContext.None -> {
                     ListItem(
                         headlineContent = { Text("No active instance") },
@@ -155,7 +165,12 @@ fun HomeScreen(
 
             if (hasLabData) {
                 SectionHeader("Lab")
-                SettingsRow(Icons.Outlined.Folder, "Projects", onClick = onOpenProjects)
+                SettingsRow(
+                    Icons.Outlined.Folder,
+                    "Projects",
+                    modifier = Modifier.tutorialAnchor("more.projects"),
+                    onClick = onOpenProjects
+                )
                 SettingsRow(Icons.Outlined.Group, "Lab Groups", onClick = onOpenLabGroups)
                 SettingsRow(Icons.Outlined.Biotech, "Instruments", onClick = onOpenInstruments)
                 SettingsRow(Icons.Outlined.Star, "My Favourites", onClick = onOpenFavouritesManagement)
@@ -173,12 +188,7 @@ fun HomeScreen(
                 SettingsRow(Icons.Outlined.Link, "protocols.io", onClick = onOpenProtocolsIOAccount)
                 SettingsRow(Icons.Outlined.MenuBook, "Vocabularies", onClick = onOpenVocabularyBrowser)
             }
-            SettingsRow(Icons.Outlined.HelpOutline, "Help", onClick = {
-                CustomTabsIntent.Builder().build().launchUrl(
-                    context,
-                    Uri.parse("https://noatgnu.github.io/cupcake-manual/cupcake-android/latest/index.html")
-                )
-            })
+            SettingsRow(Icons.Outlined.HelpOutline, "Help", onClick = onOpenHelp)
 
             if (isInstance) {
                 SectionHeader("Connection")

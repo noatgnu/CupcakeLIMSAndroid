@@ -36,6 +36,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import info.proteo.cupcakelims.job.data.JobEntity
+import info.proteo.cupcakelims.tutorial.ui.TutorialScreenEffect
+import info.proteo.cupcakelims.tutorial.ui.tutorialAnchor
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -49,6 +51,8 @@ fun JobListScreen(
     val isSignedIn by viewModel.isSignedIn.collectAsState()
     var filterMenuExpanded by remember { mutableStateOf(false) }
 
+    TutorialScreenEffect("jobList")
+
     Scaffold(
         topBar = {
             TopAppBar(
@@ -61,7 +65,10 @@ fun JobListScreen(
                     }
                 },
                 actions = {
-                    IconButton(onClick = onCreateJob) {
+                    IconButton(
+                        onClick = onCreateJob,
+                        modifier = Modifier.tutorialAnchor("jobs.newJob")
+                    ) {
                         Icon(Icons.Outlined.Add, contentDescription = "New job")
                     }
                     if (isSignedIn) {
@@ -94,7 +101,12 @@ fun JobListScreen(
                     }
                 }
             }
-            LazyColumn(modifier = Modifier.fillMaxWidth().weight(1f)) {
+            LazyColumn(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f)
+                    .tutorialAnchor("jobs.list")
+            ) {
                 items(jobs, key = { it.clientId }) { job ->
                     JobRow(job, isSignedIn, onClick = { onOpenJob(job.clientId) })
                     HorizontalDivider()

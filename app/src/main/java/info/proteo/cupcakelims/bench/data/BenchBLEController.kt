@@ -22,6 +22,8 @@ import android.os.ParcelUuid
 import android.util.Log
 import androidx.core.content.ContextCompat
 import dagger.hilt.android.qualifiers.ApplicationContext
+import info.proteo.cupcakelims.core.storage.KnownInstanceStore
+import info.proteo.cupcakelims.data.backup.TutorialNotebook
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -53,10 +55,17 @@ sealed interface BenchBLEConnectionState {
 
 @Singleton
 class BenchBLEController @Inject constructor(
-    @ApplicationContext private val context: Context
+    @ApplicationContext private val context: Context,
+    private val knownInstanceStore: KnownInstanceStore
 ) {
     private val _connectionState = MutableStateFlow<BenchBLEConnectionState>(BenchBLEConnectionState.Idle)
     val connectionState: StateFlow<BenchBLEConnectionState> = _connectionState.asStateFlow()
+
+    private val _simulatedNotice = MutableStateFlow<String?>(null)
+    val simulatedNotice: StateFlow<String?> = _simulatedNotice.asStateFlow()
+
+    val isTutorialMode: Boolean
+        get() = knownInstanceStore.isTutorialActive()
 
     private val _isScanning = MutableStateFlow(false)
     val isScanning: StateFlow<Boolean> = _isScanning.asStateFlow()
@@ -139,6 +148,12 @@ class BenchBLEController @Inject constructor(
     @SuppressLint("MissingPermission")
     fun startScan() {
         _lastError.value = null
+        if (knownInstanceStore.isTutorialActive()) {
+            _simulatedNotice.value = "Simulated in tutorial"
+            TutorialNotebook.reportSimulatedAction("BLE instrument scan")
+            return
+        }
+        _simulatedNotice.value = null
         if (!hasScanPermission()) {
             _lastError.value = "Bluetooth scan permission is required."
             return
@@ -266,6 +281,11 @@ class BenchBLEController @Inject constructor(
 
     @SuppressLint("MissingPermission")
     fun sendPollCommand(command: String = "S\r\n") {
+        if (knownInstanceStore.isTutorialActive()) {
+            _simulatedNotice.value = "Simulated in tutorial"
+            TutorialNotebook.reportSimulatedAction("BLE instrument command")
+            return
+        }
         val gatt = activeGatt ?: return
         val writeChar = serialWriteChar ?: return
         if (!hasConnectPermission()) return

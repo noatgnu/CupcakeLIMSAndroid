@@ -2,6 +2,7 @@ package info.proteo.cupcakelims.core.network
 
 import info.proteo.cupcakelims.core.storage.KnownInstanceStore
 import info.proteo.cupcakelims.core.storage.SecureTokenStore
+import info.proteo.cupcakelims.data.backup.TutorialNotebook
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
@@ -199,6 +200,7 @@ class NotificationSocket @Inject constructor(
 
     private suspend fun resolveTarget(instanceId: String?, path: String): Pair<String, String>? {
         val id = instanceId ?: return null
+        if (TutorialNotebook.isTutorialKey(id)) return null
         val baseUrl = knownInstanceStore.instances.first().firstOrNull { it.id == id }?.baseUrl ?: return null
         val token = secureTokenStore.deviceToken(id) ?: return null
         val url = socketUrl(baseUrl, token, path) ?: return null

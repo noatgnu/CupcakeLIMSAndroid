@@ -1,0 +1,404 @@
+package info.proteo.cupcakelims
+
+import android.util.Base64
+import androidx.compose.ui.test.SemanticsNodeInteraction
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isRoot
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.printToLog
+import androidx.hilt.work.HiltWorkerFactory
+import androidx.test.espresso.Espresso
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import dagger.hilt.android.testing.HiltAndroidRule
+import dagger.hilt.android.testing.HiltAndroidTest
+import info.proteo.cupcakelims.auth.data.InstanceRepository
+import info.proteo.cupcakelims.core.storage.ActiveContext
+import info.proteo.cupcakelims.core.storage.KnownInstanceStore
+import info.proteo.cupcakelims.core.storage.OntologyPreferencesStore
+import info.proteo.cupcakelims.data.backup.TutorialNotebook
+import info.proteo.cupcakelims.data.db.CupcakeDatabaseProvider
+import info.proteo.cupcakelims.protocol.data.ProtocolEntity
+import info.proteo.cupcakelims.session.data.PendingAnnotationFileStorage
+import info.proteo.cupcakelims.session.ui.AnnotationTestMediaHook
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.ExternalResource
+import org.junit.runner.RunWith
+import java.util.UUID
+import javax.inject.Inject
+
+@HiltAndroidTest
+@RunWith(AndroidJUnit4::class)
+class TutorialFlowUITest {
+
+    private data class NotebookCounts(
+        val protocols: Int,
+        val sessions: Int,
+        val annotations: Int,
+        val projects: Int,
+        val jobs: Int,
+        val storedReagents: Int
+    )
+
+    @get:Rule(order = 0)
+    val hiltRule = HiltAndroidRule(this)
+
+    @get:Rule(order = 1)
+    val prepareStateRule = object : ExternalResource() {
+        override fun before() {
+            hiltRule.inject()
+            val context = InstrumentationRegistry.getInstrumentation().targetContext
+            initializeTestWorkManager(context, workerFactory)
+            runBlocking {
+                if (knownInstanceStore.isTutorialActive()) {
+                    instanceRepository.exitTutorial()
+                }
+                TutorialNotebook.clearProgress(context)
+                ontologyPreferencesStore.markPreloadPromptAnswered()
+                databaseProvider.deleteNotebookFiles(TutorialNotebook.STORAGE_KEY)
+                pendingStorage.removeContext(TutorialNotebook.attachmentContextKey())
+                databaseProvider.deleteNotebookFiles(null)
+                pendingStorage.removeContext(PendingAnnotationFileStorage.contextKey(null))
+                instanceRepository.switchToStandalone()
+                val db = databaseProvider.databaseFor(null)
+                val now = System.currentTimeMillis()
+                db.protocolDao().upsert(
+                    ProtocolEntity(
+                        clientId = UUID.randomUUID().toString(),
+                        serverId = null,
+                        protocolTitle = USER_PROTOCOL_TITLE,
+                        protocolDescription = "User local protocol",
+                        isLocallyAuthored = true,
+                        createdAt = now,
+                        updatedAt = now
+                    )
+                )
+            }
+        }
+    }
+
+    @get:Rule(order = 2)
+    val composeRule = createAndroidComposeRule<MainActivity>()
+
+    @Inject
+    lateinit var workerFactory: HiltWorkerFactory
+
+    @Inject
+    lateinit var instanceRepository: InstanceRepository
+
+    @Inject
+    lateinit var knownInstanceStore: KnownInstanceStore
+
+    @Inject
+    lateinit var databaseProvider: CupcakeDatabaseProvider
+
+    @Inject
+    lateinit var pendingStorage: PendingAnnotationFileStorage
+
+    @Inject
+    lateinit var ontologyPreferencesStore: OntologyPreferencesStore
+
+    @Before
+    fun setUp() {
+        AnnotationTestMediaHook.photoBytes = Base64.decode(SAMPLE_PHOTO_BASE64, Base64.DEFAULT)
+    }
+
+    @After
+    fun tearDown() {
+        AnnotationTestMediaHook.photoBytes = null
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        runBlocking {
+            if (knownInstanceStore.isTutorialActive()) {
+                instanceRepository.exitTutorial()
+            }
+            TutorialNotebook.clearProgress(context)
+            databaseProvider.deleteNotebookFiles(TutorialNotebook.STORAGE_KEY)
+            pendingStorage.removeContext(TutorialNotebook.attachmentContextKey())
+        }
+    }
+
+    @Test
+    fun runASessionTutorialEndToEnd() {
+        val beforeCounts = captureStandaloneCounts()
+        assertEquals(NotebookCounts(1, 0, 0, 0, 0, 0), beforeCounts)
+
+        openTutorialsFromSettings()
+        composeRule.captureManualScreenshot(
+            lineup = "steps-tutorials",
+            name = "tutorial-list",
+            caption = "Choose a guided tutorial from Settings."
+        )
+        composeRule.onNodeWithTag("tutorialStartButton_run-a-session").await().performClick()
+
+        composeRule.onNodeWithTag("tutorialNotebookBanner").await().assertIsDisplayed()
+        awaitStepTitle("Open the Rab10 protocol")
+
+        composeRule.onNodeWithTag("protocolListItem_$RAB10_PROTOCOL_ID").await().performClick()
+
+        awaitStepTitle("Start a new session")
+        composeRule.captureManualScreenshot(
+            lineup = "steps-tutorials",
+            name = "tutorial-start-session",
+            caption = "The callout guides you to start a session from the sample protocol."
+        )
+        composeRule.onNodeWithTag("protocol.startSession").await().performClick()
+        composeRule.onNodeWithTag("protocol.startSession.confirm").await().performClick()
+
+        awaitStepTitle("Add a text note")
+        composeRule.onNodeWithTag("session.addTextNote").await().performClick()
+        composeRule.onNodeWithText("Text note").await().performClick()
+        composeRule.onNode(hasSetTextAction()).await().performTextInput("Overnight culture inoculated.")
+        Espresso.closeSoftKeyboard()
+        composeRule.onNodeWithText("Save").await().performClick()
+
+        awaitStepTitle("Attach a photo")
+        composeRule.onNodeWithTag("session.addTextNote").await().performClick()
+        composeRule.onNodeWithText("Photo").await().performClick()
+
+        awaitStepTitle("Start the step timer")
+        val timerTag = "session.stepTimer.$TIMED_STEP_ID"
+        composeRule.onNode(hasText("Start Timer") and hasAnyAncestor(hasTestTag(timerTag)))
+            .await()
+            .performScrollTo()
+            .performClick()
+
+        awaitStepTitle("Pause the step timer")
+        composeRule.onNode(hasText("Stop") and hasAnyAncestor(hasTestTag(timerTag)))
+            .await()
+            .performScrollTo()
+            .performClick()
+
+        awaitStepTitle("Inspect an in-progress session")
+        navigateBackToMainTabs()
+        composeRule.onNodeWithTag("tab.sessions").await().performClick()
+        composeRule.onNode(hasText(SEEDED_SESSION_NAME) and !hasTestTag("tutorialStepBody"))
+            .await()
+            .performClick()
+
+        composeRule.onNodeWithTag("tutorialCompleteTitle").await().assertIsDisplayed()
+        composeRule.onNodeWithTag("tutorialFinishBackToNotebookButton").await().performClick()
+
+        assertReturnedToStandalone(beforeCounts)
+        openTutorialsFromSettings()
+        composeRule.onNodeWithTag("tutorialStatus_run-a-session").await().assertTextEquals("Completed")
+    }
+
+    @Test
+    fun useAReagentTutorialEndToEnd() {
+        val beforeCounts = captureStandaloneCounts()
+        assertEquals(NotebookCounts(1, 0, 0, 0, 0, 0), beforeCounts)
+
+        openTutorialsFromSettings()
+        composeRule.onNodeWithTag("tutorialStartButton_use-a-reagent").await().performClick()
+
+        awaitStepTitle("Open storage")
+        composeRule.onNodeWithTag("tab.storage").await().performClick()
+
+        awaitStepTitle("Open -20°C Freezer")
+        composeRule.onNodeWithTag("storage.location.900000002").await().performClick()
+
+        awaitStepTitle("Open Kanamycin Monosulphate")
+        composeRule.onNodeWithTag("storage.reagent.$KANAMYCIN_REAGENT_ID").await().performClick()
+
+        awaitStepTitle("Record a Reserve action")
+        composeRule.onNodeWithTag("reagent.recordAction").await().performScrollTo().performClick()
+        composeRule.onNode(hasText("Reserve") and hasClickAction()).await().performClick()
+        composeRule.onNode(hasSetTextAction() and hasText("Quantity")).await().performTextInput("2")
+        Espresso.closeSoftKeyboard()
+        composeRule.onNodeWithText("Save").await().performClick()
+
+        awaitStepTitle("See where it is used in the protocol")
+        navigateBackToMainTabs()
+        composeRule.onNodeWithTag("tab.protocols").await().performClick()
+        composeRule.onNodeWithTag("protocolListItem_$RAB10_PROTOCOL_ID").await().performClick()
+        composeRule.onNode(hasText("Overnight culture") and !hasTestTag("tutorialStepBody"))
+            .await()
+            .performClick()
+
+        composeRule.onNodeWithTag("tutorialCompleteTitle").await().assertIsDisplayed()
+        composeRule.onNodeWithTag("tutorialFinishBackToNotebookButton").await().performClick()
+
+        assertReturnedToStandalone(beforeCounts)
+        openTutorialsFromSettings()
+        composeRule.onNodeWithTag("tutorialStatus_use-a-reagent").await().assertTextEquals("Completed")
+    }
+
+    @Test
+    fun projectAndJobTutorialEndToEnd() {
+        val beforeCounts = captureStandaloneCounts()
+        assertEquals(NotebookCounts(1, 0, 0, 0, 0, 0), beforeCounts)
+
+        openTutorialsFromSettings()
+        composeRule.onNodeWithTag("tutorialStartButton_project-and-job").await().performClick()
+
+        completeProjectAndJobSteps()
+
+        composeRule.onNodeWithTag("tutorialCompleteTitle").await().assertIsDisplayed()
+        composeRule.onNodeWithTag("tutorialFinishBackToNotebookButton").await().performClick()
+
+        assertReturnedToStandalone(beforeCounts)
+        openTutorialsFromSettings()
+        composeRule.onNodeWithTag("tutorialStatus_project-and-job").await().assertTextEquals("Completed")
+    }
+
+    @Test
+    fun keepExploringKeepsTutorialBannerVisible() {
+        val beforeCounts = captureStandaloneCounts()
+        assertEquals(NotebookCounts(1, 0, 0, 0, 0, 0), beforeCounts)
+
+        openTutorialsFromSettings()
+        composeRule.onNodeWithTag("tutorialStartButton_project-and-job").await().performClick()
+
+        completeProjectAndJobSteps()
+
+        composeRule.onNodeWithTag("tutorialCompleteTitle").await().assertIsDisplayed()
+        composeRule.onNodeWithTag("tutorialFinishKeepExploringButton").await().performClick()
+
+        composeRule.waitUntil(10_000) {
+            composeRule.onAllNodesWithTag("tutorialCompleteTitle").fetchSemanticsNodes().isEmpty()
+        }
+        composeRule.onNodeWithTag("tutorialNotebookBanner").assertIsDisplayed()
+
+        composeRule.onNodeWithTag("tutorialBannerExitButton").await().performClick()
+        composeRule.onNodeWithTag("confirmExitTutorialButton").await().performClick()
+
+        assertReturnedToStandalone(beforeCounts)
+    }
+
+    private fun completeProjectAndJobSteps() {
+        awaitStepTitle("Open Projects")
+        composeRule.onNodeWithTag("tab.more").await().performClick()
+        composeRule.onNodeWithTag("more.projects").await().performScrollTo().performClick()
+
+        awaitStepTitle("Open Rab10 Structural Studies")
+        composeRule.onNodeWithTag("project.row.$SEEDED_PROJECT_ID").await().performClick()
+
+        awaitStepTitle("Open Jobs")
+        navigateBackToMainTabs()
+        composeRule.onNodeWithTag("tab.jobs").await().performClick()
+
+        awaitStepTitle("Create a draft instrument job")
+        composeRule.onNodeWithTag("jobs.newJob").await().performClick()
+        composeRule.onNode(hasSetTextAction() and hasText("Job Name")).await().performTextInput("Rab10 MS Run")
+        Espresso.closeSoftKeyboard()
+        composeRule.onNode(hasText("Project: None")).await().performClick()
+        composeRule.onNode(hasText(SEEDED_PROJECT_NAME) and !hasTestTag("tutorialStepBody"))
+            .await()
+            .performClick()
+        composeRule.onNodeWithText("Confirm").await().performClick()
+        composeRule.onNodeWithText("Create").await().performClick()
+
+        awaitStepTitle("Next steps with a server")
+        composeRule.onNodeWithTag("tutorialNextButton").await().performClick()
+    }
+
+    private fun openTutorialsFromSettings() {
+        composeRule.onNodeWithTag("tab.more").await().performClick()
+        composeRule.onNodeWithText("Help").await().performScrollTo().performClick()
+        composeRule.onNodeWithTag("settingsTutorialButton").await().performClick()
+        composeRule.onNodeWithTag("tutorialStartButton_run-a-session").await()
+    }
+
+    private fun navigateBackToMainTabs() {
+        repeat(4) {
+            if (composeRule.onAllNodesWithTag("tab.protocols").fetchSemanticsNodes().isNotEmpty()) {
+                return
+            }
+            composeRule.onNodeWithContentDescription("Back").await().performClick()
+            composeRule.waitForIdle()
+        }
+        composeRule.onNodeWithTag("tab.protocols").await()
+    }
+
+    private fun assertReturnedToStandalone(beforeCounts: NotebookCounts) {
+        composeRule.waitUntil(15_000) {
+            composeRule.onAllNodesWithTag("tutorialNotebookBanner").fetchSemanticsNodes().isEmpty()
+        }
+        composeRule.onNodeWithTag("tab.protocols").await().performClick()
+        composeRule.onNodeWithText(USER_PROTOCOL_TITLE).await().assertIsDisplayed()
+        assertEquals(
+            0,
+            composeRule.onAllNodesWithText(RAB10_PROTOCOL_TITLE).fetchSemanticsNodes().size
+        )
+
+        val activeContext = runBlocking { instanceRepository.activeContext.first() }
+        assertEquals(ActiveContext.Standalone, activeContext)
+        assertEquals(beforeCounts, captureStandaloneCounts())
+    }
+
+    private fun captureStandaloneCounts(): NotebookCounts = runBlocking {
+        val db = databaseProvider.databaseFor(null)
+        NotebookCounts(
+            protocols = db.protocolDao().allWithSectionsAndSteps().size,
+            sessions = db.sessionDao().all().size,
+            annotations = db.stepAnnotationDao().all().size,
+            projects = db.projectDao().all().size,
+            jobs = db.jobDao().all().size,
+            storedReagents = db.storedReagentDao().getAll().size
+        )
+    }
+
+    private fun awaitStepTitle(expected: String) {
+        runCatching {
+            composeRule.waitUntil(15_000) {
+                composeRule.onAllNodesWithTag("tutorialStepTitle").fetchSemanticsNodes().any { node ->
+                    val texts = node.config.getOrElse(androidx.compose.ui.semantics.SemanticsProperties.Text) { emptyList() }
+                    texts.any { it.text == expected }
+                }
+            }
+        }.onFailure {
+            logAllRoots()
+        }.getOrThrow()
+    }
+
+    private fun SemanticsNodeInteraction.await(): SemanticsNodeInteraction {
+        runCatching {
+            composeRule.waitUntil(15_000) { runCatching { fetchSemanticsNode() }.isSuccess }
+        }.onFailure {
+            logAllRoots()
+        }.getOrThrow()
+        return this
+    }
+
+    private fun logAllRoots() {
+        val roots = composeRule.onAllNodes(isRoot())
+        val count = runCatching { roots.fetchSemanticsNodes().size }.getOrDefault(0)
+        for (index in 0 until count) {
+            roots[index].printToLog("TutorialFlowUITest")
+        }
+    }
+
+    companion object {
+        private const val SAMPLE_PHOTO_BASE64 =
+            "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="
+        private const val USER_PROTOCOL_TITLE = "User Bench Protocol"
+        private const val RAB10_PROTOCOL_ID = "11111111-0000-4000-8000-000000000001"
+        private const val RAB10_PROTOCOL_TITLE = "Expression and purification of Rab10 (1-181)"
+        private const val TIMED_STEP_ID = "11111111-0002-4000-8000-000000010002"
+        private const val SEEDED_SESSION_NAME = "Rab10 Prep, Batch 12"
+        private const val KANAMYCIN_REAGENT_ID = "22222222-0001-4000-8000-000000000002"
+        private const val SEEDED_PROJECT_ID = "44444444-0000-4000-8000-000000000001"
+        private const val SEEDED_PROJECT_NAME = "Rab10 Structural Studies"
+    }
+}

@@ -21,7 +21,8 @@ fun ProtocolsTwoPane(
     onBrowseProtocolsIO: () -> Unit,
     onOpenSection: (String) -> Unit,
     onEditProtocol: (String) -> Unit,
-    onManageAccess: (Long) -> Unit
+    onManageAccess: (Long) -> Unit,
+    onOpenSession: (String) -> Unit
 ) {
     var selected by rememberSaveable { mutableStateOf<String?>(null) }
 
@@ -44,7 +45,8 @@ fun ProtocolsTwoPane(
                 onOpenSection = onOpenSection,
                 onEdit = { onEditProtocol(clientId) },
                 onDeleted = { selected = null },
-                onManageAccess = onManageAccess
+                onManageAccess = onManageAccess,
+                onSessionStarted = onOpenSession
             )
         },
         emptyDetailPane = {

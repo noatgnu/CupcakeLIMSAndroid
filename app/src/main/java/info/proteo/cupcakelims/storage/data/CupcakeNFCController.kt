@@ -9,6 +9,8 @@ import android.nfc.tech.Ndef
 import android.nfc.tech.NdefFormatable
 import android.os.Build
 import dagger.hilt.android.qualifiers.ApplicationContext
+import info.proteo.cupcakelims.core.storage.KnownInstanceStore
+import info.proteo.cupcakelims.data.backup.TutorialNotebook
 import info.proteo.cupcakelims.navigation.AppDeepLinkDispatcher
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -20,6 +22,7 @@ sealed interface NfcWriteState {
     data object Idle : NfcWriteState
     data class WaitingForTag(val uriString: String) : NfcWriteState
     data class Success(val uriString: String) : NfcWriteState
+    data class Simulated(val uriString: String) : NfcWriteState
     data class Error(val message: String) : NfcWriteState
 }
 
@@ -31,7 +34,8 @@ data class PendingBenchModeInterruption(
 @Singleton
 class CupcakeNFCController @Inject constructor(
     @ApplicationContext private val context: Context,
-    private val deepLinkDispatcher: AppDeepLinkDispatcher
+    private val deepLinkDispatcher: AppDeepLinkDispatcher,
+    private val knownInstanceStore: KnownInstanceStore
 ) {
     private val _writeState = MutableStateFlow<NfcWriteState>(NfcWriteState.Idle)
     val writeState: StateFlow<NfcWriteState> = _writeState.asStateFlow()
@@ -58,7 +62,15 @@ class CupcakeNFCController @Inject constructor(
     val isNfcEnabled: Boolean
         get() = NfcAdapter.getDefaultAdapter(context)?.isEnabled == true
 
+    val isTutorialMode: Boolean
+        get() = knownInstanceStore.isTutorialActive()
+
     fun beginWrite(uriString: String) {
+        if (knownInstanceStore.isTutorialActive()) {
+            _writeState.value = NfcWriteState.Simulated(uriString)
+            TutorialNotebook.reportSimulatedAction("NFC tag write")
+            return
+        }
         if (!isNfcAvailable) {
             _writeState.value = NfcWriteState.Error("NFC hardware is not available on this device.")
             return

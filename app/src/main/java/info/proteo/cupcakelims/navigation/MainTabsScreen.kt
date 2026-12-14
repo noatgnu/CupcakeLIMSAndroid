@@ -14,14 +14,17 @@ import androidx.compose.material.icons.outlined.Assignment
 import androidx.compose.material.icons.outlined.Inventory2
 import androidx.compose.material.icons.outlined.ListAlt
 import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material.icons.outlined.MenuBook
 import androidx.compose.material.icons.outlined.MoreHoriz
 import androidx.compose.material.icons.outlined.Schedule
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteScaffold
 import androidx.compose.runtime.Composable
@@ -45,13 +48,14 @@ import info.proteo.cupcakelims.ui.keyboard.LocalKeyboardSuppression
 import info.proteo.cupcakelims.protocol.ui.ProtocolsTwoPane
 import info.proteo.cupcakelims.session.ui.SessionsTwoPane
 import info.proteo.cupcakelims.storage.ui.StorageTwoPane
+import info.proteo.cupcakelims.tutorial.ui.tutorialAnchor
 
-private enum class MainTab(val label: String, val icon: ImageVector) {
-    PROTOCOLS("Protocols", Icons.Outlined.ListAlt),
-    SESSIONS("Sessions", Icons.Outlined.Schedule),
-    JOBS("Jobs", Icons.Outlined.Assignment),
-    STORAGE("Storage", Icons.Outlined.Inventory2),
-    MORE("More", Icons.Outlined.MoreHoriz)
+private enum class MainTab(val label: String, val icon: ImageVector, val tutorialAnchorId: String) {
+    PROTOCOLS("Protocols", Icons.Outlined.ListAlt, "tab.protocols"),
+    SESSIONS("Sessions", Icons.Outlined.Schedule, "tab.sessions"),
+    JOBS("Jobs", Icons.Outlined.Assignment, "tab.jobs"),
+    STORAGE("Storage", Icons.Outlined.Inventory2, "tab.storage"),
+    MORE("More", Icons.Outlined.MoreHoriz, "tab.more")
 }
 
 @Composable
@@ -64,6 +68,7 @@ fun MainTabsScreen(
     onOpenSection: (String) -> Unit,
     onEditProtocol: (String) -> Unit,
     onManageProtocolAccess: (Long) -> Unit,
+    onOpenSession: (String) -> Unit,
     onCreateSession: () -> Unit,
     onEditSession: (String) -> Unit,
     onOpenSessionFolders: (String) -> Unit,
@@ -92,11 +97,12 @@ fun MainTabsScreen(
     onOpenAppearance: () -> Unit,
     onOpenBackupSettings: () -> Unit,
     onOpenTranscription: () -> Unit,
+    onOpenHelp: () -> Unit = {},
     referenceDataProgress: @Composable () -> Unit,
     viewModel: HomeViewModel = hiltViewModel()
 ) {
     val activeContext by viewModel.activeContext.collectAsState()
-    val hasStorageTab = activeContext is ActiveContext.Instance || activeContext is ActiveContext.Restored
+    val hasStorageTab = activeContext is ActiveContext.Instance || activeContext is ActiveContext.Restored || activeContext is ActiveContext.Tutorial
     var selectedTab by rememberSaveable { mutableStateOf(MainTab.PROTOCOLS) }
     val tabs = MainTab.entries.filter { it != MainTab.STORAGE || hasStorageTab }
     if (selectedTab !in tabs) selectedTab = MainTab.PROTOCOLS
@@ -122,7 +128,8 @@ fun MainTabsScreen(
                     selected = selectedTab == tab,
                     onClick = { selectedTab = tab },
                     icon = { Icon(tab.icon, contentDescription = null) },
-                    label = { Text(tab.label) }
+                    label = { Text(tab.label) },
+                    modifier = Modifier.tutorialAnchor(tab.tutorialAnchorId)
                 )
             }
         }
@@ -173,7 +180,8 @@ fun MainTabsScreen(
                         onBrowseProtocolsIO = onBrowseProtocolsIO,
                         onOpenSection = onOpenSection,
                         onEditProtocol = onEditProtocol,
-                        onManageAccess = onManageProtocolAccess
+                        onManageAccess = onManageProtocolAccess,
+                        onOpenSession = onOpenSession
                     )
                     MainTab.SESSIONS -> SessionsTwoPane(
                         onBack = null,
@@ -217,7 +225,8 @@ fun MainTabsScreen(
                         onOpenStorage = {},
                         onOpenAppearance = onOpenAppearance,
                         onOpenBackupSettings = onOpenBackupSettings,
-                        onOpenTranscription = onOpenTranscription
+                        onOpenTranscription = onOpenTranscription,
+                        onOpenHelp = onOpenHelp
                     )
                 }
             }

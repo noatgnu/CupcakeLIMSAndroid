@@ -39,6 +39,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import info.proteo.cupcakelims.core.storage.KnownInstance
@@ -54,6 +55,7 @@ fun InstanceListScreen(
     onAddInstance: () -> Unit,
     onNeedsLogin: (String) -> Unit,
     onSignedIn: () -> Unit,
+    onOpenTutorials: () -> Unit = {},
     viewModel: InstanceListViewModel = hiltViewModel(),
     backupViewModel: BackupSettingsViewModel = hiltViewModel()
 ) {
@@ -107,7 +109,8 @@ fun InstanceListScreen(
                         onRestoreBackup = {
                             backupViewModel.resetRestoreState()
                             showRestoreDialog = true
-                        }
+                        },
+                        onOpenTutorials = onOpenTutorials
                     )
                 }
             }
@@ -157,7 +160,8 @@ fun InstanceListScreen(
                         onRestoreBackup = {
                             backupViewModel.resetRestoreState()
                             showRestoreDialog = true
-                        }
+                        },
+                        onOpenTutorials = onOpenTutorials
                     )
                 }
             }
@@ -229,7 +233,8 @@ private fun StartActions(
     isWide: Boolean,
     onAddInstance: () -> Unit,
     onContinueOffline: () -> Unit,
-    onRestoreBackup: () -> Unit
+    onRestoreBackup: () -> Unit,
+    onOpenTutorials: () -> Unit
 ) {
     if (isWide) {
         Row(
@@ -245,6 +250,12 @@ private fun StartActions(
             OutlinedButton(onClick = onRestoreBackup, modifier = Modifier.weight(1f)) {
                 Text("Restore Backup")
             }
+            OutlinedButton(
+                onClick = onOpenTutorials,
+                modifier = Modifier.weight(1f).testTag("loginTutorialButton")
+            ) {
+                Text("Tutorial")
+            }
         }
     } else {
         Column(
@@ -259,6 +270,12 @@ private fun StartActions(
             }
             OutlinedButton(onClick = onRestoreBackup, modifier = Modifier.fillMaxWidth()) {
                 Text("Restore from Backup")
+            }
+            OutlinedButton(
+                onClick = onOpenTutorials,
+                modifier = Modifier.fillMaxWidth().testTag("loginTutorialButton")
+            ) {
+                Text("Tutorial")
             }
         }
     }

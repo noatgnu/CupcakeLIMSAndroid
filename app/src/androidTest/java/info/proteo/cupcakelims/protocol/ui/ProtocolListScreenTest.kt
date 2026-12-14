@@ -32,6 +32,7 @@ class ProtocolListScreenTest {
     private fun viewModelWithProtocols(protocols: List<ProtocolEntity>): ProtocolListViewModel {
         val instanceRepository = mockk<InstanceRepository> {
             every { activeContext } returns flowOf(ActiveContext.Standalone)
+            every { currentContext() } returns ActiveContext.Standalone
         }
         val protocolRepository = mockk<ProtocolRepository> {
             every { observeProtocols(any()) } returns flowOf(protocols)

@@ -10,6 +10,8 @@ import info.proteo.cupcakelims.core.storage.SecureTokenStore
 import info.proteo.cupcakelims.data.db.CupcakeDatabase
 import info.proteo.cupcakelims.data.db.CupcakeDatabaseProvider
 import info.proteo.cupcakelims.data.sync.OutboxRepository
+import info.proteo.cupcakelims.data.sync.SyncDependencyException
+import info.proteo.cupcakelims.project.data.ProjectEntity
 import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.flow.first
@@ -25,7 +27,9 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
+import kotlinx.coroutines.runBlocking
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -127,6 +131,55 @@ class JobRepositoryTest {
         val pending = db.outboxDao().fetchPending()
         assertEquals(1, pending.size)
         assertEquals("createJob", pending[0].operationType)
+    }
+
+    @Test
+    fun signedOutCreateJobLinksAnUnsyncedLocalProjectByClientId() = runTest {
+        every { secureTokenStore.deviceToken(instanceId) } returns null
+        db.projectDao().upsert(ProjectEntity(clientId = "local-project", projectName = "Local", createdAt = 1))
+
+        val result = repository.createJob(instanceId, "Offline Job", "analysis", projectClientId = "local-project")
+
+        assertTrue(result.isSuccess)
+        val job = db.jobDao().observeAll().first().single()
+        assertEquals("local-project", job.projectClientId)
+        assertNull(job.projectId)
+    }
+
+    @Test
+    fun jobLinkedToUnsyncedProjectQueuesAndSyncsWithTheProjectServerIdOnceAvailable() = runTest {
+        every { secureTokenStore.deviceToken(instanceId) } returns "fake-device-token"
+        db.projectDao().upsert(ProjectEntity(clientId = "local-project", projectName = "Local", createdAt = 1))
+
+        val result = repository.createJob(instanceId, "Queued Job", "analysis", projectClientId = "local-project")
+
+        assertTrue(result.isSuccess)
+        assertEquals(0, server.requestCount)
+        val pending = db.outboxDao().fetchPending()
+        assertEquals(1, pending.size)
+        val jobClientId = pending[0].relatedClientId
+
+        assertThrows(SyncDependencyException::class.java) {
+            runBlocking { repository.syncLocallyCreatedJob(instanceId, jobClientId) }
+        }
+        assertEquals(0, server.requestCount)
+
+        db.projectDao().upsert(ProjectEntity(clientId = "local-project", serverId = 12L, projectName = "Local", createdAt = 1))
+        server.enqueue(
+            MockResponse()
+                .setResponseCode(201)
+                .setBody("""{"id": 77, "job_name": "Queued Job", "job_type": "analysis", "status": "draft", "project": 12}""")
+                .setHeader("Content-Type", "application/json")
+        )
+
+        repository.syncLocallyCreatedJob(instanceId, jobClientId)
+
+        val body = server.takeRequest().body.readUtf8()
+        assertTrue(body, body.contains("\"project\":12"))
+        val stored = db.jobDao().getByClientId(jobClientId)
+        assertEquals(77L, stored?.serverId)
+        assertEquals(12L, stored?.projectId)
+        assertEquals("local-project", stored?.projectClientId)
     }
 
     private suspend fun insertSyncedJob(clientId: String, serverId: Long): JobEntity {

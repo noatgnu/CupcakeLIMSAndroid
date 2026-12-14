@@ -162,5 +162,6 @@ class ProjectRepository @Inject constructor(
             )
         }
         dao.deleteMissing(all.map { it.id })
+        databaseProvider.databaseFor(instanceId).jobDao().relinkSyncedProjects()
     }
 }

@@ -536,4 +536,68 @@ class NotebookBackupRestoreTest {
             restoreDbDir.deleteRecursively()
         }
     }
+
+    @Test
+    fun restoresBundledTutorialSeedV1() = runBlocking {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val storage = PendingAnnotationFileStorage(context)
+        val restoreDbDir = File(context.cacheDir, "tutorial-seed-test-${UUID.randomUUID()}").apply { mkdirs() }
+        val seedFile = File(restoreDbDir, "tutorial-seed-v1.cupcakebackup")
+        var restoredContextKey: String? = null
+        try {
+            context.assets.open("tutorial/tutorial-seed-v1.cupcakebackup").use { input ->
+                seedFile.outputStream().use { output -> input.copyTo(output) }
+            }
+            val restored = NotebookBackupRestore.restore(
+                context = context,
+                backupFile = seedFile,
+                passphrase = "cupcake-tutorial-seed-v1",
+                databaseDirectory = restoreDbDir,
+                label = "Tutorial Seed"
+            )
+            restoredContextKey = PendingAnnotationFileStorage.contextKey(restored.metadata.summary.storageKey)
+
+            assertTrue(restored.metadata.pausedPendingOperations.isEmpty())
+            assertTrue(restored.metadata.excludedAttachmentIds.isEmpty())
+
+            val db = Room.databaseBuilder(context, CupcakeDatabase::class.java, restored.databaseFile.absolutePath).build()
+            try {
+                val protocols = db.protocolDao().allWithSectionsAndSteps()
+                assertEquals(1, protocols.size)
+                assertEquals("11111111-0000-4000-8000-000000000001", protocols.first().protocol.clientId)
+                assertEquals(null, protocols.first().protocol.serverId)
+                assertEquals(10, protocols.first().sections.size)
+                assertEquals(70, protocols.first().sections.sumOf { it.steps.size })
+
+                assertEquals(3, db.storageLocationDao().getAll().size)
+                assertEquals(5, db.instrumentDao().all().size)
+                assertEquals(14, db.storedReagentDao().getAll().size)
+                assertTrue(db.storedReagentDao().getAll().all { it.serverId == null })
+                assertEquals(1, db.reagentActionDao().all().size)
+                assertEquals(17, db.stepReagentDao().all().size)
+                assertEquals(1, db.sessionDao().all().size)
+                assertEquals(null, db.sessionDao().all().first().serverId)
+                val annotations = db.stepAnnotationDao().all()
+                assertEquals(3, annotations.size)
+                assertEquals(1, db.timeKeeperDao().all().size)
+                assertEquals(1, db.projectDao().all().size)
+                assertEquals(null, db.projectDao().all().first().serverId)
+                assertEquals(1, db.jobDao().all().size)
+                assertEquals(null, db.jobDao().all().first().serverId)
+                assertEquals("44444444-0000-4000-8000-000000000001", db.jobDao().all().first().projectClientId)
+
+                val imageAnn = annotations.first { it.annotationType == "image" }
+                val audioAnn = annotations.first { it.annotationType == "audio" }
+                val imageFile = storage.file(imageAnn.pendingFileName!!, restoredContextKey!!, allowLegacyFallback = false)
+                val audioFile = storage.file(audioAnn.pendingFileName!!, restoredContextKey!!, allowLegacyFallback = false)
+                assertTrue(imageFile.exists() && imageFile.length() > 0L)
+                assertTrue(audioFile.exists() && audioFile.length() > 0L)
+            } finally {
+                db.close()
+            }
+        } finally {
+            restoredContextKey?.let(storage::removeContext)
+            restoreDbDir.deleteRecursively()
+        }
+    }
 }

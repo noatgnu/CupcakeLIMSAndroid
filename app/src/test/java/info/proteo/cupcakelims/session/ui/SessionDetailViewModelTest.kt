@@ -49,6 +49,7 @@ class SessionDetailViewModelTest {
         val instance = KnownInstance("inst-1", "Lab", "https://example.test/api/v1/")
         val instanceRepository = mockk<InstanceRepository> {
             every { activeContext } returns flowOf(ActiveContext.Instance(instance))
+            every { currentContext() } returns ActiveContext.Instance(instance)
         }
 
         val session = SessionEntity(clientId = "sess-1", serverId = 7L, createdAt = 0L)

@@ -70,20 +70,19 @@ class JobDetailViewModel @AssistedInject constructor(
     }
 
     private val activeContext = instanceRepository.activeContext
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), ActiveContext.None)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), instanceRepository.currentContext())
 
     val job: StateFlow<JobEntity?> = activeContext
         .flatMapLatest { ctx -> jobRepository.observeJob(ctx.instanceIdOrNull(), clientId) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
     val availableProjects = activeContext
         .flatMapLatest { projectRepository.observeProjects(it.instanceIdOrNull()) }
-        .map { projects -> projects.filter { it.serverId != null } }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
 
-    fun assignProject(projectId: Long?) {
+    fun assignProject(projectClientId: String?) {
         viewModelScope.launch {
-            jobRepository.updateProject(activeContext.value.instanceIdOrNull(), clientId, projectId)
+            jobRepository.updateProject(activeContext.value.instanceIdOrNull(), clientId, projectClientId)
                 .onFailure { error ->
                     errorMessage = (error as? ApiError)?.userFacingMessage ?: error.message
                 }

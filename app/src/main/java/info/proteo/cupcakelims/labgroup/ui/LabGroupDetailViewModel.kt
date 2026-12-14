@@ -49,7 +49,7 @@ class LabGroupDetailViewModel @AssistedInject constructor(
     }
 
     private val activeContext = instanceRepository.activeContext
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), ActiveContext.None)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), instanceRepository.currentContext())
 
     val labGroup: StateFlow<LabGroupEntity?> = activeContext
         .flatMapLatest { ctx -> labGroupRepository.observeLabGroup(ctx.instanceIdOrNull(), serverId) }

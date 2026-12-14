@@ -75,6 +75,9 @@ import info.proteo.cupcakelims.session.ui.EditSessionScreen
 import info.proteo.cupcakelims.session.ui.SessionDetailScreen
 import info.proteo.cupcakelims.session.ui.SessionListScreen
 import info.proteo.cupcakelims.session.ui.SessionsTwoPane
+import info.proteo.cupcakelims.tutorial.ui.HelpSettingsScreen
+import info.proteo.cupcakelims.tutorial.ui.TutorialListScreen
+import info.proteo.cupcakelims.tutorial.ui.TutorialOverlayHost
 
 @Composable
 fun CupcakeNavHost(
@@ -104,14 +107,19 @@ fun CupcakeNavHost(
         }
     }
 
-    NavHost(navController = navController, startDestination = SplashRoute) {
+    TutorialOverlayHost(
+        onExitedToNone = { navController.navigateAndClear(InstanceListRoute) },
+        onExitedToNotebook = { navController.navigateAndClear(HomeRoute) }
+    ) {
+        NavHost(navController = navController, startDestination = SplashRoute) {
         composable<SplashRoute> { SplashGate(navController) }
 
         composable<InstanceListRoute> {
             InstanceListScreen(
                 onAddInstance = { navController.navigate(AddInstanceRoute) },
                 onNeedsLogin = { instanceId -> navController.navigate(LoginRoute(instanceId)) },
-                onSignedIn = { navController.navigateAndClear(HomeRoute) }
+                onSignedIn = { navController.navigateAndClear(HomeRoute) },
+                onOpenTutorials = { navController.navigate(TutorialsRoute) }
             )
         }
 
@@ -154,6 +162,7 @@ fun CupcakeNavHost(
                 onBrowseProtocolsIO = { navController.navigate(ProtocolsIOBrowseRoute) },
                 onOpenSection = { clientId -> navController.navigate(SectionDetailRoute(clientId)) },
                 onManageProtocolAccess = { serverId -> navController.navigate(AccessManagementRoute("protocol", serverId)) },
+                onOpenSession = { clientId -> navController.navigate(SessionDetailRoute(clientId)) },
                 onEditProtocol = { clientId -> navController.navigate(EditProtocolRoute(clientId)) },
                 onCreateSession = { navController.navigate(CreateSessionRoute) },
                 onEditSession = { clientId -> navController.navigate(EditSessionRoute(clientId)) },
@@ -189,6 +198,7 @@ fun CupcakeNavHost(
                 onOpenAppearance = { navController.navigate(AppearanceSettingsRoute) },
                 onOpenBackupSettings = { navController.navigate(BackupSettingsRoute) },
                 onOpenTranscription = { navController.navigate(TranscriptionSettingsRoute) },
+                onOpenHelp = { navController.navigate(HelpSettingsRoute) },
                 referenceDataProgress = {
                     if (referenceData.isPreparingPreload || referenceData.importingTypeKey != null) {
                         Surface { ReferenceDataProgress(referenceData) }
@@ -207,7 +217,8 @@ fun CupcakeNavHost(
                 onBrowseProtocolsIO = { navController.navigate(ProtocolsIOBrowseRoute) },
                 onOpenSection = { clientId -> navController.navigate(SectionDetailRoute(clientId)) },
                 onEditProtocol = { clientId -> navController.navigate(EditProtocolRoute(clientId)) },
-                onManageAccess = { serverId -> navController.navigate(AccessManagementRoute("protocol", serverId)) }
+                onManageAccess = { serverId -> navController.navigate(AccessManagementRoute("protocol", serverId)) },
+                onOpenSession = { clientId -> navController.navigate(SessionDetailRoute(clientId)) }
             )
         }
 
@@ -226,7 +237,8 @@ fun CupcakeNavHost(
                 onOpenSection = { clientId -> navController.navigate(SectionDetailRoute(clientId)) },
                 onEdit = { navController.navigate(EditProtocolRoute(route.clientId)) },
                 onDeleted = { navController.popBackStack(ProtocolListRoute, inclusive = false) },
-                onManageAccess = { serverId -> navController.navigate(AccessManagementRoute("protocol", serverId)) }
+                onManageAccess = { serverId -> navController.navigate(AccessManagementRoute("protocol", serverId)) },
+                onSessionStarted = { clientId -> navController.navigate(SessionDetailRoute(clientId)) }
             )
         }
 
@@ -537,6 +549,21 @@ fun CupcakeNavHost(
                 clientId = route.clientId,
                 onBack = { navController.popBackStack() }
             )
+        }
+
+        composable<HelpSettingsRoute> {
+            HelpSettingsScreen(
+                onBack = { navController.popBackStack() },
+                onOpenTutorials = { navController.navigate(TutorialsRoute) }
+            )
+        }
+
+        composable<TutorialsRoute> {
+            TutorialListScreen(
+                onBack = { navController.popBackStack() },
+                onStartedTutorial = { navController.navigateAndClear(HomeRoute) }
+            )
+        }
         }
     }
 }

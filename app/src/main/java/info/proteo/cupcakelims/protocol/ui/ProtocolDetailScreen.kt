@@ -27,6 +27,8 @@ import androidx.compose.material.icons.outlined.Link
 import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material.icons.outlined.People
+import androidx.compose.material.icons.outlined.PlayArrow
+import androidx.compose.ui.platform.testTag
 import androidx.compose.material.icons.outlined.StarBorder
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
@@ -45,6 +47,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import info.proteo.cupcakelims.protocol.data.ProtocolSectionEntity
+import info.proteo.cupcakelims.tutorial.ui.TutorialScreenEffect
+import info.proteo.cupcakelims.tutorial.ui.tutorialAnchor
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -55,6 +59,7 @@ fun ProtocolDetailScreen(
     onEdit: () -> Unit,
     onDeleted: () -> Unit,
     onManageAccess: (Long) -> Unit,
+    onSessionStarted: (String) -> Unit,
     viewModel: ProtocolDetailViewModel = hiltViewModel<ProtocolDetailViewModel, ProtocolDetailViewModel.Factory>(
         key = clientId,
         creationCallback = { factory -> factory.create(clientId) }
@@ -62,6 +67,8 @@ fun ProtocolDetailScreen(
 ) {
     val protocolWithSections by viewModel.protocolWithSections.collectAsState()
     val isSignedIn by viewModel.isSignedIn.collectAsState()
+
+    TutorialScreenEffect("protocolDetail:${clientId.lowercase()}")
 
     Scaffold(
         topBar = {
@@ -130,6 +137,18 @@ fun ProtocolDetailScreen(
             protocolWithSections?.protocol?.protocolDescription?.takeIf { it.isNotBlank() }?.let {
                 Text(it, modifier = Modifier.padding(16.dp))
             }
+            Button(
+                onClick = viewModel::openStartSessionDialog,
+                enabled = protocolWithSections != null,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 8.dp)
+                    .testTag("protocol.startSession")
+                    .tutorialAnchor("protocol.startSession", setTestTag = false)
+            ) {
+                Icon(Icons.Outlined.PlayArrow, contentDescription = null)
+                Text("Start Session", modifier = Modifier.padding(start = 8.dp))
+            }
             LazyColumn(modifier = Modifier.fillMaxWidth().weight(1f, fill = true)) {
                 val sections = protocolWithSections?.sections.orEmpty().sortedBy { it.order }
                 items(sections, key = { it.clientId }) { section ->
@@ -159,6 +178,41 @@ fun ProtocolDetailScreen(
             onDurationChange = viewModel::onDurationRatingChange,
             onDismiss = viewModel::dismissRatingDialog,
             onSave = viewModel::saveRating
+        )
+    }
+
+    if (viewModel.showStartSessionDialog) {
+        AlertDialog(
+            onDismissRequest = viewModel::dismissStartSessionDialog,
+            title = { Text("Start Session") },
+            text = {
+                Column {
+                    OutlinedTextField(
+                        value = viewModel.startSessionName,
+                        onValueChange = viewModel::onStartSessionNameChange,
+                        label = { Text("Session name") },
+                        singleLine = true,
+                        enabled = !viewModel.isStartingSession,
+                        modifier = Modifier.fillMaxWidth().testTag("protocol.startSession.name")
+                    )
+                    viewModel.startSessionError?.let { message ->
+                        Text(message, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(top = 8.dp))
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = { viewModel.startSession(onSessionStarted) },
+                    enabled = viewModel.startSessionName.isNotBlank() && !viewModel.isStartingSession,
+                    modifier = Modifier.testTag("protocol.startSession.confirm")
+                ) { Text("Start") }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = viewModel::dismissStartSessionDialog,
+                    enabled = !viewModel.isStartingSession
+                ) { Text("Cancel") }
+            }
         )
     }
 

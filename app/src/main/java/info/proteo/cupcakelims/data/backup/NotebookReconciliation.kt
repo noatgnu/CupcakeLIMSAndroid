@@ -431,7 +431,7 @@ internal object NotebookReconciliation {
             restoredDb.timeKeeperDao().all().forEach {
                 add(RestoredRecord(it.clientId, it.serverId, listOf(it.sessionClientId, it.stepClientId)))
             }
-            restoredDb.jobDao().all().forEach { add(RestoredRecord(it.clientId, it.serverId)) }
+            restoredDb.jobDao().all().forEach { add(RestoredRecord(it.clientId, it.serverId, listOf(it.projectClientId))) }
         }
         return selectRecordsToCopy(targetIds, restored)
     }

@@ -1,0 +1,305 @@
+package info.proteo.cupcakelims.tutorial
+
+import android.content.Context
+import android.content.ContextWrapper
+import androidx.room.Room
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import info.proteo.cupcakelims.auth.data.InstanceRepository
+import info.proteo.cupcakelims.core.network.ForceOfflineController
+import info.proteo.cupcakelims.core.storage.ActiveContext
+import info.proteo.cupcakelims.core.storage.KnownInstanceStore
+import info.proteo.cupcakelims.core.storage.SecureTokenStore
+import info.proteo.cupcakelims.data.backup.TutorialNotebook
+import info.proteo.cupcakelims.data.db.CupcakeDatabase
+import info.proteo.cupcakelims.data.db.CupcakeDatabaseProvider
+import info.proteo.cupcakelims.job.data.JobEntity
+import info.proteo.cupcakelims.project.data.ProjectEntity
+import info.proteo.cupcakelims.session.data.PendingAnnotationFileStorage
+import info.proteo.cupcakelims.session.data.SessionEntity
+import info.proteo.cupcakelims.session.data.TimeKeeperEntity
+import info.proteo.cupcakelims.tutorial.data.TutorialCatalog
+import info.proteo.cupcakelims.tutorial.data.TutorialCompletion
+import info.proteo.cupcakelims.tutorial.data.TutorialCompletionEvaluator
+import info.proteo.cupcakelims.tutorial.data.TutorialEngine
+import info.proteo.cupcakelims.tutorial.data.TutorialFieldValue
+import info.proteo.cupcakelims.tutorial.data.TutorialPredicate
+import info.proteo.cupcakelims.tutorial.data.TutorialProgressStore
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.Json
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import java.io.File
+import java.util.UUID
+
+@RunWith(AndroidJUnit4::class)
+class TutorialEngineTest {
+
+    private lateinit var context: Context
+    private lateinit var knownInstanceStore: KnownInstanceStore
+    private lateinit var databaseProvider: CupcakeDatabaseProvider
+    private lateinit var secureTokenStore: SecureTokenStore
+    private lateinit var pendingStorage: PendingAnnotationFileStorage
+    private lateinit var forceOfflineController: ForceOfflineController
+    private lateinit var instanceRepository: InstanceRepository
+    private val createdInstanceIds = mutableListOf<String>()
+
+    @Before
+    fun setUp() {
+        context = InstrumentationRegistry.getInstrumentation().targetContext
+        val json = Json { ignoreUnknownKeys = true }
+        knownInstanceStore = KnownInstanceStore(context, json)
+        databaseProvider = CupcakeDatabaseProvider(context)
+        secureTokenStore = SecureTokenStore(context)
+        pendingStorage = PendingAnnotationFileStorage(context)
+        forceOfflineController = ForceOfflineController()
+        instanceRepository = InstanceRepository(
+            context = context,
+            knownInstanceStore = knownInstanceStore,
+            databaseProvider = databaseProvider,
+            secureTokenStore = secureTokenStore,
+            pendingAnnotationFileStorage = pendingStorage,
+            forceOfflineController = forceOfflineController
+        )
+        TutorialNotebook.clearProgress(context)
+        databaseProvider.deleteNotebookFiles(TutorialNotebook.STORAGE_KEY)
+        pendingStorage.removeContext(TutorialNotebook.attachmentContextKey())
+    }
+
+    @After
+    fun tearDown() = runBlocking {
+        if (knownInstanceStore.isTutorialActive()) {
+            instanceRepository.exitTutorial()
+        }
+        TutorialNotebook.clearProgress(context)
+        databaseProvider.deleteNotebookFiles(TutorialNotebook.STORAGE_KEY)
+        pendingStorage.removeContext(TutorialNotebook.attachmentContextKey())
+        for (id in createdInstanceIds) {
+            databaseProvider.deleteNotebookFiles(id)
+            pendingStorage.removeContext(PendingAnnotationFileStorage.contextKey(id))
+            knownInstanceStore.remove(id)
+        }
+        createdInstanceIds.clear()
+        knownInstanceStore.clearActive()
+    }
+
+    @Test
+    fun loadsAllThreeBundledTutorialsFromAssets() {
+        val tutorials = TutorialCatalog.loadBundled(context)
+        assertEquals(listOf("run-a-session", "use-a-reagent", "project-and-job"), tutorials.map { it.id })
+    }
+
+    @Test
+    fun migratesLegacyProgressUsingFrozenOrderAndChecksCompletedVersions() {
+        val files = File(context.cacheDir, "tutorial-progress-${UUID.randomUUID()}").apply { mkdirs() }
+        val legacyContext = object : ContextWrapper(context) {
+            override fun getFilesDir(): File = files
+        }
+        val tutorials = TutorialCatalog.loadBundled(legacyContext)
+        val first = tutorials[0]
+        val second = tutorials[1]
+        val reordered = first.copy(steps = first.steps.reversed())
+        val prefs = context.getSharedPreferences(TutorialNotebook.PROGRESS_PREFS_NAME, Context.MODE_PRIVATE)
+        prefs.edit().putString("progress_v1", """
+            {
+              "activeTutorialId": "${first.id}",
+              "stepIndexByTutorial": {"${first.id}": 1},
+              "completedTutorialIds": ["${second.id}", "${tutorials[2].id}"]
+            }
+        """.trimIndent()).apply()
+        try {
+            val store = TutorialProgressStore(legacyContext)
+            val migrated = store.load(listOf(reordered, second, tutorials[2]))
+            assertEquals(first.steps.size - 2, migrated.stepIndexByTutorial[first.id])
+            assertEquals(listOf(second.id, tutorials[2].id), migrated.completedTutorialIds)
+            val resumed = store.load(listOf(reordered, second.copy(version = second.version + 1), tutorials[2]))
+            assertEquals(migrated.stepIndexByTutorial, resumed.stepIndexByTutorial)
+            assertEquals(listOf(tutorials[2].id), resumed.completedTutorialIds)
+        } finally {
+            files.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun evaluatesAllFiveCompletionKindsAgainstInMemoryDatabase() = runBlocking {
+        val db = Room.inMemoryDatabaseBuilder(context, CupcakeDatabase::class.java)
+            .allowMainThreadQueries()
+            .build()
+        try {
+            val screenCompletion = TutorialCompletion.ScreenVisible("protocolList")
+            assertFalse(TutorialCompletionEvaluator.isComplete(screenCompletion, emptySet(), null, db))
+            assertTrue(TutorialCompletionEvaluator.isComplete(screenCompletion, setOf("protocolList"), null, db))
+
+            val stepId = "11111111-0002-4000-8000-000000010002"
+            val sessionId = UUID.randomUUID().toString()
+            val protocolId = "11111111-0000-4000-8000-000000000001"
+            val recordExistsCompletion = TutorialCompletion.RecordExists(
+                entity = "time_keepers",
+                whereConditions = mapOf(
+                    "stepId" to TutorialPredicate.Equals(TutorialFieldValue.StringValue(stepId)),
+                    "started" to TutorialPredicate.Equals(TutorialFieldValue.BoolValue(true))
+                )
+            )
+            assertFalse(TutorialCompletionEvaluator.isComplete(recordExistsCompletion, emptySet(), null, db))
+
+            val tkId = UUID.randomUUID().toString()
+            db.timeKeeperDao().upsert(
+                TimeKeeperEntity(
+                    clientId = tkId,
+                    sessionClientId = sessionId,
+                    stepClientId = stepId,
+                    started = true,
+                    currentDuration = 14400,
+                    originalDuration = 14400
+                )
+            )
+            assertTrue(TutorialCompletionEvaluator.isComplete(recordExistsCompletion, emptySet(), null, db))
+
+            val countCompletion = TutorialCompletion.RecordCount(
+                entity = "sessions",
+                whereConditions = mapOf("protocolIds" to TutorialPredicate.Contains(protocolId)),
+                delta = 1
+            )
+            val baseline = TutorialCompletionEvaluator.countMatching(
+                "sessions",
+                countCompletion.whereConditions,
+                db
+            )
+            assertEquals(0, baseline)
+            assertFalse(TutorialCompletionEvaluator.isComplete(countCompletion, emptySet(), baseline, db))
+
+            db.sessionDao().upsert(
+                SessionEntity(
+                    clientId = sessionId,
+                    name = "Test Session",
+                    protocolClientIds = listOf(protocolId),
+                    createdAt = System.currentTimeMillis()
+                )
+            )
+            assertTrue(TutorialCompletionEvaluator.isComplete(countCompletion, emptySet(), baseline, db))
+
+            val fieldCompletion = TutorialCompletion.FieldEquals(
+                entity = "time_keepers",
+                id = tkId,
+                field = "started",
+                value = TutorialFieldValue.BoolValue(false)
+            )
+            assertFalse(TutorialCompletionEvaluator.isComplete(fieldCompletion, emptySet(), null, db))
+
+            db.timeKeeperDao().upsert(
+                TimeKeeperEntity(
+                    clientId = tkId,
+                    sessionClientId = sessionId,
+                    stepClientId = stepId,
+                    started = false,
+                    currentDuration = 14300,
+                    originalDuration = 14400
+                )
+            )
+            assertTrue(TutorialCompletionEvaluator.isComplete(fieldCompletion, emptySet(), null, db))
+
+            assertFalse(TutorialCompletionEvaluator.isComplete(TutorialCompletion.Manual, emptySet(), null, db))
+        } finally {
+            db.close()
+        }
+    }
+
+    @Test
+    fun finishDialogBackToNotebookAndKeepExploringBehavePerD6() = runBlocking {
+        val instance = instanceRepository.addInstance("Lab Server", "https://lab.example/api/v1/")
+        createdInstanceIds.add(instance.id)
+        forceOfflineController.setForceOffline(true)
+
+        val engine = TutorialEngine(
+            context = context,
+            instanceRepository = instanceRepository,
+            databaseProvider = databaseProvider
+        )
+
+        engine.startOrResume("project-and-job")
+        assertTrue(instanceRepository.activeContext.first() is ActiveContext.Tutorial)
+        assertTrue(forceOfflineController.isForceOffline.value)
+        assertEquals(0, engine.uiState.value.currentStepIndex)
+
+        engine.setScreenVisible("projectList", true)
+        engine.evaluateNow()
+        assertEquals(1, engine.uiState.value.currentStepIndex)
+
+        engine.setScreenVisible("projectDetail:44444444-0000-4000-8000-000000000001", true)
+        engine.evaluateNow()
+        assertEquals(2, engine.uiState.value.currentStepIndex)
+
+        engine.setScreenVisible("jobList", true)
+        engine.evaluateNow()
+        assertEquals(3, engine.uiState.value.currentStepIndex)
+
+        val tutorialDb = databaseProvider.databaseFor(TutorialNotebook.STORAGE_KEY)
+        tutorialDb.jobDao().upsert(
+            JobEntity(
+                clientId = UUID.randomUUID().toString(),
+                jobName = "Tutorial Draft Job",
+                jobType = "analysis",
+                status = "draft",
+                projectClientId = "44444444-0000-4000-8000-000000000001",
+                isLocallyAuthored = true,
+                createdAt = System.currentTimeMillis(),
+                updatedAt = System.currentTimeMillis()
+            )
+        )
+        engine.evaluateNow()
+        assertEquals(4, engine.uiState.value.currentStepIndex)
+
+        engine.completeManualStepNow()
+        assertNotNull(engine.uiState.value.completedDialogTutorial)
+        assertEquals("project-and-job", engine.uiState.value.completedDialogTutorial?.id)
+        assertTrue(engine.uiState.value.isCompleted("project-and-job"))
+
+        engine.finishKeepExploring()
+        assertTrue(instanceRepository.activeContext.first() is ActiveContext.Tutorial)
+        assertTrue(engine.uiState.value.isExploringAfterCompletion)
+        assertNull(engine.uiState.value.completedDialogTutorial)
+
+        engine.startOrResume("project-and-job")
+        repeat(5) {
+            engine.skipStepNow()
+        }
+        assertNotNull(engine.uiState.value.completedDialogTutorial)
+
+        val restored = engine.finishBackToNotebook()
+        assertEquals(ActiveContext.Instance(instance), restored)
+        assertTrue(forceOfflineController.isForceOffline.value)
+        assertFalse(engine.uiState.value.isTutorialContextActive)
+        assertTrue("project-and-job" in TutorialProgressStore(context).load(TutorialCatalog.loadBundled(context)).completedTutorialIds)
+    }
+
+    @Test
+    fun switchingNotebooksMidTutorialNeverReopensTheTutorialStore() = runBlocking {
+        val instance = instanceRepository.addInstance("Switch Lab", "https://switch.example/api/v1/")
+        createdInstanceIds.add(instance.id)
+        val engine = TutorialEngine(
+            context = context,
+            instanceRepository = instanceRepository,
+            databaseProvider = databaseProvider
+        )
+        engine.startOrResume("project-and-job")
+
+        instanceRepository.switchToInstance(instance)
+        val userDb = databaseProvider.databaseFor(instance.id)
+        assertEquals(0, userDb.projectDao().all().size)
+        assertTrue(userDb.isOpen)
+        engine.setScreenVisible("projectList", true)
+        engine.evaluateNow()
+
+        assertTrue(userDb.isOpen)
+        assertEquals(0, engine.uiState.value.currentStepIndex)
+        assertEquals(0, userDb.projectDao().all().size)
+    }
+}

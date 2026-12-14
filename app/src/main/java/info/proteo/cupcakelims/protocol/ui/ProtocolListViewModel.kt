@@ -26,7 +26,7 @@ class ProtocolListViewModel @Inject constructor(
 ) : ViewModel() {
 
     private val activeContext = instanceRepository.activeContext
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), ActiveContext.None)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), instanceRepository.currentContext())
 
     val protocols: StateFlow<List<ProtocolEntity>> = activeContext
         .flatMapLatest { ctx -> protocolRepository.observeProtocols(ctx.instanceIdOrNull()) }

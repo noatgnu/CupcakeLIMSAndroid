@@ -24,7 +24,7 @@ class AppearanceSettingsViewModel @Inject constructor(
 ) : ViewModel() {
 
     val activeContext: StateFlow<ActiveContext> = instanceRepository.activeContext
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), ActiveContext.None)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), instanceRepository.currentContext())
 
     val globalAppearance: StateFlow<String> = appearanceStore.globalAppearance
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), "system")

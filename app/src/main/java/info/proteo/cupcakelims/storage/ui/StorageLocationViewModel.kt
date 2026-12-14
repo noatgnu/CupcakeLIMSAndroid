@@ -56,7 +56,7 @@ class StorageLocationViewModel @AssistedInject constructor(
     }
 
     private val activeContext = instanceRepository.activeContext
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), ActiveContext.None)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), instanceRepository.currentContext())
 
     val children: StateFlow<List<StorageLocationEntity>> = activeContext
         .flatMapLatest { ctx -> locationRepository.observeChildren(ctx.instanceIdOrNull(), parentServerId) }

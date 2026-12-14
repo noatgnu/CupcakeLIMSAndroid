@@ -39,9 +39,10 @@ class AppStartViewModel @Inject constructor(
     }
 
     suspend fun resolveStartDestination(): Any = withContext(Dispatchers.Main.immediate) {
-        when (val ctx = instanceRepository.activeContext.first()) {
+        when (val ctx = instanceRepository.awaitCurrentContext()) {
             ActiveContext.Standalone -> HomeRoute
             is ActiveContext.Restored -> HomeRoute
+            is ActiveContext.Tutorial -> HomeRoute
             is ActiveContext.Instance -> {
                 val hasToken = instanceRepository.deviceTokenFor(ctx.instance.id) != null
                 if (hasToken) HomeRoute else LoginRoute(ctx.instance.id)

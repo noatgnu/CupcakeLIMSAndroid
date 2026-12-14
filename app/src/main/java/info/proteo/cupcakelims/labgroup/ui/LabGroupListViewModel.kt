@@ -25,7 +25,7 @@ class LabGroupListViewModel @Inject constructor(
 ) : ViewModel() {
 
     private val activeContext = instanceRepository.activeContext
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), ActiveContext.None)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), instanceRepository.currentContext())
 
     val labGroups: StateFlow<List<LabGroupEntity>> = activeContext
         .flatMapLatest { ctx -> labGroupRepository.observeLabGroups(ctx.instanceIdOrNull()) }

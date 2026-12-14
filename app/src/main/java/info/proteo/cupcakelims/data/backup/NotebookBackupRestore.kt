@@ -685,7 +685,8 @@ internal object NotebookBackupRestore {
                     isLocallyAuthored = job.isLocallyAuthored ?: (job.sourceServerId == null),
                     createdAt = job.createdAtUnixMs,
                     updatedAt = job.updatedAtUnixMs,
-                    projectId = job.projectServerId?.toLongOrNull()
+                    projectId = job.projectServerId?.toLongOrNull(),
+                    projectClientId = job.projectId
                 )
             )
         }

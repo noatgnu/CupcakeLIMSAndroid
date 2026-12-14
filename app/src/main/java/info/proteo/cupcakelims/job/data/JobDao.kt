@@ -10,6 +10,12 @@ interface JobDao {
     @Query("SELECT * FROM jobs ORDER BY createdAt DESC")
     fun observeAll(): Flow<List<JobEntity>>
 
+    @Query(
+        "UPDATE jobs SET projectClientId = (SELECT clientId FROM projects WHERE projects.serverId = jobs.projectId LIMIT 1) " +
+            "WHERE projectId IS NOT NULL"
+    )
+    suspend fun relinkSyncedProjects()
+
     @Query("SELECT * FROM jobs")
     suspend fun all(): List<JobEntity>
 

@@ -20,6 +20,7 @@ fun SettingsRow(
     icon: ImageVector,
     title: String,
     subtitle: String? = null,
+    modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
     ListItem(
@@ -29,7 +30,7 @@ fun SettingsRow(
         trailingContent = {
             Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, contentDescription = null)
         },
-        modifier = Modifier.fillMaxWidth().clickable(onClick = onClick)
+        modifier = modifier.fillMaxWidth().clickable(onClick = onClick)
     )
 }
 

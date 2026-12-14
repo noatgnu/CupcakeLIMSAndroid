@@ -87,7 +87,7 @@ fun BindNFCTagDialog(
                     NfcWriteState.Idle -> {
                         Button(
                             onClick = { nfcController.beginWrite(currentUri) },
-                            enabled = nfcController.isNfcAvailable,
+                            enabled = nfcController.isNfcAvailable || nfcController.isTutorialMode,
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Text("Ready to Write NFC Tag")
@@ -103,6 +103,19 @@ fun BindNFCTagDialog(
                     is NfcWriteState.Success -> {
                         Text(
                             "NFC tag written successfully.",
+                            color = MaterialTheme.colorScheme.primary,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Button(
+                            onClick = { nfcController.beginWrite(currentUri) },
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text("Write Another NFC Tag")
+                        }
+                    }
+                    is NfcWriteState.Simulated -> {
+                        Text(
+                            "Simulated in tutorial",
                             color = MaterialTheme.colorScheme.primary,
                             fontWeight = FontWeight.SemiBold
                         )

@@ -101,6 +101,7 @@ class BenchModeViewModelTest {
         val instance = KnownInstance("inst-1", "Lab", "https://example.test/api/v1/")
         val instanceRepository = mockk<InstanceRepository> {
             every { activeContext } returns flowOf(ActiveContext.Instance(instance))
+            every { currentContext() } returns ActiveContext.Instance(instance)
         }
         val transcriptionStore = mockk<TranscriptionStore>(relaxed = true) {
             every { wakeWordEnabled } returns flowOf(false)

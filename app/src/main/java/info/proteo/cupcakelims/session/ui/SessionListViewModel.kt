@@ -26,7 +26,7 @@ class SessionListViewModel @Inject constructor(
 ) : ViewModel() {
 
     private val activeContext = instanceRepository.activeContext
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), ActiveContext.None)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), instanceRepository.currentContext())
 
     val sessions: StateFlow<List<SessionEntity>> = activeContext
         .flatMapLatest { ctx -> sessionRepository.observeSessions(ctx.instanceIdOrNull()) }

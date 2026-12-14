@@ -30,9 +30,48 @@ fun ProjectMembershipPicker(
     enabled: Boolean = true,
     onSelect: (List<Long>) -> Unit
 ) {
+    ProjectPicker(
+        projects = projects,
+        selectedIds = selectedIds,
+        idOf = { it.serverId },
+        missingLabel = { id -> "Project #$id" },
+        multiple = multiple,
+        enabled = enabled,
+        onSelect = onSelect
+    )
+}
+
+@Composable
+fun ProjectClientPicker(
+    projects: List<ProjectEntity>,
+    selectedClientId: String?,
+    enabled: Boolean = true,
+    onSelect: (String?) -> Unit
+) {
+    ProjectPicker(
+        projects = projects,
+        selectedIds = listOfNotNull(selectedClientId),
+        idOf = { it.clientId },
+        missingLabel = { "Unknown project" },
+        multiple = false,
+        enabled = enabled,
+        onSelect = { onSelect(it.firstOrNull()) }
+    )
+}
+
+@Composable
+private fun <K : Any> ProjectPicker(
+    projects: List<ProjectEntity>,
+    selectedIds: List<K>,
+    idOf: (ProjectEntity) -> K?,
+    missingLabel: (K) -> String,
+    multiple: Boolean,
+    enabled: Boolean,
+    onSelect: (List<K>) -> Unit
+) {
     var isOpen by remember { mutableStateOf(false) }
-    var selection by remember { mutableStateOf(emptyList<Long>()) }
-    val names = selectedIds.map { id -> projects.firstOrNull { it.serverId == id }?.projectName ?: "Project #$id" }
+    var selection by remember { mutableStateOf(emptyList<K>()) }
+    val names = selectedIds.map { id -> projects.firstOrNull { idOf(it) == id }?.projectName ?: missingLabel(id) }
     val label = if (multiple) "Projects" else "Project"
     TextButton(
         onClick = {
@@ -60,7 +99,7 @@ fun ProjectMembershipPicker(
                         }
                     }
                     projects.forEach { project ->
-                        val id = project.serverId ?: return@forEach
+                        val id = idOf(project) ?: return@forEach
                         val selected = id in selection
                         val choose = {
                             selection = when {

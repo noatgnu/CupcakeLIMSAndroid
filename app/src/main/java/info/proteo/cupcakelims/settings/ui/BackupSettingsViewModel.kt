@@ -105,7 +105,7 @@ class BackupSettingsViewModel @Inject constructor(
 ) : ViewModel() {
 
     val activeContext: StateFlow<ActiveContext> = instanceRepository.activeContext
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), ActiveContext.None)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), instanceRepository.currentContext())
 
     val knownInstances: StateFlow<List<KnownInstance>> = instanceRepository.knownInstances
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
@@ -206,6 +206,10 @@ class BackupSettingsViewModel @Inject constructor(
         if (exportJob?.isActive == true) return
         discardStagedExport()
         val ctx = activeContext.value
+        if (ctx is ActiveContext.Tutorial) {
+            _exportState.value = BackupExportUiState.Failed("Backup export is disabled in the tutorial notebook.")
+            return
+        }
         val instanceId = ctx.instanceIdOrNull()
         val contextKey = PendingAnnotationFileStorage.contextKey(instanceId)
         val allowLegacyFallback = !ctx.isRestored()

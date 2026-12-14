@@ -61,6 +61,8 @@ import info.proteo.cupcakelims.storage.data.CupcakeNDEFCodec
 import info.proteo.cupcakelims.storage.data.CupcakeQRLabelSpec
 import info.proteo.cupcakelims.storage.data.StorageLocationEntity
 import info.proteo.cupcakelims.storage.data.StoredReagentEntity
+import info.proteo.cupcakelims.tutorial.ui.TutorialScreenEffect
+import info.proteo.cupcakelims.tutorial.ui.tutorialAnchor
 import info.proteo.cupcakelims.ui.search.ListSearchField
 import info.proteo.cupcakelims.ui.search.filterBySearch
 import kotlinx.coroutines.launch
@@ -147,6 +149,8 @@ fun StorageLocationScreen(
         listOf(it.reagentName, it.reagentUnit, it.barcode, it.notes)
     }
     val current = viewModel.currentLocation
+
+    TutorialScreenEffect(if (parentServerId == null) "storageList" else "storageLocation:$parentServerId")
 
     Scaffold(
         snackbarHost = { SnackbarHost(snackbarHostState) },
@@ -501,7 +505,10 @@ private fun StorageLocationRow(location: StorageLocationEntity, onClick: () -> U
         headlineContent = { Text(location.name) },
         leadingContent = { Icon(Icons.Outlined.Inventory2, contentDescription = null) },
         supportingContent = { Text(location.objectType.replaceFirstChar { it.uppercase() }, color = MaterialTheme.colorScheme.secondary) },
-        modifier = Modifier.fillMaxWidth().clickable(onClick = onClick)
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .tutorialAnchor("storage.location.${location.serverId}")
     )
 }
 
@@ -536,6 +543,9 @@ private fun StoredReagentRow(
                 }
             }
         },
-        modifier = Modifier.fillMaxWidth().clickable(onClick = onClick)
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .tutorialAnchor("storage.reagent.${reagent.clientId.lowercase()}")
     )
 }

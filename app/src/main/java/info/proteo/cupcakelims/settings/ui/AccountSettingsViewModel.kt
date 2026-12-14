@@ -31,7 +31,7 @@ class AccountSettingsViewModel @Inject constructor(
 ) : ViewModel() {
 
     private val activeContext = instanceRepository.activeContext
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), ActiveContext.None)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), instanceRepository.currentContext())
 
     val metadata: StateFlow<InstanceMetadataEntity?> = activeContext
         .flatMapLatest { ctx -> databaseProvider.databaseFor(ctx.instanceIdOrNull()).instanceMetadataDao().observe() }

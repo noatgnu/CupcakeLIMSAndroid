@@ -49,6 +49,7 @@ class JobRepository @Inject constructor(
 ) {
     private val outboxJson = Json { ignoreUnknownKeys = true }
     private fun jobDao(instanceId: String?) = databaseProvider.databaseFor(instanceId).jobDao()
+    private fun projectDao(instanceId: String?) = databaseProvider.databaseFor(instanceId).projectDao()
 
     fun observeJobs(instanceId: String?): Flow<List<JobEntity>> = jobDao(instanceId).observeAll()
 
@@ -72,13 +73,16 @@ class JobRepository @Inject constructor(
         }.getOrDefault(ProjectColumnHistory())
     }
 
-    suspend fun createJob(instanceId: String?, jobName: String, jobType: String, projectId: Long? = null): Result<Unit> {
+    suspend fun createJob(instanceId: String?, jobName: String, jobType: String, projectClientId: String? = null): Result<Unit> {
         val now = System.currentTimeMillis()
+        val project = projectClientId?.let { projectDao(instanceId).getByClientId(it) }
+        val projectId = project?.serverId
         val entity = JobEntity(
             clientId = UUID.randomUUID().toString(),
             jobName = jobName,
             jobType = jobType,
             projectId = projectId,
+            projectClientId = project?.clientId,
             isLocallyAuthored = true,
             createdAt = now,
             updatedAt = now
@@ -88,6 +92,10 @@ class JobRepository @Inject constructor(
         val baseUrl = resolveBaseUrl(instanceId)
         val auth = authHeader(instanceId)
         if (baseUrl == null || auth == null) return Result.success(Unit)
+        if (project != null && projectId == null) {
+            outboxRepository.enqueue(instanceId, OutboxOperationType.CREATE_JOB, entity.clientId)
+            return Result.success(Unit)
+        }
 
         val result = safeApiCall {
             apiClientProvider.jobApi(baseUrl).createJob(auth, CreateJobRequest(jobName, jobType, projectId))
@@ -113,17 +121,32 @@ class JobRepository @Inject constructor(
         if (entity.serverId != null) return
         val baseUrl = resolveBaseUrl(instanceId) ?: throw SyncDependencyException("No server configured")
         val auth = authHeader(instanceId) ?: throw SyncDependencyException("Not signed in")
-        val dto = apiClientProvider.jobApi(baseUrl).createJob(auth, CreateJobRequest(entity.jobName, entity.jobType, entity.projectId))
-        jobDao(instanceId).upsert(entity.copy(serverId = dto.id, status = dto.status))
+        val linkedProject = entity.projectClientId?.let { projectDao(instanceId).getByClientId(it) }
+        if (linkedProject != null && linkedProject.serverId == null) {
+            throw SyncDependencyException("Linked project has not synced yet")
+        }
+        val projectId = if (entity.projectClientId == null) entity.projectId else linkedProject?.serverId
+        val dto = apiClientProvider.jobApi(baseUrl).createJob(auth, CreateJobRequest(entity.jobName, entity.jobType, projectId))
+        jobDao(instanceId).upsert(
+            entity.copy(serverId = dto.id, status = dto.status, projectId = projectId, projectClientId = linkedProject?.clientId)
+        )
     }
 
-    suspend fun updateProject(instanceId: String?, clientId: String, projectId: Long?): Result<Unit> {
+    suspend fun updateProject(instanceId: String?, clientId: String, projectClientId: String?): Result<Unit> {
         val dao = jobDao(instanceId)
         val job = dao.getByClientId(clientId) ?: return Result.failure(IllegalStateException("Job not found"))
+        val project = projectClientId?.let { projectDao(instanceId).getByClientId(it) }
+        if (projectClientId != null && project == null) {
+            return Result.failure(IllegalStateException("Project not found"))
+        }
+        val projectId = project?.serverId
         val serverId = job.serverId
         if (serverId == null) {
-            dao.upsert(job.copy(projectId = projectId))
+            dao.upsert(job.copy(projectId = projectId, projectClientId = project?.clientId))
             return Result.success(Unit)
+        }
+        if (project != null && projectId == null) {
+            return Result.failure(IllegalStateException("This project has not synced yet. Sync it before linking it to a synced job."))
         }
         val baseUrl = resolveBaseUrl(instanceId)
         val auth = authHeader(instanceId)
@@ -134,7 +157,10 @@ class JobRepository @Inject constructor(
             apiClientProvider.jobApi(baseUrl).updateProject(auth, serverId, body)
         }.map { dto ->
             val currentJob = dao.getByClientId(clientId)
-            if (currentJob != null) dao.upsert(currentJob.copy(projectId = dto.project))
+            if (currentJob != null) {
+                val linked = dto.project?.let { projectDao(instanceId).getByServerId(it) }
+                dao.upsert(currentJob.copy(projectId = dto.project, projectClientId = linked?.clientId))
+            }
         }
     }
 
@@ -261,6 +287,7 @@ class JobRepository @Inject constructor(
                     jobName = dto.jobName,
                     jobType = dto.jobType,
                     projectId = dto.project,
+                    projectClientId = dto.project?.let { projectDao(instanceId).getByServerId(it)?.clientId },
                     status = dto.status,
                     submittedAt = dto.submittedAt,
                     completedAt = dto.completedAt,
@@ -280,6 +307,7 @@ class JobRepository @Inject constructor(
         }
         val stale = jobs.allSynced().filter { it.serverId !in seenServerIds }
         if (stale.isNotEmpty()) jobs.deleteByClientIds(stale.map { it.clientId })
+        jobs.relinkSyncedProjects()
     }
 
     suspend fun createMetadataTable(instanceId: String?, clientId: String, name: String, sampleCount: Int): Result<Unit> {

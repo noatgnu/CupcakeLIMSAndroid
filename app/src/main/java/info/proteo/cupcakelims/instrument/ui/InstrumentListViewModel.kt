@@ -25,7 +25,7 @@ class InstrumentListViewModel @Inject constructor(
 ) : ViewModel() {
 
     private val activeContext = instanceRepository.activeContext
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), ActiveContext.None)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), instanceRepository.currentContext())
 
     val instruments: StateFlow<List<InstrumentEntity>> = activeContext
         .flatMapLatest { ctx -> instrumentRepository.observeInstruments(ctx.instanceIdOrNull()) }

@@ -21,7 +21,7 @@ class SyncWorker @AssistedInject constructor(
     override suspend fun doWork(): Result {
         val pullAll = inputData.getBoolean(KEY_PULL_ALL, false)
         val active = instanceRepository.activeContext.first()
-        if (active is ActiveContext.Restored) return Result.success()
+        if (active is ActiveContext.Restored || active is ActiveContext.Tutorial) return Result.success()
         val instanceId = (active as? ActiveContext.Instance)?.instance?.id
         return try {
             syncCoordinator.syncAll(instanceId, pullAll)

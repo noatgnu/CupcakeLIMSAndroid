@@ -49,6 +49,7 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import info.proteo.cupcakelims.protocol.data.ProtocolStepEntity
 import info.proteo.cupcakelims.protocol.data.StepReagentEntity
+import info.proteo.cupcakelims.tutorial.ui.TutorialScreenEffect
 import info.proteo.cupcakelims.ui.text.StepTemplateRenderer
 import kotlinx.coroutines.flow.emptyFlow
 
@@ -60,6 +61,8 @@ fun SectionDetailScreen(
 ) {
     val sectionWithSteps by viewModel.sectionWithSteps.collectAsState()
     val isSignedIn by viewModel.isSignedIn.collectAsState()
+
+    TutorialScreenEffect("protocolSection:${viewModel.clientId.lowercase()}")
 
     Scaffold(
         topBar = {

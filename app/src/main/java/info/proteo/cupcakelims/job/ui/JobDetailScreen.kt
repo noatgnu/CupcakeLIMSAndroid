@@ -41,7 +41,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
-import info.proteo.cupcakelims.project.ui.ProjectMembershipPicker
+import info.proteo.cupcakelims.project.ui.ProjectClientPicker
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -145,10 +145,12 @@ fun JobDetailScreen(
                 "Status: ${current.status.replace('_', ' ').replaceFirstChar { it.uppercase() }}",
                 modifier = Modifier.padding(bottom = 4.dp)
             )
-            ProjectMembershipPicker(
-                projects = viewModel.availableProjects.collectAsState().value,
-                selectedIds = listOfNotNull(current.projectId),
-                onSelect = { viewModel.assignProject(it.firstOrNull()) }
+            val projects = viewModel.availableProjects.collectAsState().value
+            ProjectClientPicker(
+                projects = if (current.serverId == null) projects else projects.filter { it.serverId != null },
+                selectedClientId = current.projectClientId
+                    ?: current.projectId?.let { id -> projects.firstOrNull { it.serverId == id }?.clientId },
+                onSelect = viewModel::assignProject
             )
             if (current.serverId == null) {
                 Text(

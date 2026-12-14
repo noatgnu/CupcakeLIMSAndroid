@@ -120,6 +120,7 @@ fun BackupSettingsScreen(
     val activeTitle = when (val ctx = activeContext) {
         is ActiveContext.Instance -> ctx.instance.label
         is ActiveContext.Restored -> ctx.notebook.label
+        is ActiveContext.Tutorial -> "Tutorial Notebook"
         ActiveContext.Standalone -> "Offline Notebook"
         ActiveContext.None -> "No Active Notebook"
     }
@@ -287,12 +288,19 @@ fun BackupSettingsScreen(
                             viewModel.refreshSyncedAttachmentCandidates()
                             showExportDialog = true
                         },
-                        enabled = activeContext != ActiveContext.None,
+                        enabled = activeContext != ActiveContext.None && activeContext !is ActiveContext.Tutorial,
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Icon(Icons.Outlined.UploadFile, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.size(8.dp))
                         Text("Export Encrypted Backup")
+                    }
+                    if (activeContext is ActiveContext.Tutorial) {
+                        Text(
+                            "Backup export and reconciliation are disabled in the tutorial notebook.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
                     }
                 }
             }

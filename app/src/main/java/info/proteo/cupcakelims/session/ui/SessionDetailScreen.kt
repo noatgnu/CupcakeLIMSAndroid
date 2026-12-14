@@ -87,6 +87,8 @@ import info.proteo.cupcakelims.session.data.MolarityHistoryEntry
 import info.proteo.cupcakelims.session.data.StepAnnotationEntity
 import info.proteo.cupcakelims.bench.data.BenchOCRStreamRecorder
 import info.proteo.cupcakelims.session.data.WebVTTFormatter
+import info.proteo.cupcakelims.tutorial.ui.TutorialScreenEffect
+import info.proteo.cupcakelims.tutorial.ui.tutorialAnchor
 import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.json.Json
 
@@ -119,6 +121,8 @@ fun SessionDetailScreen(
     val isPinnedToWear by viewModel.isPinnedToWear.collectAsState()
 
     LaunchedEffect(session?.serverId) { viewModel.refreshTimeKeepers() }
+
+    TutorialScreenEffect("sessionDetail:${clientId.lowercase()}")
 
     val view = LocalView.current
     DisposableEffect(keepScreenOnEnabled, view) {
@@ -232,13 +236,15 @@ fun SessionDetailScreen(
                         style = MaterialTheme.typography.titleLarge
                     )
                 }
-                items(protocolWithSections.sections.sortedBy { it.section.order }, key = { it.section.clientId }) { sectionWithSteps ->
+                val sortedSections = protocolWithSections.sections.sortedBy { it.section.order }
+                val firstSectionClientId = sortedSections.firstOrNull()?.section?.clientId
+                items(sortedSections, key = { it.section.clientId }) { sectionWithSteps ->
                     Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
                         Text(
                             sectionWithSteps.section.sectionDescription?.takeIf { it.isNotBlank() } ?: "Untitled Section",
                             style = MaterialTheme.typography.titleSmall
                         )
-                        sectionWithSteps.steps.sortedBy { it.order }.forEach { step ->
+                        sectionWithSteps.steps.sortedBy { it.order }.forEachIndexed { stepIndex, step ->
                             val duration = step.stepDuration?.let { " (${it / 60} min)" } ?: ""
                             val reagents = stepReagents[step.clientId].orEmpty()
                             val renderedStep = remember(step.stepDescription, reagents, duration) {
@@ -258,13 +264,17 @@ fun SessionDetailScreen(
                                 style = MaterialTheme.typography.bodyMedium
                             )
                             step.stepDuration?.takeIf { it > 0 }?.let { duration ->
-                                StepTimerRow(
-                                    stepDurationSeconds = duration,
-                                    timeKeeper = timeKeepers[step.clientId],
-                                    onStart = { viewModel.startStepTimer(step.clientId, duration) },
-                                    onStop = { tkClientId -> viewModel.stopStepTimer(tkClientId) },
-                                    onReset = { tkClientId -> viewModel.resetStepTimer(tkClientId) }
-                                )
+                                Box(
+                                    modifier = Modifier.tutorialAnchor("session.stepTimer.${step.clientId.lowercase()}")
+                                ) {
+                                    StepTimerRow(
+                                        stepDurationSeconds = duration,
+                                        timeKeeper = timeKeepers[step.clientId],
+                                        onStart = { viewModel.startStepTimer(step.clientId, duration) },
+                                        onStop = { tkClientId -> viewModel.stopStepTimer(tkClientId) },
+                                        onReset = { tkClientId -> viewModel.resetStepTimer(tkClientId) }
+                                    )
+                                }
                             }
                             val annotations = stepAnnotations[step.clientId].orEmpty()
                                 .let { if (viewModel.hideScratched) it.filterNot { a -> a.scratched } else it }
@@ -282,7 +292,18 @@ fun SessionDetailScreen(
                                 )
                             }
                             var addSheetStep by remember { mutableStateOf<String?>(null) }
-                            TextButton(onClick = { addSheetStep = step.clientId }) {
+                            val isFirstTutorialStep = sectionWithSteps.section.clientId == firstSectionClientId && stepIndex == 0
+                            val addButtonModifier = if (isFirstTutorialStep) {
+                                Modifier
+                                    .tutorialAnchor("session.addTextNote")
+                                    .tutorialAnchor("session.attachPhoto", setTestTag = false)
+                            } else {
+                                Modifier
+                            }
+                            TextButton(
+                                onClick = { addSheetStep = step.clientId },
+                                modifier = addButtonModifier
+                            ) {
                                 Icon(Icons.Outlined.Add, contentDescription = null)
                                 Text(" Add annotation")
                             }

@@ -7,6 +7,7 @@ import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
+import info.proteo.cupcakelims.auth.data.InstanceRepository
 import info.proteo.cupcakelims.core.storage.OntologyPreferencesStore
 import info.proteo.cupcakelims.ontology.data.OntologyBundleProgress
 import info.proteo.cupcakelims.ontology.data.OntologyBundleState
@@ -22,7 +23,8 @@ import javax.inject.Inject
 @HiltViewModel
 class OfflineOntologyDataViewModel @Inject constructor(
     private val bundleStore: OntologyBundleStore,
-    private val preferences: OntologyPreferencesStore
+    private val preferences: OntologyPreferencesStore,
+    private val instanceRepository: InstanceRepository
 ) : ViewModel() {
 
     var tables by mutableStateOf<List<OntologyManifestTable>>(emptyList())
@@ -55,9 +57,13 @@ class OfflineOntologyDataViewModel @Inject constructor(
         get() = tables.isNotEmpty() && tables.all { states[it.name]?.isImported == true }
 
     fun checkForPreloadPrompt() {
-        if (hasCheckedPreloadPrompt) return
+        if (hasCheckedPreloadPrompt || instanceRepository.isTutorialActive()) return
         hasCheckedPreloadPrompt = true
         viewModelScope.launch {
+            if (instanceRepository.isTutorialActive()) {
+                hasCheckedPreloadPrompt = false
+                return@launch
+            }
             showsPreloadPrompt = !preferences.preloadPromptAnswered.first()
         }
     }

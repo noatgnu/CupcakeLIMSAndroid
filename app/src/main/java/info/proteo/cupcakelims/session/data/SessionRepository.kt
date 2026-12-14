@@ -7,6 +7,7 @@ import info.proteo.cupcakelims.core.network.safeApiCall
 import info.proteo.cupcakelims.core.storage.KnownInstanceStore
 import info.proteo.cupcakelims.core.storage.SecureTokenStore
 import info.proteo.cupcakelims.data.backup.RestoredNotebookSummary
+import info.proteo.cupcakelims.data.backup.TutorialNotebook
 import info.proteo.cupcakelims.data.db.CupcakeDatabaseProvider
 import info.proteo.cupcakelims.data.sync.OutboxOperationType
 import info.proteo.cupcakelims.data.sync.OutboxRepository
@@ -73,7 +74,7 @@ class SessionRepository @Inject constructor(
         enabled: Boolean,
         protocolClientIds: List<String>,
         projectIds: List<Long> = emptyList()
-    ): Result<Unit> {
+    ): Result<String> {
         val protocolDao = protocolDao(instanceId)
         val attachedProtocols = protocolClientIds.mapNotNull { protocolDao.getByClientId(it) }
         val entity = SessionEntity(
@@ -90,13 +91,13 @@ class SessionRepository @Inject constructor(
 
         val baseUrl = resolveBaseUrl(instanceId)
         val auth = authHeader(instanceId)
-        if (baseUrl == null || auth == null) return Result.success(Unit)
+        if (baseUrl == null || auth == null) return Result.success(entity.clientId)
 
         val allProtocolsResolved = attachedProtocols.size == protocolClientIds.size &&
             attachedProtocols.all { it.serverId != null }
         if (!allProtocolsResolved) {
             outboxRepository.enqueue(instanceId, OutboxOperationType.CREATE_SESSION, entity.clientId)
-            return Result.success(Unit)
+            return Result.success(entity.clientId)
         }
 
         val result = safeApiCall {
@@ -106,12 +107,12 @@ class SessionRepository @Inject constructor(
         return result.fold(
             onSuccess = { dto ->
                 sessionDao(instanceId).upsert(entity.copy(serverId = dto.id, status = dto.status))
-                Result.success(Unit)
+                Result.success(entity.clientId)
             },
             onFailure = { error ->
                 if (error is ApiError.Transport) {
                     outboxRepository.enqueue(instanceId, OutboxOperationType.CREATE_SESSION, entity.clientId)
-                    Result.success(Unit)
+                    Result.success(entity.clientId)
                 } else {
                     Result.failure(error)
                 }
@@ -421,7 +422,7 @@ class SessionRepository @Inject constructor(
     ): AnnotationChunkedUploadResponse {
         val fileName = entity.pendingFileName ?: throw IllegalStateException("No pending file for annotation ${entity.clientId}")
         val contextKey = PendingAnnotationFileStorage.contextKey(instanceId)
-        val allowLegacyFallback = !RestoredNotebookSummary.isRestoredKey(instanceId)
+        val allowLegacyFallback = !RestoredNotebookSummary.isRestoredKey(instanceId) && !TutorialNotebook.isTutorialKey(instanceId)
         val bytes = pendingAnnotationFileStorage.file(fileName, contextKey, allowLegacyFallback).readBytes()
         val mimeType = annotationMimeType(entity.annotationType, fileName.substringAfterLast('.', ""))
         val filePart = MultipartBody.Part.createFormData(
@@ -570,7 +571,11 @@ class SessionRepository @Inject constructor(
             )
         }
         dao.upsert(updated)
-        timerAlertScheduler.schedule(updated.clientId, updated.currentDuration)
+        if (TutorialNotebook.isTutorialKey(instanceId)) {
+            TutorialNotebook.reportSimulatedAction("timer notification")
+        } else {
+            timerAlertScheduler.schedule(updated.clientId, updated.currentDuration)
+        }
         return trySyncOrEnqueueTimeKeeperAction(instanceId, updated.clientId, "start_timer")
     }
 
@@ -593,7 +598,9 @@ class SessionRepository @Inject constructor(
             existing.currentDuration
         }
         dao.upsert(existing.copy(started = false, startTime = null, currentDuration = remaining))
-        timerAlertScheduler.cancel(timeKeeperClientId)
+        if (!TutorialNotebook.isTutorialKey(instanceId)) {
+            timerAlertScheduler.cancel(timeKeeperClientId)
+        }
         return trySyncOrEnqueueTimeKeeperAction(instanceId, timeKeeperClientId, "stop_timer")
     }
 
@@ -604,7 +611,9 @@ class SessionRepository @Inject constructor(
         val dao = timeKeeperDao(instanceId)
         val existing = dao.getByClientId(timeKeeperClientId) ?: return Result.success(Unit)
         dao.upsert(existing.copy(started = false, startTime = null, currentDuration = existing.originalDuration))
-        timerAlertScheduler.cancel(timeKeeperClientId)
+        if (!TutorialNotebook.isTutorialKey(instanceId)) {
+            timerAlertScheduler.cancel(timeKeeperClientId)
+        }
         return trySyncOrEnqueueTimeKeeperAction(instanceId, timeKeeperClientId, "reset")
     }
 
@@ -731,7 +740,11 @@ class SessionRepository @Inject constructor(
                         IllegalStateException(response.warning ?: response.message ?: "Upload did not return a step annotation id")
                     )
                 }
-                pendingAnnotationFileStorage.remove(fileName, contextKey, !RestoredNotebookSummary.isRestoredKey(instanceId))
+                pendingAnnotationFileStorage.remove(
+                    fileName,
+                    contextKey,
+                    !RestoredNotebookSummary.isRestoredKey(instanceId) && !TutorialNotebook.isTutorialKey(instanceId)
+                )
                 stepAnnotationDao(instanceId).upsert(entity.copy(serverId = stepAnnotationId, pendingFileName = null))
                 if (transcription != null) {
                     updateTranscription(instanceId, clientId, transcription, languageCode, translation)
@@ -765,7 +778,13 @@ class SessionRepository @Inject constructor(
         if (stepAnnotationId == null || response.warning != null) {
             throw IllegalStateException(response.warning ?: response.message ?: "Upload did not return a step annotation id")
         }
-        entity.pendingFileName?.let { pendingAnnotationFileStorage.remove(it, contextKey, !RestoredNotebookSummary.isRestoredKey(instanceId)) }
+        entity.pendingFileName?.let {
+            pendingAnnotationFileStorage.remove(
+                it,
+                contextKey,
+                !RestoredNotebookSummary.isRestoredKey(instanceId) && !TutorialNotebook.isTutorialKey(instanceId)
+            )
+        }
         stepAnnotationDao(instanceId).upsert(entity.copy(serverId = stepAnnotationId, pendingFileName = null))
         val existingTranscription = entity.transcription
         if (!existingTranscription.isNullOrBlank()) {

@@ -151,3 +151,9 @@ data class CreateStoredReagentRoute(val locationServerId: Long, val initialBarco
 
 @Serializable
 data class StoredReagentDetailRoute(val clientId: String)
+
+@Serializable
+data object HelpSettingsRoute
+
+@Serializable
+data object TutorialsRoute

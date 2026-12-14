@@ -31,7 +31,7 @@ class HomeViewModel @Inject constructor(
 ) : ViewModel() {
 
     val activeContext: StateFlow<ActiveContext> = instanceRepository.activeContext
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), ActiveContext.None)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), instanceRepository.currentContext())
 
     init {
         viewModelScope.launch {
@@ -50,11 +50,24 @@ class HomeViewModel @Inject constructor(
     val isForceOffline: StateFlow<Boolean> = forceOfflineController.isForceOffline
 
     fun setForceOffline(value: Boolean) {
+        if (activeContext.value is ActiveContext.Tutorial) return
         forceOfflineController.setForceOffline(value)
         viewModelScope.launch {
             val dao = databaseProvider.databaseFor(activeContext.value.instanceIdOrNull()).instanceMetadataDao()
             dao.get()?.let { dao.upsert(it.copy(isForceOffline = value)) }
             if (!value) syncTrigger.enqueue(pullAll = false)
+        }
+    }
+
+    fun exitTutorial() {
+        viewModelScope.launch {
+            instanceRepository.exitTutorial()
+        }
+    }
+
+    fun resetTutorial() {
+        viewModelScope.launch {
+            instanceRepository.resetTutorial()
         }
     }
 

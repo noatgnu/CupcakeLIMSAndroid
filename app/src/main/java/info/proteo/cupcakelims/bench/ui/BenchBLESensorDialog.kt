@@ -69,6 +69,7 @@ fun BenchBLESensorDialog(
     val recordedLog by bleController.recordedLog.collectAsState()
     val supportsPoll by bleController.supportsPollCommand.collectAsState()
     val lastError by bleController.lastError.collectAsState()
+    val simulatedNotice by bleController.simulatedNotice.collectAsState()
 
     val context = LocalContext.current
     var exportedCsvFile by remember { mutableStateOf<File?>(null) }
@@ -132,7 +133,7 @@ fun BenchBLESensorDialog(
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            bleController.stateSummary,
+                            simulatedNotice ?: bleController.stateSummary,
                             style = MaterialTheme.typography.bodyMedium,
                             fontWeight = FontWeight.Medium,
                             modifier = Modifier.testTag("bleStatusText")
@@ -164,7 +165,7 @@ fun BenchBLESensorDialog(
                     } else {
                         Button(
                             onClick = {
-                                if (bleController.hasScanPermission() && bleController.hasConnectPermission()) {
+                                if (bleController.isTutorialMode || (bleController.hasScanPermission() && bleController.hasConnectPermission())) {
                                     bleController.startScan()
                                 } else {
                                     blePermLauncher.launch(bleController.requiredPermissions())

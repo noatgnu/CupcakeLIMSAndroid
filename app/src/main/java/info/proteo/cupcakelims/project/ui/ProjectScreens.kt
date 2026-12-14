@@ -42,6 +42,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import info.proteo.cupcakelims.project.data.ProjectEntity
+import info.proteo.cupcakelims.tutorial.ui.TutorialScreenEffect
+import info.proteo.cupcakelims.tutorial.ui.tutorialAnchor
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -57,6 +59,8 @@ fun ProjectListScreen(
         listOf(it.projectName, it.projectDescription)
     }
     val isSignedIn by viewModel.isSignedIn.collectAsState()
+
+    TutorialScreenEffect("projectList")
 
     Scaffold(
         topBar = {
@@ -124,7 +128,10 @@ private fun ProjectRow(project: ProjectEntity, onClick: () -> Unit) {
         headlineContent = { Text(project.projectName) },
         supportingContent = { Text(subtitle) },
         leadingContent = { Icon(Icons.Outlined.Folder, contentDescription = null) },
-        modifier = Modifier.fillMaxWidth().clickable(onClick = onClick)
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .tutorialAnchor("project.row.${project.clientId.lowercase()}")
     )
 }
 
@@ -140,6 +147,8 @@ fun ProjectDetailScreen(
     )
 ) {
     val project by viewModel.project.collectAsState()
+
+    TutorialScreenEffect("projectDetail:${clientId.lowercase()}")
 
     Scaffold(
         topBar = {

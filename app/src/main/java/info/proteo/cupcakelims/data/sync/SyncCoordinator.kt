@@ -1,6 +1,7 @@
 package info.proteo.cupcakelims.data.sync
 
 import info.proteo.cupcakelims.data.backup.RestoredNotebookSummary
+import info.proteo.cupcakelims.data.backup.TutorialNotebook
 import info.proteo.cupcakelims.instrument.data.InstrumentRepository
 import info.proteo.cupcakelims.job.data.JobRepository
 import info.proteo.cupcakelims.labgroup.data.LabGroupRepository
@@ -33,7 +34,7 @@ class SyncCoordinator @Inject constructor(
     private val json = Json { ignoreUnknownKeys = true }
 
     suspend fun syncAll(instanceId: String?, pullAll: Boolean) {
-        if (RestoredNotebookSummary.isRestoredKey(instanceId)) return
+        if (RestoredNotebookSummary.isRestoredKey(instanceId) || TutorialNotebook.isTutorialKey(instanceId)) return
         val remappedColumnIds = mutableMapOf<Long, Long>()
         outboxRepository.replayPending(instanceId) { entry ->
             when (OutboxOperationType.fromWireValue(entry.operationType)) {

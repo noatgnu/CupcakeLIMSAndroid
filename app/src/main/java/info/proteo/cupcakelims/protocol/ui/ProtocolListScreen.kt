@@ -38,6 +38,8 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import info.proteo.cupcakelims.protocol.data.ProtocolEntity
+import info.proteo.cupcakelims.tutorial.ui.TutorialScreenEffect
+import info.proteo.cupcakelims.tutorial.ui.tutorialAnchor
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -55,6 +57,8 @@ fun ProtocolListScreen(
     val visibleProtocols = filterBySearch(protocols, searchQuery) {
         listOf(it.protocolTitle, it.protocolDescription)
     }
+
+    TutorialScreenEffect("protocolList")
 
     Scaffold(
         topBar = {
@@ -134,5 +138,6 @@ private fun ProtocolRow(protocol: ProtocolEntity, isSignedIn: Boolean, onClick: 
             .fillMaxWidth()
             .clickable(onClick = onClick)
             .testTag("protocolListItem_${protocol.clientId}")
+            .tutorialAnchor("protocol.row.${protocol.clientId.lowercase()}", setTestTag = false)
     )
 }

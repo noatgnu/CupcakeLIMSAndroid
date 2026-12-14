@@ -88,7 +88,7 @@ class SessionDetailViewModel @AssistedInject constructor(
     }
 
     private val activeContext = instanceRepository.activeContext
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), ActiveContext.None)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), instanceRepository.currentContext())
 
     val session: StateFlow<SessionEntity?> = activeContext
         .flatMapLatest { ctx -> sessionRepository.observeSession(ctx.instanceIdOrNull(), clientId) }

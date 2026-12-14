@@ -66,7 +66,7 @@ import info.proteo.cupcakelims.storage.data.StoredReagentEntity
         FavouriteMetadataOptionEntity::class,
         CachedMetadataTableEntity::class
     ],
-    version = 25,
+    version = 26,
     exportSchema = true,
     autoMigrations = [
         AutoMigration(from = 1, to = 2),

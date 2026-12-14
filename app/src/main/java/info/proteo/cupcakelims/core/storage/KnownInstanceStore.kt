@@ -10,6 +10,8 @@ import androidx.datastore.preferences.preferencesDataStore
 import dagger.hilt.android.qualifiers.ApplicationContext
 import info.proteo.cupcakelims.data.backup.RestoredNotebookSummary
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.serialization.encodeToString
@@ -49,7 +51,9 @@ class KnownInstanceStore @Inject constructor(
     val restoredNotebooks: Flow<List<RestoredNotebookSummary>> =
         context.instanceDataStore.data.map { it.decodedRestoredNotebooks() }
 
-    val activeContext: Flow<ActiveContext> = context.instanceDataStore.data.map { prefs ->
+    private val tutorialGeneration = MutableStateFlow<Int?>(null)
+
+    private val persistedContext: Flow<ActiveContext> = context.instanceDataStore.data.map { prefs ->
         when {
             prefs[Keys.ACTIVE_STANDALONE] == true -> ActiveContext.Standalone
             prefs[Keys.ACTIVE_RESTORED_ID] != null ->
@@ -61,6 +65,22 @@ class KnownInstanceStore @Inject constructor(
             else -> ActiveContext.None
         }
     }
+
+    val activeContext: Flow<ActiveContext> = combine(persistedContext, tutorialGeneration) { persisted, generation ->
+        if (generation != null) ActiveContext.Tutorial(generation) else persisted
+    }
+
+    fun setTutorialActive(active: Boolean) {
+        tutorialGeneration.value = if (active) tutorialGeneration.value ?: 0 else null
+    }
+
+    fun reloadTutorial() {
+        tutorialGeneration.value = tutorialGeneration.value?.plus(1)
+    }
+
+    fun isTutorialActive(): Boolean = tutorialGeneration.value != null
+
+    suspend fun persistedContextSnapshot(): ActiveContext = persistedContext.first()
 
     suspend fun activeContextSnapshot(): ActiveContext = activeContext.first()
 
@@ -94,6 +114,7 @@ class KnownInstanceStore @Inject constructor(
     }
 
     suspend fun setActiveInstance(id: String) {
+        tutorialGeneration.value = null
         context.instanceDataStore.edit { prefs ->
             prefs[Keys.ACTIVE_ID] = id
             prefs.remove(Keys.ACTIVE_STANDALONE)
@@ -102,6 +123,7 @@ class KnownInstanceStore @Inject constructor(
     }
 
     suspend fun setActiveStandalone() {
+        tutorialGeneration.value = null
         context.instanceDataStore.edit { prefs ->
             prefs[Keys.ACTIVE_STANDALONE] = true
             prefs.remove(Keys.ACTIVE_ID)
@@ -110,6 +132,7 @@ class KnownInstanceStore @Inject constructor(
     }
 
     suspend fun setActiveRestored(id: String) {
+        tutorialGeneration.value = null
         context.instanceDataStore.edit { prefs ->
             prefs[Keys.ACTIVE_RESTORED_ID] = id
             prefs.remove(Keys.ACTIVE_ID)
@@ -118,6 +141,7 @@ class KnownInstanceStore @Inject constructor(
     }
 
     suspend fun clearActive() {
+        tutorialGeneration.value = null
         context.instanceDataStore.edit { prefs ->
             prefs.remove(Keys.ACTIVE_ID)
             prefs.remove(Keys.ACTIVE_STANDALONE)

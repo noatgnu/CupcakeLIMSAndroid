@@ -20,6 +20,10 @@ import info.proteo.cupcakelims.protocol.data.ProtocolWithSections
 import info.proteo.cupcakelims.protocol.data.ProtocolSectionEntity
 import info.proteo.cupcakelims.protocolsio.data.ProtocolsIOExportDto
 import info.proteo.cupcakelims.protocolsio.data.ProtocolsIORepository
+import info.proteo.cupcakelims.session.data.SessionRepository
+import java.time.LocalDateTime
+import java.time.format.DateTimeFormatter
+import java.time.format.FormatStyle
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -36,7 +40,8 @@ class ProtocolDetailViewModel @AssistedInject constructor(
     @Assisted val clientId: String,
     private val instanceRepository: InstanceRepository,
     private val protocolRepository: ProtocolRepository,
-    private val protocolsIORepository: ProtocolsIORepository
+    private val protocolsIORepository: ProtocolsIORepository,
+    private val sessionRepository: SessionRepository
 ) : ViewModel() {
 
     @AssistedFactory
@@ -45,7 +50,7 @@ class ProtocolDetailViewModel @AssistedInject constructor(
     }
 
     private val activeContext = instanceRepository.activeContext
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), ActiveContext.None)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), instanceRepository.currentContext())
 
     val protocolWithSections: StateFlow<ProtocolWithSections?> = activeContext
         .flatMapLatest { ctx -> protocolRepository.observeProtocolWithSections(ctx.instanceIdOrNull(), clientId) }
@@ -54,6 +59,56 @@ class ProtocolDetailViewModel @AssistedInject constructor(
     val isSignedIn: StateFlow<Boolean> = activeContext
         .map { it is ActiveContext.Instance }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
+
+    var showStartSessionDialog by mutableStateOf(false)
+        private set
+    var startSessionName by mutableStateOf("")
+        private set
+    var isStartingSession by mutableStateOf(false)
+        private set
+    var startSessionError by mutableStateOf<String?>(null)
+        private set
+
+    fun openStartSessionDialog() {
+        val title = protocolWithSections.value?.protocol?.protocolTitle.orEmpty()
+        val now = LocalDateTime.now().format(DateTimeFormatter.ofLocalizedDateTime(FormatStyle.MEDIUM, FormatStyle.SHORT))
+        startSessionName = if (title.isBlank()) now else "$title, $now"
+        startSessionError = null
+        showStartSessionDialog = true
+    }
+
+    fun onStartSessionNameChange(value: String) {
+        startSessionName = value
+    }
+
+    fun dismissStartSessionDialog() {
+        if (!isStartingSession) showStartSessionDialog = false
+    }
+
+    fun startSession(onStarted: (String) -> Unit) {
+        val name = startSessionName.trim()
+        if (name.isEmpty() || isStartingSession) return
+        viewModelScope.launch {
+            isStartingSession = true
+            startSessionError = null
+            val result = sessionRepository.createSession(
+                instanceId = activeContext.value.instanceIdOrNull(),
+                name = name,
+                enabled = false,
+                protocolClientIds = listOf(clientId)
+            )
+            isStartingSession = false
+            result.fold(
+                onSuccess = { sessionClientId ->
+                    showStartSessionDialog = false
+                    onStarted(sessionClientId)
+                },
+                onFailure = { error ->
+                    startSessionError = (error as? ApiError)?.userFacingMessage ?: error.message
+                }
+            )
+        }
+    }
 
     var showAddSectionDialog by mutableStateOf(false)
         private set

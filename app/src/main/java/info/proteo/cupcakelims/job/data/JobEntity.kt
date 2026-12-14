@@ -23,5 +23,6 @@ data class JobEntity(
     val isLocallyAuthored: Boolean = false,
     val createdAt: Long,
     val updatedAt: Long,
-    val projectId: Long? = null
+    val projectId: Long? = null,
+    val projectClientId: String? = null
 )

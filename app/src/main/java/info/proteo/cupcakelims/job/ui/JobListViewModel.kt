@@ -40,7 +40,7 @@ class JobListViewModel @Inject constructor(
 ) : ViewModel() {
 
     private val activeContext = instanceRepository.activeContext
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), ActiveContext.None)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), instanceRepository.currentContext())
 
     private val allJobs: StateFlow<List<JobEntity>> = activeContext
         .flatMapLatest { ctx -> jobRepository.observeJobs(ctx.instanceIdOrNull()) }

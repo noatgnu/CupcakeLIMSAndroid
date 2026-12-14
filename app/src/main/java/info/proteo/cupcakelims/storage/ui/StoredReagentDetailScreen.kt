@@ -65,6 +65,8 @@ import info.proteo.cupcakelims.storage.data.CupcakeQRLabelSpec
 import info.proteo.cupcakelims.storage.data.CupcakeScanPayloadParser
 import info.proteo.cupcakelims.storage.data.ReagentActionEntity
 import info.proteo.cupcakelims.storage.data.StoredReagentEntity
+import info.proteo.cupcakelims.tutorial.ui.TutorialScreenEffect
+import info.proteo.cupcakelims.tutorial.ui.tutorialAnchor
 import kotlinx.coroutines.launch
 
 private fun accessSummaryText(reagent: StoredReagentEntity): String {
@@ -99,6 +101,8 @@ fun StoredReagentDetailScreen(
     var showQrLabelDialog by remember { mutableStateOf(false) }
     var showNfcWriteDialog by remember { mutableStateOf(false) }
     var showMoreMenu by remember { mutableStateOf(false) }
+
+    TutorialScreenEffect("storedReagentDetail:${clientId.lowercase()}")
 
     Scaffold(
         snackbarHost = { SnackbarHost(snackbarHostState) },
@@ -233,7 +237,9 @@ fun StoredReagentDetailScreen(
                 }
                 Button(
                     onClick = viewModel::openActionDialog,
-                    modifier = Modifier.padding(top = 16.dp)
+                    modifier = Modifier
+                        .padding(top = 16.dp)
+                        .tutorialAnchor("reagent.recordAction")
                 ) {
                     Text("Record Action")
                 }
