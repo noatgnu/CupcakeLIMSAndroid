@@ -67,7 +67,7 @@ internal data class RestoredNotebookMetadata(
         val staging = NotebookBackupFiles.createStagingFile(sidecar)
         try {
             staging.writeText(json.encodeToString(this), Charsets.UTF_8)
-            NotebookBackupFiles.publish(staging, sidecar)
+            NotebookBackupFiles.replace(staging, sidecar)
         } finally {
             staging.delete()
         }

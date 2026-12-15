@@ -360,6 +360,9 @@ private fun SectionRow(
                 }
             }
         },
-        modifier = Modifier.fillMaxWidth().clickable(onClick = onClick)
+        modifier = Modifier
+            .fillMaxWidth()
+            .tutorialAnchor("protocol.section.${section.clientId.lowercase()}")
+            .clickable(onClick = onClick)
     )
 }

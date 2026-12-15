@@ -4,6 +4,11 @@ import info.proteo.cupcakelims.data.db.CupcakeDatabase
 import kotlin.math.abs
 
 object TutorialCompletionEvaluator {
+    private val reagentTokenRegex = Regex(
+        "%[0-9a-zA-Z-]+\\.(name|quantity|scaled_quantity|unit)%",
+        RegexOption.IGNORE_CASE
+    )
+
     private sealed class FieldLookup {
         data object Missing : FieldLookup()
         data class Scalar(val value: TutorialFieldValue) : FieldLookup()
@@ -167,6 +172,24 @@ object TutorialCompletionEvaluator {
                     put("projectId", FieldLookup.Scalar(TutorialFieldValue.StringValue(it.lowercase())))
                 }
             }
+        }
+        "step_reagents" -> database.stepReagentDao().all().map { row ->
+            mapOf(
+                "id" to FieldLookup.Scalar(TutorialFieldValue.StringValue(row.clientId.lowercase())),
+                "stepId" to FieldLookup.Scalar(TutorialFieldValue.StringValue(row.stepClientId.lowercase())),
+                "quantity" to FieldLookup.Scalar(TutorialFieldValue.NumberValue(row.quantity)),
+                "scalable" to FieldLookup.Scalar(TutorialFieldValue.BoolValue(row.scalable)),
+                "scalableFactor" to FieldLookup.Scalar(TutorialFieldValue.NumberValue(row.scalableFactor))
+            )
+        }
+        "steps" -> database.protocolStepDao().all().map { row ->
+            mapOf(
+                "id" to FieldLookup.Scalar(TutorialFieldValue.StringValue(row.clientId.lowercase())),
+                "sectionId" to FieldLookup.Scalar(TutorialFieldValue.StringValue(row.sectionClientId.lowercase())),
+                "hasReagentToken" to FieldLookup.Scalar(
+                    TutorialFieldValue.BoolValue(reagentTokenRegex.containsMatchIn(row.stepDescription))
+                )
+            )
         }
         else -> emptyList()
     }

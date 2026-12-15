@@ -3,8 +3,9 @@
   "tutorials": [
     "run-a-session",
     "use-a-reagent",
-    "project-and-job"
+    "project-and-job",
+    "template-reagents"
   ],
-  "seedVersion": 1,
-  "seedSHA256": "f981b327356afa646e086dac4a2430f6dc2e0fb0ce0c2d1d6546399da2589f7a"
+  "seedVersion": 2,
+  "seedSHA256": "a568347eb026012521972756cd5358cda6d7dd99e0162ecb429baa1803273bbc"
 }

@@ -36,4 +36,17 @@ class PortablePendingOperationV1Test {
             PortablePendingOperationV1.decode(apple.replace("\"paused\"", "\"pending\""))
         }
     }
+
+    @Test
+    fun exportsARejectedEntryAsFailed() {
+        val entry = OutboxEntity(
+            id = "00000000-0000-0000-0000-000000000003",
+            operationType = OutboxOperationType.CREATE_SESSION.wireValue,
+            relatedClientId = "00000000-0000-0000-0000-000000000004",
+            status = "rejected",
+            createdAt = 1,
+            sequence = 1
+        )
+        assertEquals(PortablePendingOperationV1.SourceState.Failed, PortablePendingOperationV1.from(entry).sourceState)
+    }
 }

@@ -33,6 +33,14 @@ internal object NotebookBackupFiles {
         return staging
     }
 
+    fun replace(staging: File, destination: File) = synchronized(publicationLock) {
+        try {
+            Os.rename(staging.path, destination.absolutePath)
+        } catch (error: ErrnoException) {
+            throw IOException("Could not save the notebook backup details", error)
+        }
+    }
+
     fun publish(staging: File, destination: File) = synchronized(publicationLock) {
         try {
             try {

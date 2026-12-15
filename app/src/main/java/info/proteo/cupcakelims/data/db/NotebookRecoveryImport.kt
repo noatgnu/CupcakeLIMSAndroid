@@ -133,7 +133,7 @@ internal object NotebookRecoveryImport {
                         sourceUsername = meta.username
                         stagedDb.instanceMetadataDao().upsert(meta.copy(isForceOffline = true))
                     }
-                    val outboxRows = stagedDb.outboxDao().fetchPending()
+                    val outboxRows = stagedDb.outboxDao().fetchAll()
                     pausedOperations = outboxRows.mapNotNull { entry ->
                         runCatching { PortablePendingOperationV1.from(entry) }.getOrNull()
                     }

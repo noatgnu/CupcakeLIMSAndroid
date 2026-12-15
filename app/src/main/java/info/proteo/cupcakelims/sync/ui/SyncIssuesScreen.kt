@@ -20,6 +20,14 @@ import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.AlertDialog
+import androidx.compose.foundation.layout.Row
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.testTag
+import info.proteo.cupcakelims.data.sync.OutboxEntity
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -35,6 +43,22 @@ fun SyncIssuesScreen(
     viewModel: SyncIssuesViewModel = hiltViewModel()
 ) {
     val entries by viewModel.entries.collectAsState()
+    var pendingDiscard by remember { mutableStateOf<OutboxEntity?>(null) }
+
+    pendingDiscard?.let { entry ->
+        AlertDialog(
+            onDismissRequest = { pendingDiscard = null },
+            title = { Text("Discard this change?") },
+            text = { Text("The record stays on this device, but this change will not be sent to the server.") },
+            confirmButton = {
+                TextButton(
+                    onClick = { viewModel.discard(entry); pendingDiscard = null },
+                    modifier = Modifier.testTag("confirmDiscardRejectedChange")
+                ) { Text("Discard upload", color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = { TextButton(onClick = { pendingDiscard = null }) { Text("Cancel") } }
+        )
+    }
 
     Scaffold(
         topBar = {
@@ -67,7 +91,8 @@ fun SyncIssuesScreen(
             }
             LazyColumn(modifier = Modifier.fillMaxSize()) {
                 items(entries, key = { it.id }) { entry ->
-                    val failed = entry.status == "failed"
+                    val rejected = entry.status == "rejected"
+                    val failed = entry.status == "failed" || rejected
                     ListItem(
                         headlineContent = { Text(operationLabel(entry.operationType)) },
                         supportingContent = {
@@ -82,6 +107,18 @@ fun SyncIssuesScreen(
                                 )
                                 entry.lastError?.takeIf { it.isNotBlank() }?.let {
                                     Text(it, style = MaterialTheme.typography.bodySmall)
+                                }
+                                if (rejected) {
+                                    Row {
+                                        TextButton(
+                                            onClick = { viewModel.retry(entry) },
+                                            modifier = Modifier.testTag("retryRejectedChange_${entry.id}")
+                                        ) { Text("Retry") }
+                                        TextButton(
+                                            onClick = { pendingDiscard = entry },
+                                            modifier = Modifier.testTag("discardRejectedChange_${entry.id}")
+                                        ) { Text("Discard", color = MaterialTheme.colorScheme.error) }
+                                    }
                                 }
                             }
                         },

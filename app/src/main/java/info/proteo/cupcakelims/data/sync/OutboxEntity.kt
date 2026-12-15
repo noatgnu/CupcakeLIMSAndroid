@@ -27,8 +27,29 @@ interface OutboxDao {
     @Query("SELECT MAX(sequence) FROM outbox")
     suspend fun maxSequence(): Long?
 
-    @Query("SELECT * FROM outbox ORDER BY sequence ASC")
+    @Query("SELECT * FROM outbox WHERE status != 'rejected' ORDER BY sequence ASC")
     suspend fun fetchPending(): List<OutboxEntity>
+
+    @Query("SELECT * FROM outbox ORDER BY sequence ASC")
+    suspend fun fetchAll(): List<OutboxEntity>
+
+    @Query("SELECT * FROM outbox WHERE status = 'rejected' ORDER BY sequence ASC")
+    suspend fun fetchRejected(): List<OutboxEntity>
+
+    @Query("SELECT COUNT(*) FROM outbox WHERE status = 'rejected'")
+    suspend fun countRejected(): Int
+
+    @Query("SELECT COUNT(*) FROM outbox WHERE status = 'rejected' AND relatedClientId IN (:clientIds)")
+    suspend fun countRejectedFor(clientIds: List<String>): Int
+
+    @Query("UPDATE outbox SET status = 'rejected', lastError = :error WHERE id = :id")
+    suspend fun markRejected(id: String, error: String?)
+
+    @Query("UPDATE outbox SET status = 'pending', lastError = NULL WHERE status = 'rejected' AND (id = :id OR lastError = :parentReason)")
+    suspend fun requeueRejected(id: String, parentReason: String)
+
+    @Query("UPDATE outbox SET status = 'pending', lastError = NULL WHERE status = 'rejected'")
+    suspend fun requeueAllRejected()
 
     @Query("SELECT * FROM outbox ORDER BY sequence ASC")
     fun observeAll(): kotlinx.coroutines.flow.Flow<List<OutboxEntity>>

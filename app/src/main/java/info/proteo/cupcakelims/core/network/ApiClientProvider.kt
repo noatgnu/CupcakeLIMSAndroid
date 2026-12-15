@@ -4,6 +4,7 @@ import com.jakewharton.retrofit2.converter.kotlinx.serialization.asConverterFact
 import info.proteo.cupcakelims.access.data.AccessApi
 import info.proteo.cupcakelims.asynctask.data.AsyncTaskApi
 import info.proteo.cupcakelims.auth.data.AuthApi
+import info.proteo.cupcakelims.data.backup.BackupReplayApi
 import info.proteo.cupcakelims.instrument.data.InstrumentApi
 import info.proteo.cupcakelims.job.data.JobApi
 import info.proteo.cupcakelims.project.data.ProjectApi
@@ -48,6 +49,8 @@ class ApiClientProvider @Inject constructor(
     }
 
     fun authApi(baseUrl: String): AuthApi = retrofitFor(baseUrl).create(AuthApi::class.java)
+
+    fun backupReplayApi(baseUrl: String): BackupReplayApi = retrofitFor(baseUrl).create(BackupReplayApi::class.java)
 
     fun protocolApi(baseUrl: String): ProtocolApi = retrofitFor(baseUrl).create(ProtocolApi::class.java)
 

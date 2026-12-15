@@ -80,6 +80,7 @@ class SessionDetailViewModelTest {
             wearBenchSyncManager = mockk<info.proteo.cupcakelims.wear.WearBenchSyncManager>(relaxed = true) {
                 every { pinnedSessionIds } returns kotlinx.coroutines.flow.MutableStateFlow(emptyList())
             },
+            backupReplayRepository = mockk<info.proteo.cupcakelims.data.backup.BackupReplayRepository>(relaxed = true),
             appearanceStore = mockk<AppearanceStore>(relaxed = true)
         )
         advanceUntilIdle()

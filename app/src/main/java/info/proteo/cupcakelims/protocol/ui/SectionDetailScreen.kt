@@ -1,5 +1,7 @@
 package info.proteo.cupcakelims.protocol.ui
 
+import info.proteo.cupcakelims.data.backup.DeletedResourceDto
+import info.proteo.cupcakelims.ui.components.MissingResourceBadge
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -30,9 +32,12 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.material.icons.outlined.Science
@@ -50,6 +55,7 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import info.proteo.cupcakelims.protocol.data.ProtocolStepEntity
 import info.proteo.cupcakelims.protocol.data.StepReagentEntity
 import info.proteo.cupcakelims.tutorial.ui.TutorialScreenEffect
+import info.proteo.cupcakelims.tutorial.ui.tutorialAnchor
 import info.proteo.cupcakelims.ui.text.StepTemplateRenderer
 import kotlinx.coroutines.flow.emptyFlow
 
@@ -91,7 +97,8 @@ fun SectionDetailScreen(
                         reagents,
                         onEdit = { viewModel.openEditStepDialog(step) },
                         onDelete = { viewModel.deleteStep(step.clientId) },
-                        onAttachReagent = { viewModel.openAttachReagentDialog(step.clientId) }
+                        onAttachReagent = { viewModel.openAttachReagentDialog(step.clientId) },
+                        lookupMissing = viewModel::lookupMissingStepReagents
                     )
                     reagents.forEach { reagent ->
                         ListItem(
@@ -103,7 +110,12 @@ fun SectionDetailScreen(
                                     buildString {
                                         append(formatReagentQuantity(reagent.quantity))
                                         if (reagent.reagentUnit.isNotBlank()) append(" ${reagent.reagentUnit}")
-                                        if (reagent.serverId == null) append(" · Not synced")
+                                        if (reagent.scalable) {
+                                            val scaled = reagent.quantity * reagent.scalableFactor
+                                            append(" · ×${formatReagentQuantity(reagent.scalableFactor)} = ${formatReagentQuantity(scaled)}")
+                                            if (reagent.reagentUnit.isNotBlank()) append(" ${reagent.reagentUnit}")
+                                        }
+                                        if (viewModel.showsReagentSyncStatus && reagent.serverId == null) append(" · Not synced")
                                     },
                                     style = MaterialTheme.typography.labelSmall
                                 )
@@ -122,6 +134,8 @@ fun SectionDetailScreen(
                             },
                             modifier = Modifier
                                 .padding(start = 24.dp)
+                                .tutorialAnchor("step.reagent.${reagent.clientId.lowercase()}")
+                                .clickable { viewModel.openEditReagentDialog(reagent) }
                                 .semantics { contentDescription = "stepReagent_${reagent.reagentName}" }
                         )
                     }
@@ -130,6 +144,9 @@ fun SectionDetailScreen(
             }
             if (viewModel.reagentStepClientId != null) {
                 AttachReagentDialog(viewModel)
+            }
+            if (viewModel.editingStepReagent != null) {
+                EditStepReagentDialog(viewModel)
             }
             viewModel.errorMessage?.let { message ->
                 Text(message, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(horizontal = 16.dp))
@@ -188,6 +205,7 @@ fun SectionDetailScreen(
         if (isShowingInsertReagentPicker) {
             InsertReagentTokenDialog(
                 reagents = editingReagents,
+                allowsLocalTokens = viewModel.allowsLocalReagentTokens,
                 onInsert = { token ->
                     viewModel.insertReagentToken(token)
                     isShowingInsertReagentPicker = false
@@ -201,6 +219,7 @@ fun SectionDetailScreen(
 @Composable
 private fun InsertReagentTokenDialog(
     reagents: List<StepReagentEntity>,
+    allowsLocalTokens: Boolean,
     onInsert: (String) -> Unit,
     onDismiss: () -> Unit
 ) {
@@ -221,7 +240,8 @@ private fun InsertReagentTokenDialog(
                 reagents.forEach { reagent ->
                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Text(reagent.reagentName, style = MaterialTheme.typography.titleSmall)
-                        val id = reagent.serverId
+                        val id = reagent.serverId?.toString()
+                            ?: reagent.clientId.lowercase().takeIf { allowsLocalTokens }
                         if (id == null) {
                             Text(
                                 "Syncing… available once this reagent finishes syncing.",
@@ -256,7 +276,14 @@ private fun ReagentTokenOption(title: String, token: String, onInsert: (String) 
         horizontalArrangement = Arrangement.SpaceBetween
     ) {
         Text(title)
-        Text(token, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(
+            token,
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(start = 8.dp)
+        )
     }
 }
 
@@ -307,6 +334,31 @@ private fun AttachReagentDialog(viewModel: SectionDetailViewModel) {
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     modifier = Modifier.fillMaxWidth().padding(top = 8.dp)
                 )
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("Scalable")
+                    Switch(
+                        checked = viewModel.reagentScalable,
+                        onCheckedChange = viewModel::onReagentScalableChange,
+                        modifier = Modifier.semantics { contentDescription = "attachReagentScalableSwitch" }
+                    )
+                }
+                if (viewModel.reagentScalable) {
+                    OutlinedTextField(
+                        value = viewModel.reagentScalableFactor,
+                        onValueChange = viewModel::onReagentScalableFactorChange,
+                        label = { Text("Scale factor") },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 8.dp)
+                            .semantics { contentDescription = "attachReagentScaleFactorField" }
+                    )
+                }
             }
         },
         confirmButton = {
@@ -323,13 +375,89 @@ private fun AttachReagentDialog(viewModel: SectionDetailViewModel) {
 }
 
 @Composable
+private fun EditStepReagentDialog(viewModel: SectionDetailViewModel) {
+    val reagent = viewModel.editingStepReagent ?: return
+    val previewScaled = remember(
+        viewModel.editReagentQuantity,
+        viewModel.editReagentScalable,
+        viewModel.editReagentScalableFactor
+    ) {
+        val qty = viewModel.editReagentQuantity.toDoubleOrNull()
+        val factor = viewModel.editReagentScalableFactor.toDoubleOrNull()
+        if (viewModel.editReagentScalable && qty != null && factor != null) qty * factor else null
+    }
+    AlertDialog(
+        onDismissRequest = viewModel::dismissEditReagentDialog,
+        title = { Text("Edit ${reagent.reagentName}") },
+        text = {
+            Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
+                OutlinedTextField(
+                    value = viewModel.editReagentQuantity,
+                    onValueChange = viewModel::onEditReagentQuantityChange,
+                    label = { Text("Quantity (${reagent.reagentUnit})") },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .semantics { contentDescription = "editReagentQuantityField" }
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("Scalable")
+                    Switch(
+                        checked = viewModel.editReagentScalable,
+                        onCheckedChange = viewModel::onEditReagentScalableChange,
+                        modifier = Modifier.semantics { contentDescription = "editReagentScalableSwitch" }
+                    )
+                }
+                if (viewModel.editReagentScalable) {
+                    OutlinedTextField(
+                        value = viewModel.editReagentScalableFactor,
+                        onValueChange = viewModel::onEditReagentScalableFactorChange,
+                        label = { Text("Scale factor") },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 8.dp)
+                            .semantics { contentDescription = "editReagentScaleFactorField" }
+                    )
+                    previewScaled?.let { scaled ->
+                        Text(
+                            text = "Scaled quantity: ${StepTemplateRenderer.formatQuantity(scaled)} ${reagent.reagentUnit}",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.padding(top = 8.dp)
+                        )
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(
+                onClick = viewModel::saveEditedReagent,
+                enabled = viewModel.canSaveEditedReagent,
+                modifier = Modifier.semantics { contentDescription = "saveStepReagentButton" }
+            ) { Text("Save") }
+        },
+        dismissButton = {
+            TextButton(onClick = viewModel::dismissEditReagentDialog) { Text("Cancel") }
+        }
+    )
+}
+
+@Composable
 private fun StepRow(
     step: ProtocolStepEntity,
     isSignedIn: Boolean,
     reagents: List<StepReagentEntity>,
     onEdit: () -> Unit,
     onDelete: () -> Unit,
-    onAttachReagent: () -> Unit
+    onAttachReagent: () -> Unit,
+    lookupMissing: suspend (List<Long>) -> List<DeletedResourceDto>
 ) {
     val subtitle = buildString {
         append(
@@ -343,12 +471,27 @@ private fun StepRow(
     }
     ListItem(
         headlineContent = { Text(StepTemplateRenderer.renderAnnotated(step.stepDescription, reagents)) },
-        supportingContent = { Text(subtitle) },
+        supportingContent = {
+            Column {
+                Text(subtitle)
+                if (StepTemplateRenderer.hasUnresolvedTokens(step.stepDescription, reagents)) {
+                    MissingResourceBadge(
+                        kind = "Reagent",
+                        detail = MISSING_STEP_REAGENT_DETAIL,
+                        modifier = Modifier.padding(top = 4.dp),
+                        lookup = { lookupMissing(StepTemplateRenderer.unresolvedTokenServerIds(step.stepDescription, reagents)) }
+                    )
+                }
+            }
+        },
         trailingContent = {
             Row {
                 var menuOpen by remember { mutableStateOf(false) }
                 Box {
-                    IconButton(onClick = { menuOpen = true }) {
+                    IconButton(
+                        onClick = { menuOpen = true },
+                        modifier = Modifier.tutorialAnchor("step.actions.${step.clientId.lowercase()}")
+                    ) {
                         Icon(Icons.Outlined.MoreVert, contentDescription = "Step actions")
                     }
                     DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
@@ -382,3 +525,6 @@ private fun StepRow(
 
 private fun formatReagentQuantity(value: Double): String =
     if (value % 1.0 == 0.0) value.toLong().toString() else value.toString()
+
+private const val MISSING_STEP_REAGENT_DETAIL =
+    "This step refers to a reagent that is no longer available to you. It may have been removed from the step or deleted, or you may no longer have access to it."

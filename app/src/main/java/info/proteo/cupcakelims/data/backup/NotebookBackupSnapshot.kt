@@ -260,7 +260,7 @@ internal object NotebookBackupSnapshot {
         }
         val included = attachments.mapTo(mutableSetOf()) { it.identifier }
         for (annotation in annotations) annotation.validateAttachmentCoverage(included, excluded)
-        val pendingOperations = database.outboxDao().fetchPending().map(PortablePendingOperationV1::from)
+        val pendingOperations = database.outboxDao().fetchAll().map(PortablePendingOperationV1::from)
         uniqueIds(pendingOperations.map { it.id })
         for (operation in pendingOperations) operation.requireAttachments(included)
         return Contents(

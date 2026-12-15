@@ -177,7 +177,7 @@ internal object NotebookBackupRestore {
                 }
                 val restoredSessions = stagedDb.sessionDao().all().size
                 val restoredProtocols = stagedDb.protocolDao().allWithSectionsAndSteps().size
-                val liveOutbox = stagedDb.outboxDao().fetchPending().size
+                val liveOutbox = stagedDb.outboxDao().fetchAll().size
                 if (restoredSessions != decoded.sessions.size ||
                     restoredProtocols != decoded.protocols.size ||
                     liveOutbox != 0

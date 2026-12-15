@@ -14,18 +14,18 @@ class NotebookReconciliationPolicyTest {
             ServerIdentityMatch.ExactMatch,
             NotebookReconciliation.classifyServerMatch(
                 sourceBaseUrl = "https://LAB.example.org/api/v1/",
-                sourceUsername = "Researcher",
+                sourceUsername = "Jane.Doe",
                 targetBaseUrl = "https://lab.example.org",
-                targetUsername = "researcher"
+                targetUsername = "jane.doe"
             )
         )
         assertEquals(
-            ServerIdentityMatch.SameServerDifferentAccount("alice", "bob"),
+            ServerIdentityMatch.SameServerDifferentAccount("jane.doe", "john.doe"),
             NotebookReconciliation.classifyServerMatch(
                 sourceBaseUrl = "https://lab.example.org",
-                sourceUsername = "alice",
+                sourceUsername = "jane.doe",
                 targetBaseUrl = "https://lab.example.org/api/v1/",
-                targetUsername = "bob"
+                targetUsername = "john.doe"
             )
         )
         assertEquals(
@@ -34,15 +34,15 @@ class NotebookReconciliationPolicyTest {
                 sourceBaseUrl = null,
                 sourceUsername = null,
                 targetBaseUrl = "https://lab.example.org",
-                targetUsername = "alice"
+                targetUsername = "jane.doe"
             )
         )
         assertTrue(
             NotebookReconciliation.classifyServerMatch(
                 sourceBaseUrl = "https://server-a.example.org",
-                sourceUsername = "alice",
+                sourceUsername = "jane.doe",
                 targetBaseUrl = "https://server-b.example.org",
-                targetUsername = "alice"
+                targetUsername = "jane.doe"
             ) is ServerIdentityMatch.DifferentServer
         )
     }
@@ -130,5 +130,96 @@ class NotebookReconciliationPolicyTest {
         val crossPlatformRow = NotebookReconciliation.classifyOperation(appleOp, ServerIdentityMatch.ExactMatch) { true }
         assertEquals(ReconciliationDisposition.UnsupportedCrossPlatform, crossPlatformRow.disposition)
         assertFalse(crossPlatformRow.isEligibleForReplay)
+    }
+
+    @Test
+    fun treatsAMissingAccountOnEitherSideAsADifferentAccount() {
+        assertEquals(
+            ServerIdentityMatch.SameServerDifferentAccount("", "jane.doe"),
+            NotebookReconciliation.classifyServerMatch("https://lab.example.org", null, "https://lab.example.org", "jane.doe")
+        )
+        assertEquals(
+            ServerIdentityMatch.SameServerDifferentAccount("jane.doe", ""),
+            NotebookReconciliation.classifyServerMatch("https://lab.example.org", "jane.doe", "https://lab.example.org", null)
+        )
+    }
+
+    @Test
+    fun differentAccountChangesNeedApprovalAndOnlyApprovedOnesBecomeReady() {
+        fun row(id: String, disposition: ReconciliationDisposition) =
+            ReconciliationCandidateRow(id, "createSession", "session", "rel-$id", "pending", disposition, "Ready")
+        val plan = ReconciliationPlanSummary(
+            serverMatch = ServerIdentityMatch.SameServerDifferentAccount("jane.doe", "john.doe"),
+            candidates = listOf(
+                row("a", ReconciliationDisposition.Ready),
+                row("b", ReconciliationDisposition.Ready),
+                row("c", ReconciliationDisposition.BlockedMissingAttachment)
+            ),
+            newLocalRecordCount = 0
+        )
+        val gated = NotebookReconciliation.gatedForAccount(plan, emptySet())
+        assertEquals(listOf("a", "b"), NotebookReconciliation.operationsNeedingAccountApproval(gated).map { it.id })
+        assertTrue(gated.candidates.none { it.isEligibleForReplay })
+        assertEquals(ReconciliationDisposition.BlockedMissingAttachment, gated.candidates[2].disposition)
+
+        val approved = NotebookReconciliation.gatedForAccount(plan, setOf("b"))
+        assertEquals(listOf("b"), approved.candidates.filter { it.isEligibleForReplay }.map { it.id })
+
+        val sameAccount = plan.copy(serverMatch = ServerIdentityMatch.ExactMatch)
+        assertEquals(sameAccount, NotebookReconciliation.gatedForAccount(sameAccount, emptySet()))
+    }
+
+    @Test
+    fun blocksChangesWhoseServerParentIsGoneHiddenOrReadOnly() {
+        val parents = mapOf(
+            "note" to listOf(NotebookReconciliation.ServerParent("session", 501, needsChange = true)),
+            "session" to listOf(
+                NotebookReconciliation.ServerParent("protocol", 77, needsChange = false),
+                NotebookReconciliation.ServerParent("protocol", 78, needsChange = false)
+            )
+        )
+        val readOnly = NotebookReconciliation.parentBlockReasons(
+            parents,
+            listOf(
+                ResourceAvailabilityDto("session", 501, "available", canChange = false),
+                ResourceAvailabilityDto("protocol", 77, "available", canChange = false),
+                ResourceAvailabilityDto("protocol", 78, "deleted", canChange = false, deletedAt = "2026-12-01T09:00:00Z", deletedBy = "john.doe")
+            ),
+            formatDate = { "1 Dec 2026" }
+        )
+        assertEquals("You can no longer add to the session this change belongs to.", readOnly["note"])
+        assertEquals("The protocol this change belongs to was deleted on 1 Dec 2026 by john.doe.", readOnly["session"])
+
+        val hidden = NotebookReconciliation.parentBlockReasons(
+            parents,
+            listOf(
+                ResourceAvailabilityDto("session", 501, "unavailable", canChange = false),
+                ResourceAvailabilityDto("protocol", 77, "available", canChange = false),
+                ResourceAvailabilityDto("protocol", 78, "available", canChange = true)
+            )
+        )
+        assertEquals(mapOf("note" to "The session this change belongs to is no longer available to you."), hidden)
+
+        fun row(id: String, disposition: ReconciliationDisposition) =
+            ReconciliationCandidateRow(id, "createSession", "session", "rel-$id", "pending", disposition, "")
+        val plan = ReconciliationPlanSummary(
+            serverMatch = ServerIdentityMatch.SameServerDifferentAccount("john.doe", "jane.doe"),
+            candidates = listOf(
+                row("note", ReconciliationDisposition.BlockedAccountApproval),
+                row("session", ReconciliationDisposition.Ready),
+                row("local", ReconciliationDisposition.BlockedMissingAttachment)
+            ),
+            newLocalRecordCount = 0
+        )
+        val gated = NotebookReconciliation.gatedForParents(plan, hidden + ("local" to "ignored"))
+        assertEquals(
+            listOf(
+                ReconciliationDisposition.BlockedParentUnavailable,
+                ReconciliationDisposition.Ready,
+                ReconciliationDisposition.BlockedMissingAttachment
+            ),
+            gated.candidates.map { it.disposition }
+        )
+        assertTrue(NotebookReconciliation.operationsNeedingAccountApproval(gated).isEmpty())
     }
 }

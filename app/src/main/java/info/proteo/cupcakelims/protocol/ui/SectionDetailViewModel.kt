@@ -1,5 +1,8 @@
 package info.proteo.cupcakelims.protocol.ui
 
+import info.proteo.cupcakelims.data.backup.DeletedResourceQuery
+import info.proteo.cupcakelims.data.backup.DeletedResourceDto
+import info.proteo.cupcakelims.data.backup.BackupReplayRepository
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -38,10 +41,20 @@ import javax.inject.Inject
 class SectionDetailViewModel @Inject constructor(
     savedStateHandle: SavedStateHandle,
     private val instanceRepository: InstanceRepository,
-    private val protocolRepository: ProtocolRepository
+    private val protocolRepository: ProtocolRepository,
+    private val backupReplayRepository: BackupReplayRepository
 ) : ViewModel() {
 
+    suspend fun lookupMissingStepReagents(serverIds: List<Long>): List<DeletedResourceDto> =
+        backupReplayRepository.lookupDeletedResources(serverIds.map { DeletedResourceQuery("step_reagent", it) })
+
     val clientId: String = savedStateHandle.toRoute<SectionDetailRoute>().clientId
+
+    val allowsLocalReagentTokens: Boolean
+        get() = instanceRepository.currentContext() is ActiveContext.Tutorial
+
+    val showsReagentSyncStatus: Boolean
+        get() = instanceRepository.currentContext() is ActiveContext.Instance
 
     var reagentStepClientId by mutableStateOf<String?>(null)
         private set
@@ -51,11 +64,25 @@ class SectionDetailViewModel @Inject constructor(
         private set
     var reagentQuantity by mutableStateOf("")
         private set
+    var reagentScalable by mutableStateOf(false)
+        private set
+    var reagentScalableFactor by mutableStateOf("1")
+        private set
     var reagentSuggestions by mutableStateOf<List<ReagentDto>>(emptyList())
         private set
     var pickedReagentServerId by mutableStateOf<Long?>(null)
         private set
     var isSavingReagent by mutableStateOf(false)
+        private set
+    var editingStepReagent by mutableStateOf<StepReagentEntity?>(null)
+        private set
+    var editReagentQuantity by mutableStateOf("")
+        private set
+    var editReagentScalable by mutableStateOf(false)
+        private set
+    var editReagentScalableFactor by mutableStateOf("1")
+        private set
+    var isUpdatingReagent by mutableStateOf(false)
         private set
 
     private var reagentSearchJob: Job? = null
@@ -70,6 +97,8 @@ class SectionDetailViewModel @Inject constructor(
         reagentName = ""
         reagentUnit = ""
         reagentQuantity = ""
+        reagentScalable = false
+        reagentScalableFactor = "1"
         pickedReagentServerId = null
         reagentSuggestions = emptyList()
     }
@@ -110,8 +139,19 @@ class SectionDetailViewModel @Inject constructor(
         reagentQuantity = value
     }
 
+    fun onReagentScalableChange(value: Boolean) {
+        reagentScalable = value
+    }
+
+    fun onReagentScalableFactorChange(value: String) {
+        reagentScalableFactor = value
+    }
+
     val canAttachReagent: Boolean
-        get() = reagentName.isNotBlank() && reagentUnit.isNotBlank() && !isSavingReagent
+        get() = reagentName.isNotBlank() &&
+            reagentUnit.isNotBlank() &&
+            (!reagentScalable || (reagentScalableFactor.toDoubleOrNull()?.let { it > 0.0 } == true)) &&
+            !isSavingReagent
 
     fun attachReagent() {
         val stepClientId = reagentStepClientId ?: return
@@ -119,6 +159,7 @@ class SectionDetailViewModel @Inject constructor(
         if (!canAttachReagent) return
         viewModelScope.launch {
             isSavingReagent = true
+            val factor = if (reagentScalable) (reagentScalableFactor.toDoubleOrNull() ?: 1.0) else 1.0
             val result = protocolRepository.attachReagentToStep(
                 instanceId = activeContext.value.instanceIdOrNull(),
                 stepClientId = stepClientId,
@@ -126,8 +167,8 @@ class SectionDetailViewModel @Inject constructor(
                 reagentName = name,
                 reagentUnit = reagentUnit.trim(),
                 quantity = reagentQuantity.toDoubleOrNull() ?: 0.0,
-                scalable = false,
-                scalableFactor = 1.0
+                scalable = reagentScalable,
+                scalableFactor = factor
             )
             isSavingReagent = false
             result.fold(
@@ -138,6 +179,67 @@ class SectionDetailViewModel @Inject constructor(
             )
         }
     }
+
+    fun openEditReagentDialog(reagent: StepReagentEntity) {
+        editingStepReagent = reagent
+        editReagentQuantity = formatNumberInput(reagent.quantity)
+        editReagentScalable = reagent.scalable
+        editReagentScalableFactor = formatNumberInput(reagent.scalableFactor)
+    }
+
+    fun dismissEditReagentDialog() {
+        editingStepReagent = null
+    }
+
+    fun onEditReagentQuantityChange(value: String) {
+        editReagentQuantity = value
+    }
+
+    fun onEditReagentScalableChange(value: Boolean) {
+        editReagentScalable = value
+    }
+
+    fun onEditReagentScalableFactorChange(value: String) {
+        editReagentScalableFactor = value
+    }
+
+    val canSaveEditedReagent: Boolean
+        get() {
+            val quantity = editReagentQuantity.toDoubleOrNull() ?: return false
+            if (quantity <= 0.0) return false
+            if (editReagentScalable) {
+                val factor = editReagentScalableFactor.toDoubleOrNull() ?: return false
+                if (factor <= 0.0) return false
+            }
+            return !isUpdatingReagent
+        }
+
+    fun saveEditedReagent() {
+        val target = editingStepReagent ?: return
+        val quantity = editReagentQuantity.toDoubleOrNull() ?: return
+        val factor = if (editReagentScalable) (editReagentScalableFactor.toDoubleOrNull() ?: 1.0) else 1.0
+        if (!canSaveEditedReagent) return
+        viewModelScope.launch {
+            isUpdatingReagent = true
+            val result = protocolRepository.updateStepReagent(
+                instanceId = activeContext.value.instanceIdOrNull(),
+                clientId = target.clientId,
+                quantity = quantity,
+                scalable = editReagentScalable,
+                scalableFactor = factor
+            )
+            isUpdatingReagent = false
+            result.fold(
+                onSuccess = { dismissEditReagentDialog() },
+                onFailure = { error ->
+                    errorMessage = (error as? ApiError)?.userFacingMessage ?: error.message
+                }
+            )
+        }
+    }
+
+    private fun formatNumberInput(value: Double): String =
+        if (value % 1.0 == 0.0) value.toLong().toString() else value.toString()
 
     fun detachReagent(clientId: String) {
         viewModelScope.launch {

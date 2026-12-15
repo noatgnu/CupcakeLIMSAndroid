@@ -37,7 +37,21 @@ class SyncIssuesViewModel @Inject constructor(
         viewModelScope.launch {
             val instanceId = activeContext.first().instanceIdOrNull()
             outboxRepository.requeueFailed(instanceId)
+            outboxRepository.retryAllRejected(instanceId)
             syncTrigger.enqueue(pullAll = false)
+        }
+    }
+
+    fun retry(entry: OutboxEntity) {
+        viewModelScope.launch {
+            outboxRepository.retryRejected(activeContext.first().instanceIdOrNull(), entry.id)
+            syncTrigger.enqueue(pullAll = false)
+        }
+    }
+
+    fun discard(entry: OutboxEntity) {
+        viewModelScope.launch {
+            outboxRepository.discard(activeContext.first().instanceIdOrNull(), entry.id)
         }
     }
 }

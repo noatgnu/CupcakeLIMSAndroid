@@ -28,7 +28,11 @@ internal fun operationLabel(operationType: String): String =
     }
 
 internal fun statusLabel(status: String, retryCount: Int): String {
-    val base = if (status == "failed") "Failed" else "Waiting to sync"
+    val base = when (status) {
+        "rejected" -> "Rejected by the server"
+        "failed" -> "Failed"
+        else -> "Waiting to sync"
+    }
     if (retryCount <= 0) return base
     val plural = if (retryCount == 1) "retry" else "retries"
     return "$base · $retryCount $plural"

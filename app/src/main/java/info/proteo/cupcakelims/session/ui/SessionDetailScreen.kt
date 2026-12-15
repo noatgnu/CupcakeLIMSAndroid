@@ -1,5 +1,6 @@
 package info.proteo.cupcakelims.session.ui
 
+import info.proteo.cupcakelims.ui.components.MissingResourceBadge
 import android.content.Intent
 import android.net.Uri
 import android.webkit.MimeTypeMap
@@ -112,6 +113,7 @@ fun SessionDetailScreen(
 ) {
     val session by viewModel.session.collectAsState()
     val protocolsWithSections by viewModel.protocolsWithSections.collectAsState()
+    val missingProtocolCount by viewModel.missingProtocolCount.collectAsState()
     val stepAnnotations by viewModel.stepAnnotations.collectAsState()
     val stepReagents by viewModel.stepReagents.collectAsState()
     val keepScreenOnEnabled by viewModel.keepScreenOnEnabled.collectAsState()
@@ -217,6 +219,15 @@ fun SessionDetailScreen(
                     modifier = Modifier.padding(16.dp),
                     style = MaterialTheme.typography.bodyMedium
                 )
+                if (missingProtocolCount > 0) {
+                    MissingResourceBadge(
+                        kind = "Protocol",
+                        name = if (missingProtocolCount == 1) "1 protocol" else "$missingProtocolCount protocols",
+                        detail = "This session used ${if (missingProtocolCount == 1) "a protocol that is" else "protocols that are"} no longer available to you. They may have been deleted, or you may no longer have access to them. Notes already in this session are kept.",
+                        modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 12.dp).testTag("sessionMissingProtocols"),
+                        lookup = viewModel::lookupMissingProtocols
+                    )
+                }
                 HorizontalDivider()
             }
             if (protocolsWithSections.isEmpty()) {

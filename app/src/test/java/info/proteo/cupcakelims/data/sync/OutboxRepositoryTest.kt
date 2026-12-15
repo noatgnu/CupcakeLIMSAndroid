@@ -1,5 +1,6 @@
 package info.proteo.cupcakelims.data.sync
 
+import info.proteo.cupcakelims.core.network.ApiError
 import info.proteo.cupcakelims.data.db.CupcakeDatabase
 import info.proteo.cupcakelims.data.db.CupcakeDatabaseProvider
 import io.mockk.coEvery
@@ -73,6 +74,29 @@ class OutboxRepositoryTest {
 
         coVerify { dao.markFailed(entry.id, "bad response") }
         coVerify(exactly = 0) { dao.recordRetry(any(), any()) }
+    }
+
+    @Test
+    fun permanentHttpErrorRejectsTheEntry() = runTest {
+        val entry = pendingEntry()
+        coEvery { dao.fetchPending() } returns listOf(entry)
+
+        repository.replayPending(instanceId = null) { throw ApiError.Http(404, "{\"detail\": \"Not found.\"}") }
+
+        coVerify { dao.markRejected(entry.id, any()) }
+        coVerify(exactly = 0) { dao.markFailed(any(), any()) }
+        coVerify(exactly = 0) { dao.recordRetry(any(), any()) }
+    }
+
+    @Test
+    fun serverHttpErrorStaysRetryable() = runTest {
+        val entry = pendingEntry()
+        coEvery { dao.fetchPending() } returns listOf(entry)
+
+        repository.replayPending(instanceId = null) { throw ApiError.Http(500, "") }
+
+        coVerify { dao.markFailed(entry.id, any()) }
+        coVerify(exactly = 0) { dao.markRejected(any(), any()) }
     }
 
     @Test

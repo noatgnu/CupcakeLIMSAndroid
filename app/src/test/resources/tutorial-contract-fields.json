@@ -49,5 +49,17 @@
     "status": "string",
     "jobName": "string",
     "projectId": "projects"
+  },
+  "step_reagents": {
+    "id": "step_reagents",
+    "stepId": "steps",
+    "quantity": "number",
+    "scalable": "boolean",
+    "scalableFactor": "number"
+  },
+  "steps": {
+    "id": "steps",
+    "sectionId": "sections",
+    "hasReagentToken": "boolean"
   }
 }

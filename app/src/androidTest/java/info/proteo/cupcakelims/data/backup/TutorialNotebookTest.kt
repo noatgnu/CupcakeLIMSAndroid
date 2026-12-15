@@ -185,7 +185,7 @@ class TutorialNotebookTest {
         assertEquals(5, db.instrumentDao().all().size)
         assertEquals(14, db.storedReagentDao().getAll().size)
         assertEquals(1, db.reagentActionDao().all().size)
-        assertEquals(17, db.stepReagentDao().all().size)
+        assertEquals(24, db.stepReagentDao().all().size)
         assertEquals(1, db.sessionDao().all().size)
         assertEquals(3, db.stepAnnotationDao().all().size)
         assertEquals(1, db.timeKeeperDao().all().size)

@@ -42,6 +42,7 @@ import info.proteo.cupcakelims.metadata.ui.AddFieldMode
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
@@ -78,6 +79,14 @@ class JobDetailViewModel @AssistedInject constructor(
     val availableProjects = activeContext
         .flatMapLatest { projectRepository.observeProjects(it.instanceIdOrNull()) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+    val isProjectMissing: StateFlow<Boolean> = combine(
+        activeContext.flatMapLatest { jobRepository.observeJob(it.instanceIdOrNull(), clientId) },
+        activeContext.flatMapLatest { projectRepository.observeProjects(it.instanceIdOrNull()) }
+    ) { current, projects ->
+        current?.projectClientId?.let { id -> projects.none { it.clientId == id } }
+            ?: current?.projectId?.let { id -> projects.none { it.serverId == id } }
+            ?: false
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
 
 
     fun assignProject(projectClientId: String?) {

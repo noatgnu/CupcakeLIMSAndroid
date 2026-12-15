@@ -15,6 +15,10 @@ import info.proteo.cupcakelims.data.db.CupcakeDatabase
 import info.proteo.cupcakelims.data.db.CupcakeDatabaseProvider
 import info.proteo.cupcakelims.job.data.JobEntity
 import info.proteo.cupcakelims.project.data.ProjectEntity
+import info.proteo.cupcakelims.protocol.data.ProtocolEntity
+import info.proteo.cupcakelims.protocol.data.ProtocolSectionEntity
+import info.proteo.cupcakelims.protocol.data.ProtocolStepEntity
+import info.proteo.cupcakelims.protocol.data.StepReagentEntity
 import info.proteo.cupcakelims.session.data.PendingAnnotationFileStorage
 import info.proteo.cupcakelims.session.data.SessionEntity
 import info.proteo.cupcakelims.session.data.TimeKeeperEntity
@@ -92,9 +96,12 @@ class TutorialEngineTest {
     }
 
     @Test
-    fun loadsAllThreeBundledTutorialsFromAssets() {
+    fun loadsAllFourBundledTutorialsFromAssets() {
         val tutorials = TutorialCatalog.loadBundled(context)
-        assertEquals(listOf("run-a-session", "use-a-reagent", "project-and-job"), tutorials.map { it.id })
+        assertEquals(
+            listOf("run-a-session", "use-a-reagent", "project-and-job", "template-reagents"),
+            tutorials.map { it.id }
+        )
     }
 
     @Test
@@ -205,6 +212,60 @@ class TutorialEngineTest {
                 )
             )
             assertTrue(TutorialCompletionEvaluator.isComplete(fieldCompletion, emptySet(), null, db))
+
+            val protoId = UUID.randomUUID().toString()
+            val secId = UUID.randomUUID().toString()
+            val templateStepId = UUID.randomUUID().toString()
+            val srId = UUID.randomUUID().toString()
+            db.protocolDao().upsert(ProtocolEntity(clientId = protoId, protocolTitle = "Rab10", createdAt = 1L, updatedAt = 1L))
+            db.protocolSectionDao().upsert(ProtocolSectionEntity(clientId = secId, protocolClientId = protoId, sectionDescription = "Phosphorylation"))
+            db.protocolStepDao().upsert(ProtocolStepEntity(clientId = templateStepId, sectionClientId = secId, stepDescription = "<p>Plain</p>"))
+            db.stepReagentDao().upsert(
+                StepReagentEntity(
+                    clientId = srId,
+                    stepClientId = templateStepId,
+                    reagentName = "His-MST3 protein",
+                    reagentUnit = "mg",
+                    quantity = 4.0,
+                    scalable = true,
+                    scalableFactor = 1.0
+                )
+            )
+            val scaleCompletion = TutorialCompletion.FieldEquals(
+                entity = "step_reagents",
+                id = srId,
+                field = "scalableFactor",
+                value = TutorialFieldValue.NumberValue(2.0)
+            )
+            assertFalse(TutorialCompletionEvaluator.isComplete(scaleCompletion, emptySet(), null, db))
+            db.stepReagentDao().upsert(
+                StepReagentEntity(
+                    clientId = srId,
+                    stepClientId = templateStepId,
+                    reagentName = "His-MST3 protein",
+                    reagentUnit = "mg",
+                    quantity = 4.0,
+                    scalable = true,
+                    scalableFactor = 2.0
+                )
+            )
+            assertTrue(TutorialCompletionEvaluator.isComplete(scaleCompletion, emptySet(), null, db))
+
+            val tokenCompletion = TutorialCompletion.FieldEquals(
+                entity = "steps",
+                id = templateStepId,
+                field = "hasReagentToken",
+                value = TutorialFieldValue.BoolValue(true)
+            )
+            assertFalse(TutorialCompletionEvaluator.isComplete(tokenCompletion, emptySet(), null, db))
+            db.protocolStepDao().upsert(
+                ProtocolStepEntity(
+                    clientId = templateStepId,
+                    sectionClientId = secId,
+                    stepDescription = "<p>Add %$srId.scaled_quantity% mg</p>"
+                )
+            )
+            assertTrue(TutorialCompletionEvaluator.isComplete(tokenCompletion, emptySet(), null, db))
 
             assertFalse(TutorialCompletionEvaluator.isComplete(TutorialCompletion.Manual, emptySet(), null, db))
         } finally {

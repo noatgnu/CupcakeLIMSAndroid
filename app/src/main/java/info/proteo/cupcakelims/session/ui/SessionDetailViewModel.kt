@@ -1,5 +1,8 @@
 package info.proteo.cupcakelims.session.ui
 
+import info.proteo.cupcakelims.data.backup.DeletedResourceQuery
+import info.proteo.cupcakelims.data.backup.DeletedResourceDto
+import info.proteo.cupcakelims.data.backup.BackupReplayRepository
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -68,6 +71,7 @@ class SessionDetailViewModel @AssistedInject constructor(
     private val transcriptionStore: TranscriptionStore,
     private val databaseProvider: CupcakeDatabaseProvider,
     private val wearBenchSyncManager: WearBenchSyncManager,
+    private val backupReplayRepository: BackupReplayRepository,
     appearanceStore: AppearanceStore
 ) : ViewModel() {
 
@@ -108,6 +112,26 @@ class SessionDetailViewModel @AssistedInject constructor(
             }
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    suspend fun lookupMissingProtocols(): List<DeletedResourceDto> {
+        val current = session.value ?: return emptyList()
+        val instanceId = activeContext.value.instanceIdOrNull()
+        val known = protocolRepository.observeProtocols(instanceId).first().mapNotNullTo(mutableSetOf()) { it.serverId }
+        val missing = current.protocolServerIds.filter { it !in known }
+        return backupReplayRepository.lookupDeletedResources(missing.map { DeletedResourceQuery("protocol", it) })
+    }
+
+    val missingProtocolCount: StateFlow<Int> = combine(
+        session,
+        activeContext.flatMapLatest { ctx -> protocolRepository.observeProtocols(ctx.instanceIdOrNull()) }
+    ) { current, cached ->
+        if (current == null) return@combine 0
+        val knownClientIds = cached.mapTo(mutableSetOf()) { it.clientId }
+        val knownServerIds = cached.mapNotNullTo(mutableSetOf()) { it.serverId }
+        val missingByClientId = current.protocolClientIds.count { it !in knownClientIds }
+        val missingByServerId = current.protocolServerIds.count { it !in knownServerIds }
+        maxOf(missingByClientId, missingByServerId)
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 0)
 
     val stepAnnotations: StateFlow<Map<String, List<StepAnnotationEntity>>> = activeContext
         .flatMapLatest { ctx -> sessionRepository.observeStepAnnotations(ctx.instanceIdOrNull(), clientId) }

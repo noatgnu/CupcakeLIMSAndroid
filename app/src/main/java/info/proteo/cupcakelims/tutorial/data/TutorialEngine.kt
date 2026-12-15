@@ -112,7 +112,9 @@ class TutorialEngine @Inject constructor(
                             db.reagentActionDao().observeAll().map { Unit },
                             db.storedReagentDao().observeAll().map { Unit },
                             db.projectDao().observeAll().map { Unit },
-                            db.jobDao().observeAll().map { Unit }
+                            db.jobDao().observeAll().map { Unit },
+                            db.stepReagentDao().observeAll().map { Unit },
+                            db.protocolStepDao().observeAll().map { Unit }
                         ).catch { }
                     }
                 }

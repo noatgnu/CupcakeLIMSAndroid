@@ -1,5 +1,10 @@
 package info.proteo.cupcakelims.settings.ui
 
+import androidx.compose.foundation.layout.Box
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.DropdownMenu
+import info.proteo.cupcakelims.data.backup.NotebookReconciliation
+import androidx.compose.ui.platform.testTag
 import android.content.ActivityNotFoundException
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -85,6 +90,10 @@ fun BackupSettingsScreen(
     val reconciliationPlan by viewModel.reconciliationPlan.collectAsState()
     val reconciliationResult by viewModel.reconciliationResult.collectAsState()
     val reconciliationError by viewModel.reconciliationError.collectAsState()
+    val accountApproval by viewModel.accountApproval.collectAsState()
+    val parentCheck by viewModel.parentCheck.collectAsState()
+    val relinkOptions by viewModel.relinkOptions.collectAsState()
+    val relinks by viewModel.relinks.collectAsState()
     val isReconciling by viewModel.isReconciling.collectAsState()
 
     var showExportDialog by remember { mutableStateOf(false) }
@@ -432,7 +441,18 @@ fun BackupSettingsScreen(
             result = reconciliationResult,
             errorMessage = reconciliationError,
             isWorking = isReconciling,
+            accountApproval = accountApproval,
+            parentCheck = parentCheck,
+            relinkOptions = relinkOptions,
+            relinks = relinks,
+            blockedParents = viewModel.blockedParents,
+            onChooseRelink = viewModel::chooseRelink,
+            onClearRelink = viewModel::clearRelink,
             onSelectTarget = viewModel::evaluateReconciliation,
+            onRecheckParents = viewModel::recheckParents,
+            onRequestApproval = viewModel::requestAccountApproval,
+            onCheckApproval = viewModel::checkAccountApproval,
+            onRequestApprovalAgain = viewModel::requestAccountApprovalAgain,
             onApply = viewModel::applyReconciliation,
             onSwitchAndSync = { target ->
                 showReconcileDialog = false
@@ -733,7 +753,18 @@ private fun ReconcileRestoredNotebookDialog(
     result: ReconciliationApplySummary?,
     errorMessage: String?,
     isWorking: Boolean,
+    accountApproval: AccountApprovalUiState,
+    parentCheck: ParentCheckUiState,
+    relinkOptions: Map<String, List<NotebookReconciliation.RelinkOption>>,
+    relinks: Map<String, NotebookReconciliation.Relink>,
+    blockedParents: Map<String, NotebookReconciliation.ServerParent>,
+    onChooseRelink: (KnownInstance, String, NotebookReconciliation.RelinkOption) -> Unit,
+    onClearRelink: (KnownInstance, String) -> Unit,
     onSelectTarget: (KnownInstance) -> Unit,
+    onRecheckParents: (KnownInstance) -> Unit,
+    onRequestApproval: (KnownInstance, String) -> Unit,
+    onCheckApproval: (KnownInstance) -> Unit,
+    onRequestApprovalAgain: (KnownInstance) -> Unit,
     onApply: (KnownInstance, Set<String>, Set<String>) -> Unit,
     onSwitchAndSync: (KnownInstance) -> Unit,
     onDismiss: () -> Unit
@@ -751,9 +782,10 @@ private fun ReconcileRestoredNotebookDialog(
             discardedIds = emptySet()
             approvedIds = when (plan.serverMatch) {
                 ServerIdentityMatch.ExactMatch,
-                ServerIdentityMatch.StandaloneSource ->
+                ServerIdentityMatch.StandaloneSource,
+                is ServerIdentityMatch.SameServerDifferentAccount ->
                     plan.candidates.filter { it.isEligibleForReplay }.map { it.id }.toSet()
-                else -> emptySet()
+                is ServerIdentityMatch.DifferentServer -> emptySet()
             }
         }
     }
@@ -774,6 +806,12 @@ private fun ReconcileRestoredNotebookDialog(
                     )
                     if (result.discardedOperationCount > 0) {
                         Text("Discarded: ${result.discardedOperationCount}", style = MaterialTheme.typography.bodySmall)
+                    }
+                    if (result.recreatedSessionCount > 0) {
+                        Text("Sessions recreated from backup: ${result.recreatedSessionCount}", style = MaterialTheme.typography.bodySmall)
+                    }
+                    if (result.relinkedOperationCount > 0) {
+                        Text("Moved to another record: ${result.relinkedOperationCount}", style = MaterialTheme.typography.bodySmall)
                     }
                     Text(
                         "Remaining paused in restored copy: ${result.remainingPausedCount}",
@@ -801,13 +839,27 @@ private fun ReconcileRestoredNotebookDialog(
                         val matchText = when (val m = plan.serverMatch) {
                             ServerIdentityMatch.ExactMatch -> "Verified: matches source server and account."
                             is ServerIdentityMatch.SameServerDifferentAccount ->
-                                "Warning: same server, different account (${m.sourceUser} vs ${m.targetUser})."
+                                "Warning: same server, different account (${m.sourceUser.ifEmpty { "unknown account" }} vs ${m.targetUser.ifEmpty { "unknown account" }}). Changes from this backup need a staff member's approval before they can be sent."
                             ServerIdentityMatch.StandaloneSource ->
                                 "Backup came from an offline standalone notebook."
                             is ServerIdentityMatch.DifferentServer ->
                                 "Warning: different server (${m.source} vs ${m.target}). Server-bound edits and deletes are blocked."
                         }
                         Text(matchText, style = MaterialTheme.typography.bodySmall)
+                        val target = selectedTarget
+                        if (target != null) {
+                            ParentCheckRow(parentCheck, isWorking) { onRecheckParents(target) }
+                        }
+                        if (plan.serverMatch is ServerIdentityMatch.SameServerDifferentAccount && target != null) {
+                            AccountApprovalBlock(
+                                state = accountApproval,
+                                needingCount = NotebookReconciliation.operationsNeedingAccountApproval(plan).size,
+                                isWorking = isWorking,
+                                onRequest = { reason -> onRequestApproval(target, reason) },
+                                onCheck = { onCheckApproval(target) },
+                                onRequestAgain = { onRequestApprovalAgain(target) }
+                            )
+                        }
                         Text(
                             "New local records to copy: ${plan.newLocalRecordCount}",
                             style = MaterialTheme.typography.bodySmall,
@@ -845,21 +897,34 @@ private fun ReconcileRestoredNotebookDialog(
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
-                                    TextButton(
-                                        onClick = {
-                                            if (candidate.id in discardedIds) {
-                                                discardedIds = discardedIds - candidate.id
-                                            } else {
-                                                discardedIds = discardedIds + candidate.id
-                                                approvedIds = approvedIds - candidate.id
-                                            }
-                                        },
-                                        enabled = !isWorking
-                                    ) {
-                                        Text(
-                                            if (candidate.id in discardedIds) "Marked for Discard" else "Discard Paused Change",
-                                            color = if (candidate.id in discardedIds) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
+                                    val target = selectedTarget
+                                    if (target != null) {
+                                        RelinkControl(
+                                            relink = relinks[candidate.id],
+                                            blockedParent = blockedParents[candidate.id],
+                                            options = relinkOptions[candidate.id],
+                                            isWorking = isWorking,
+                                            onChoose = { option -> onChooseRelink(target, candidate.id, option) },
+                                            onClear = { onClearRelink(target, candidate.id) }
                                         )
+                                    }
+                                    if (candidate.recreation == null) {
+                                        TextButton(
+                                            onClick = {
+                                                if (candidate.id in discardedIds) {
+                                                    discardedIds = discardedIds - candidate.id
+                                                } else {
+                                                    discardedIds = discardedIds + candidate.id
+                                                    approvedIds = approvedIds - candidate.id
+                                                }
+                                            },
+                                            enabled = !isWorking
+                                        ) {
+                                            Text(
+                                                if (candidate.id in discardedIds) "Marked for Discard" else "Discard Paused Change",
+                                                color = if (candidate.id in discardedIds) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
                                     }
                                 }
                             }
@@ -907,4 +972,173 @@ private fun ReconcileRestoredNotebookDialog(
             }
         }
     )
+}
+
+@Composable
+private fun AccountApprovalBlock(
+    state: AccountApprovalUiState,
+    needingCount: Int,
+    isWorking: Boolean,
+    onRequest: (String) -> Unit,
+    onCheck: () -> Unit,
+    onRequestAgain: () -> Unit
+) {
+    var reason by remember { mutableStateOf("") }
+    Column(
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+        modifier = Modifier.testTag("accountApprovalBlock")
+    ) {
+        Text("Staff Approval", style = MaterialTheme.typography.titleSmall)
+        when (state) {
+            AccountApprovalUiState.Idle, AccountApprovalUiState.Checking -> Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                Text("Checking this server's backup policy…", style = MaterialTheme.typography.bodySmall)
+            }
+            AccountApprovalUiState.BlockedByServer -> Text(
+                "This server does not allow changes from another account's backup. You can still view and export the restored copy.",
+                style = MaterialTheme.typography.bodySmall
+            )
+            is AccountApprovalUiState.Unavailable -> {
+                Text(state.message, style = MaterialTheme.typography.bodySmall)
+                TextButton(onClick = onCheck, enabled = !isWorking) { Text("Check Again") }
+            }
+            AccountApprovalUiState.NotRequested -> if (needingCount == 0) {
+                Text("No changes in this backup can be sent, so there is nothing to approve.", style = MaterialTheme.typography.bodySmall)
+            } else {
+                Text(
+                    "A staff member must approve sending $needingCount change${if (needingCount == 1) "" else "s"} from this backup.",
+                    style = MaterialTheme.typography.bodySmall
+                )
+                OutlinedTextField(
+                    value = reason,
+                    onValueChange = { reason = it },
+                    label = { Text("Reason (optional)") },
+                    modifier = Modifier.fillMaxWidth().testTag("replayApprovalReasonField")
+                )
+                Button(
+                    onClick = { onRequest(reason) },
+                    enabled = !isWorking,
+                    modifier = Modifier.testTag("requestReplayApprovalButton")
+                ) { Text("Request Approval") }
+            }
+            is AccountApprovalUiState.Request -> {
+                val request = state.request
+                when (request.status) {
+                    "pending" -> {
+                        Text("Waiting for a staff member to approve request #${request.id}.", style = MaterialTheme.typography.bodySmall)
+                        TextButton(onClick = onCheck, enabled = !isWorking, modifier = Modifier.testTag("checkReplayApprovalButton")) {
+                            Text("Check Again")
+                        }
+                    }
+                    "approved" -> Text(
+                        "Approved${request.decidedByUsername?.let { " by $it" }.orEmpty()}. ${request.operationIds.size} change${if (request.operationIds.size == 1) "" else "s"} can be sent once.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                    else -> {
+                        Text(
+                            when (request.status) {
+                                "denied" -> "Request #${request.id} was denied."
+                                "expired" -> "The approval for request #${request.id} expired."
+                                else -> "The approval for request #${request.id} was already used."
+                            },
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                        TextButton(onClick = onRequestAgain, enabled = !isWorking) { Text("Request Again") }
+                    }
+                }
+                if (request.decisionNote.isNotBlank()) {
+                    Text(request.decisionNote, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ParentCheckRow(state: ParentCheckUiState, isWorking: Boolean, onRetry: () -> Unit) {
+    when (state) {
+        ParentCheckUiState.Idle -> Unit
+        ParentCheckUiState.Checking -> Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+            Text("Checking that the records these changes belong to still exist…", style = MaterialTheme.typography.bodySmall)
+        }
+        is ParentCheckUiState.Done -> if (state.blockedCount == 0) {
+            Text(
+                "Every record these changes belong to is still available.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        } else {
+            Text(
+                "${state.blockedCount} change${if (state.blockedCount == 1) " belongs" else "s belong"} to records that were deleted or are no longer available to you. They are blocked below.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.error,
+                modifier = Modifier.testTag("reconcileParentsBlocked")
+            )
+        }
+        is ParentCheckUiState.Failed -> Column {
+            Text(state.message, style = MaterialTheme.typography.bodySmall)
+            TextButton(onClick = onRetry, enabled = !isWorking) { Text("Check Again") }
+        }
+    }
+}
+
+private fun parentKindName(type: String): String = when (type) {
+    "stored_reagent" -> "stored reagent"
+    "time_keeper" -> "timer"
+    "step_reagent" -> "step reagent"
+    else -> type
+}
+
+@Composable
+private fun RelinkControl(
+    relink: NotebookReconciliation.Relink?,
+    blockedParent: NotebookReconciliation.ServerParent?,
+    options: List<NotebookReconciliation.RelinkOption>?,
+    isWorking: Boolean,
+    onChoose: (NotebookReconciliation.RelinkOption) -> Unit,
+    onClear: () -> Unit
+) {
+    if (relink != null) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                "Was: ${parentKindName(relink.replacedParent.type)} ${relink.replacedParent.id}. Now: ${relink.label}.",
+                style = MaterialTheme.typography.bodySmall,
+                modifier = Modifier.weight(1f)
+            )
+            TextButton(onClick = onClear, enabled = !isWorking) { Text("Keep Original") }
+        }
+        return
+    }
+    if (blockedParent == null || options == null) return
+    val kind = parentKindName(blockedParent.type)
+    if (options.isEmpty()) {
+        Text(
+            "No other $kind you can add to is in this notebook. Discard this change, or open the target server once to download more.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        return
+    }
+    var expanded by remember { mutableStateOf(false) }
+    Box {
+        TextButton(onClick = { expanded = true }, enabled = !isWorking, modifier = Modifier.testTag("relinkMenu")) {
+            Text("Choose Another ${kind.replaceFirstChar { it.uppercase() }}…")
+        }
+        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+            options.forEach { option ->
+                DropdownMenuItem(text = { Text(option.label) }, onClick = {
+                    expanded = false
+                    onChoose(option)
+                })
+            }
+        }
+    }
 }

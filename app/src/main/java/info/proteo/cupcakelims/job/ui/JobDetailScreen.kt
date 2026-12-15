@@ -1,5 +1,7 @@
 package info.proteo.cupcakelims.job.ui
 
+import androidx.compose.ui.platform.testTag
+import info.proteo.cupcakelims.ui.components.MissingResourceBadge
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -152,6 +154,14 @@ fun JobDetailScreen(
                     ?: current.projectId?.let { id -> projects.firstOrNull { it.serverId == id }?.clientId },
                 onSelect = viewModel::assignProject
             )
+            val projectMissing by viewModel.isProjectMissing.collectAsState()
+            if (projectMissing) {
+                MissingResourceBadge(
+                    kind = "Project",
+                    detail = "This job's project is no longer available to you. It may have been deleted, or you may no longer have access to it. Choose another project above to relink the job.",
+                    modifier = Modifier.padding(bottom = 8.dp).testTag("jobMissingProject")
+                )
+            }
             if (current.serverId == null) {
                 Text(
                     "Pending sync",

@@ -19,6 +19,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.printToLog
 import androidx.hilt.work.HiltWorkerFactory
@@ -263,6 +264,67 @@ class TutorialFlowUITest {
     }
 
     @Test
+    fun templateReagentsTutorialEndToEnd() {
+        val beforeCounts = captureStandaloneCounts()
+        assertEquals(NotebookCounts(1, 0, 0, 0, 0, 0), beforeCounts)
+
+        openTutorialsFromSettings()
+        composeRule.onNodeWithTag("tutorialStartButton_template-reagents").await().performScrollTo().performClick()
+
+        awaitStepTitle("Open the Rab10 protocol")
+        composeRule.onNodeWithTag("protocolListItem_$RAB10_PROTOCOL_ID").await().performClick()
+
+        awaitStepTitle("Open the Phosphorylation section")
+        composeRule.onNodeWithTag("protocol.section.$PHOSPHORYLATION_SECTION_ID").await().performClick()
+
+        awaitStepTitle("Scale a reaction reagent")
+        composeRule.captureManualScreenshot(
+            lineup = "steps-tutorials",
+            name = "tutorial-template-reagents",
+            caption = "Dynamic reagent badges in Phosphorylation step 1 during the template reagents tutorial."
+        )
+        composeRule.onNodeWithTag("step.reagent.$HIS_MST3_STEP_REAGENT_ID")
+            .await()
+            .performScrollTo()
+            .performClick()
+        composeRule.onNodeWithContentDescription("editReagentScaleFactorField").await().performTextClearance()
+        composeRule.onNodeWithContentDescription("editReagentScaleFactorField").performTextInput("2")
+        Espresso.closeSoftKeyboard()
+        composeRule.onNodeWithContentDescription("saveStepReagentButton").await().performClick()
+
+        awaitStepTitle("Attach a reagent to Quality control")
+        composeRule.onNode(hasText("×2 = 8 mg", substring = true)).await().assertIsDisplayed()
+
+        composeRule.onNodeWithContentDescription("Back").await().performClick()
+        composeRule.onNodeWithTag("protocol.section.$QUALITY_CONTROL_SECTION_ID").await().performClick()
+        composeRule.onNodeWithTag("step.actions.$QUALITY_CONTROL_STEP1_ID").await().performClick()
+        composeRule.onNodeWithText("Attach reagent").await().performClick()
+        composeRule.onNodeWithContentDescription("reagentNameField").await().performTextInput("Instant Blue")
+        composeRule.onNode(hasSetTextAction() and hasText("Unit")).await().performTextInput("mL")
+        composeRule.onNode(hasSetTextAction() and hasText("Quantity")).await().performTextInput("20")
+        Espresso.closeSoftKeyboard()
+        composeRule.onNodeWithContentDescription("attachReagentButton").await().performClick()
+
+        awaitStepTitle("Insert a dynamic reagent token")
+        composeRule.onNodeWithTag("step.actions.$QUALITY_CONTROL_STEP1_ID").await().performClick()
+        composeRule.onNodeWithText("Edit step").await().performClick()
+        composeRule.onNodeWithContentDescription("insertReagentTokenButton").await().performClick()
+        composeRule.onNodeWithContentDescription("reagentTokenOption_Quantity").await().performClick()
+        Espresso.closeSoftKeyboard()
+        composeRule.onNodeWithText("Save").await().performClick()
+
+        awaitStepTitle("Dynamic badges across Cupcake")
+        composeRule.onNodeWithTag("tutorialNextButton").await().performClick()
+
+        composeRule.onNodeWithTag("tutorialCompleteTitle").await().assertIsDisplayed()
+        composeRule.onNodeWithTag("tutorialFinishBackToNotebookButton").await().performClick()
+
+        assertReturnedToStandalone(beforeCounts)
+        openTutorialsFromSettings()
+        composeRule.onNodeWithTag("tutorialStatus_template-reagents").await().performScrollTo().assertTextEquals("Completed")
+    }
+
+    @Test
     fun keepExploringKeepsTutorialBannerVisible() {
         val beforeCounts = captureStandaloneCounts()
         assertEquals(NotebookCounts(1, 0, 0, 0, 0, 0), beforeCounts)
@@ -288,7 +350,12 @@ class TutorialFlowUITest {
 
     private fun completeProjectAndJobSteps() {
         awaitStepTitle("Open Projects")
-        composeRule.onNodeWithTag("tab.more").await().performClick()
+        composeRule.waitUntil(15_000) {
+            composeRule.onAllNodesWithTag("tutorialStartButton_project-and-job").fetchSemanticsNodes().isEmpty()
+        }
+        composeRule.onNodeWithTag("tab.more").await()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("tab.more").performClick()
         composeRule.onNodeWithTag("more.projects").await().performScrollTo().performClick()
 
         awaitStepTitle("Open Rab10 Structural Studies")
@@ -314,7 +381,10 @@ class TutorialFlowUITest {
     }
 
     private fun openTutorialsFromSettings() {
-        composeRule.onNodeWithTag("tab.more").await().performClick()
+        composeRule.onNodeWithTag("tab.more").await()
+        Espresso.closeSoftKeyboard()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("tab.more").performClick()
         composeRule.onNodeWithText("Help").await().performScrollTo().performClick()
         composeRule.onNodeWithTag("settingsTutorialButton").await().performClick()
         composeRule.onNodeWithTag("tutorialStartButton_run-a-session").await()
@@ -400,5 +470,9 @@ class TutorialFlowUITest {
         private const val KANAMYCIN_REAGENT_ID = "22222222-0001-4000-8000-000000000002"
         private const val SEEDED_PROJECT_ID = "44444444-0000-4000-8000-000000000001"
         private const val SEEDED_PROJECT_NAME = "Rab10 Structural Studies"
+        private const val PHOSPHORYLATION_SECTION_ID = "11111111-0001-4000-8000-000000000002"
+        private const val QUALITY_CONTROL_SECTION_ID = "11111111-0001-4000-8000-000000000004"
+        private const val QUALITY_CONTROL_STEP1_ID = "11111111-0002-4000-8000-000000040001"
+        private const val HIS_MST3_STEP_REAGENT_ID = "22222222-0002-4000-8000-000000000005"
     }
 }

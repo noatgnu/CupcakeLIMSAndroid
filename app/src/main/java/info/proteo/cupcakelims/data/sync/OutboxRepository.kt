@@ -1,6 +1,8 @@
 package info.proteo.cupcakelims.data.sync
 
+import info.proteo.cupcakelims.core.network.ApiError
 import info.proteo.cupcakelims.core.network.IdempotencyKey
+import info.proteo.cupcakelims.core.network.userFacingMessage
 import info.proteo.cupcakelims.data.db.CupcakeDatabaseProvider
 import info.proteo.cupcakelims.metadata.data.QueuedMetadataValueUpdatePayload
 import kotlinx.coroutines.CancellationException
@@ -63,6 +65,18 @@ class OutboxRepository @Inject constructor(
         databaseProvider.databaseFor(instanceId).outboxDao().requeueFailed()
     }
 
+    suspend fun retryRejected(instanceId: String?, id: String) {
+        daoFor(instanceId).requeueRejected(id, PARENT_REJECTED_REASON)
+    }
+
+    suspend fun retryAllRejected(instanceId: String?) {
+        daoFor(instanceId).requeueAllRejected()
+    }
+
+    suspend fun discard(instanceId: String?, id: String) {
+        daoFor(instanceId).delete(id)
+    }
+
     suspend fun replayPending(instanceId: String?, replay: suspend (OutboxEntity) -> Unit) {
         val dao = daoFor(instanceId)
         for (entry in dao.fetchPending()) {
@@ -72,12 +86,61 @@ class OutboxRepository @Inject constructor(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: SyncDependencyException) {
-                dao.recordRetry(entry.id, e.message)
+                if (hasRejectedParent(instanceId, entry)) {
+                    dao.markRejected(entry.id, PARENT_REJECTED_REASON)
+                } else {
+                    dao.recordRetry(entry.id, e.message)
+                }
             } catch (e: IOException) {
                 dao.recordRetry(entry.id, e.message)
+            } catch (e: ApiError.Http) {
+                if (e.status in PERMANENT_HTTP_STATUSES) {
+                    dao.markRejected(entry.id, e.userFacingMessage)
+                } else {
+                    dao.markFailed(entry.id, e.message)
+                }
             } catch (e: Exception) {
                 dao.markFailed(entry.id, e.message)
             }
         }
+    }
+
+    private suspend fun hasRejectedParent(instanceId: String?, entry: OutboxEntity): Boolean {
+        if (daoFor(instanceId).countRejected() == 0) return false
+        val parents = parentClientIds(instanceId, entry)
+        if (parents.isEmpty()) return false
+        return daoFor(instanceId).countRejectedFor(parents) > 0
+    }
+
+    private fun parentClientIds(instanceId: String?, entry: OutboxEntity): List<String> {
+        val type = OutboxOperationType.entries.firstOrNull { it.wireValue == entry.operationType } ?: return emptyList()
+        val query = when (type) {
+            OutboxOperationType.CREATE_SECTION -> "SELECT protocolClientId FROM protocol_sections WHERE clientId = ?"
+            OutboxOperationType.CREATE_STEP -> "SELECT sectionClientId FROM protocol_steps WHERE clientId = ?"
+            OutboxOperationType.CREATE_STEP_REAGENT -> "SELECT stepClientId FROM step_reagents WHERE clientId = ?"
+            OutboxOperationType.CREATE_REAGENT_ACTION -> "SELECT storedReagentClientId FROM reagent_actions WHERE clientId = ?"
+            OutboxOperationType.CREATE_JOB -> "SELECT projectClientId FROM jobs WHERE clientId = ?"
+            OutboxOperationType.CREATE_TEXT_ANNOTATION, OutboxOperationType.CREATE_FILE_ANNOTATION ->
+                "SELECT sessionClientId, stepClientId FROM step_annotations WHERE clientId = ?"
+            OutboxOperationType.SYNC_TIME_KEEPER_ACTION -> "SELECT sessionClientId, stepClientId FROM time_keepers WHERE clientId = ?"
+            OutboxOperationType.CREATE_SESSION -> "SELECT protocolClientIds FROM sessions WHERE clientId = ?"
+            else -> return emptyList()
+        }
+        val database = databaseProvider.databaseFor(instanceId).openHelper.readableDatabase
+        database.query(query, arrayOf(entry.relatedClientId)).use { cursor ->
+            if (!cursor.moveToFirst()) return emptyList()
+            if (type == OutboxOperationType.CREATE_SESSION) {
+                val raw = cursor.getString(0) ?: return emptyList()
+                return runCatching { json.decodeFromString<List<String>>(raw) }.getOrDefault(emptyList())
+            }
+            return (0 until cursor.columnCount).mapNotNull { index ->
+                if (cursor.isNull(index)) null else cursor.getString(index)
+            }
+        }
+    }
+
+    companion object {
+        const val PARENT_REJECTED_REASON = "Parent change was rejected"
+        val PERMANENT_HTTP_STATUSES = setOf(400, 403, 404, 410, 422)
     }
 }

@@ -1,5 +1,12 @@
 package info.proteo.cupcakelims.settings.ui
 
+import info.proteo.cupcakelims.data.backup.sharesServer
+import info.proteo.cupcakelims.data.backup.DeletedResourceQuery
+import info.proteo.cupcakelims.core.network.ApiError
+import info.proteo.cupcakelims.data.backup.ServerIdentityMatch
+import info.proteo.cupcakelims.data.backup.BackupReplayRequestDto
+import info.proteo.cupcakelims.data.backup.BackupReplayException
+import info.proteo.cupcakelims.data.backup.BackupReplayRepository
 import android.Manifest
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -101,7 +108,8 @@ class BackupSettingsViewModel @Inject constructor(
     private val databaseProvider: CupcakeDatabaseProvider,
     private val sessionRepository: SessionRepository,
     private val forceOfflineController: ForceOfflineController,
-    private val syncTrigger: SyncTrigger
+    private val syncTrigger: SyncTrigger,
+    private val backupReplayRepository: BackupReplayRepository
 ) : ViewModel() {
 
     val activeContext: StateFlow<ActiveContext> = instanceRepository.activeContext
@@ -185,6 +193,40 @@ class BackupSettingsViewModel @Inject constructor(
 
     private val _reconciliationError = MutableStateFlow<String?>(null)
     val reconciliationError: StateFlow<String?> = _reconciliationError.asStateFlow()
+
+    private val _accountApproval = MutableStateFlow<AccountApprovalUiState>(AccountApprovalUiState.Idle)
+    val accountApproval: StateFlow<AccountApprovalUiState> = _accountApproval.asStateFlow()
+
+    private val _parentCheck = MutableStateFlow<ParentCheckUiState>(ParentCheckUiState.Idle)
+    val parentCheck: StateFlow<ParentCheckUiState> = _parentCheck.asStateFlow()
+
+    private var parentBlocks: Map<String, NotebookReconciliation.ParentBlock> = emptyMap()
+
+    private val _relinkOptions = MutableStateFlow<Map<String, List<NotebookReconciliation.RelinkOption>>>(emptyMap())
+    internal val relinkOptions: StateFlow<Map<String, List<NotebookReconciliation.RelinkOption>>> = _relinkOptions.asStateFlow()
+
+    private val _relinks = MutableStateFlow<Map<String, NotebookReconciliation.Relink>>(emptyMap())
+    internal val relinks: StateFlow<Map<String, NotebookReconciliation.Relink>> = _relinks.asStateFlow()
+
+    private val parentBlockReasons: Map<String, String>
+        get() = parentBlocks.filterKeys { it !in _relinks.value }.mapValues { it.value.reason }
+
+    internal val blockedParents: Map<String, NotebookReconciliation.ServerParent>
+        get() = parentBlocks.mapValues { it.value.parent }
+
+    internal fun chooseRelink(targetInstance: KnownInstance, operationId: String, option: NotebookReconciliation.RelinkOption) {
+        val block = parentBlocks[operationId] ?: return
+        _relinks.value = _relinks.value + (operationId to NotebookReconciliation.Relink(option.parentClientId, option.parent, option.label, block.parent, option.recreation))
+        viewModelScope.launch { evaluatePlan(targetInstance) }
+    }
+
+    fun clearRelink(targetInstance: KnownInstance, operationId: String) {
+        _relinks.value = _relinks.value - operationId
+        viewModelScope.launch { evaluatePlan(targetInstance) }
+    }
+
+    private val approvedRequest: BackupReplayRequestDto?
+        get() = (_accountApproval.value as? AccountApprovalUiState.Request)?.request?.takeIf { it.status == "approved" }
 
     private val _isReconciling = MutableStateFlow(false)
     val isReconciling: StateFlow<Boolean> = _isReconciling.asStateFlow()
@@ -414,12 +456,156 @@ class BackupSettingsViewModel @Inject constructor(
         _reconciliationResult.value = null
         _reconciliationError.value = null
         _isReconciling.value = false
+        _accountApproval.value = AccountApprovalUiState.Idle
+        _parentCheck.value = ParentCheckUiState.Idle
+        parentBlocks = emptyMap()
+        _relinkOptions.value = emptyMap()
+        _relinks.value = emptyMap()
     }
 
     fun evaluateReconciliation(targetInstance: KnownInstance) {
+        _accountApproval.value = AccountApprovalUiState.Idle
+        _parentCheck.value = ParentCheckUiState.Idle
+        parentBlocks = emptyMap()
+        _relinkOptions.value = emptyMap()
+        _relinks.value = emptyMap()
+        viewModelScope.launch {
+            evaluatePlan(targetInstance)
+            checkParents(targetInstance)
+            if (_reconciliationPlan.value?.serverMatch is ServerIdentityMatch.SameServerDifferentAccount) {
+                loadAccountApproval(targetInstance)
+            }
+        }
+    }
+
+    fun recheckParents(targetInstance: KnownInstance) {
+        viewModelScope.launch { checkParents(targetInstance) }
+    }
+
+    private suspend fun checkParents(targetInstance: KnownInstance) {
+        val restored = (activeContext.value as? ActiveContext.Restored)?.notebook ?: return
+        val plan = _reconciliationPlan.value
+        parentBlocks = emptyMap()
+        _relinkOptions.value = emptyMap()
+        _relinks.value = emptyMap()
+        if (plan == null || !plan.serverMatch.sharesServer) {
+            _parentCheck.value = ParentCheckUiState.Idle
+            return
+        }
+        _parentCheck.value = ParentCheckUiState.Checking
+        val parents = runCatching {
+            val restoredDb = withContext(Dispatchers.IO) { databaseProvider.databaseFor(restored.storageKey) }
+            NotebookReconciliation.serverParents(restoredDb, plan.candidates)
+        }.getOrElse {
+            _parentCheck.value = ParentCheckUiState.Failed(PARENT_CHECK_FAILED)
+            return
+        }
+        val items = parents.values.flatten().map { DeletedResourceQuery(it.type, it.id) }
+        backupReplayRepository.checkAvailability(targetInstance, items)
+            .onSuccess { availability ->
+                parentBlocks = NotebookReconciliation.parentBlocks(parents, availability)
+                _parentCheck.value = ParentCheckUiState.Done(parentBlocks.size)
+                loadRelinkOptions(restored.storageKey, plan, targetInstance)
+            }
+            .onFailure { error ->
+                _parentCheck.value = ParentCheckUiState.Failed(
+                    if (error is BackupReplayException) {
+                        "Sign in to ${targetInstance.label} to check that the records these changes belong to still exist. Changes the server refuses will be listed under Sync Issues."
+                    } else {
+                        PARENT_CHECK_FAILED
+                    }
+                )
+            }
+        evaluatePlan(targetInstance)
+    }
+
+    private suspend fun loadRelinkOptions(restoredKey: String, plan: ReconciliationPlanSummary, targetInstance: KnownInstance) {
+        val relinkable = plan.candidates.mapNotNull { candidate ->
+            val block = parentBlocks[candidate.id] ?: return@mapNotNull null
+            if (NotebookReconciliation.relinkableParentType(candidate.operation, block.parent) == null) null else candidate to block
+        }
+        if (relinkable.isEmpty()) return
+        val unconfirmed = runCatching {
+            val restoredDb = withContext(Dispatchers.IO) { databaseProvider.databaseFor(restoredKey) }
+            val targetDb = withContext(Dispatchers.IO) { databaseProvider.openDetachedDatabase(targetInstance.id) }
+            try {
+                relinkable.associate { (candidate, block) ->
+                    candidate.id to NotebookReconciliation.relinkOptions(candidate, block.parent, restoredDb, targetDb, restoredKey)
+                }
+            } finally {
+                withContext(Dispatchers.IO) { targetDb.close() }
+            }
+        }.getOrElse { return }
+        val items = unconfirmed.values.flatten().flatMap { it.availabilityItems }.map { DeletedResourceQuery(it.type, it.id) }
+        val availability = if (items.isEmpty()) emptyList() else backupReplayRepository.checkAvailability(targetInstance, items).getOrDefault(emptyList())
+        val sameAccount = plan.serverMatch == ServerIdentityMatch.ExactMatch
+        _relinkOptions.value = unconfirmed.mapValues {
+            NotebookReconciliation.confirmedRelinkOptions(it.value, availability, ownerMustBeConfirmed = sameAccount)
+        }
+    }
+
+    fun checkAccountApproval(targetInstance: KnownInstance) {
+        viewModelScope.launch { loadAccountApproval(targetInstance) }
+    }
+
+    fun requestAccountApproval(targetInstance: KnownInstance, reason: String) {
+        val restored = (activeContext.value as? ActiveContext.Restored)?.notebook ?: return
+        val plan = _reconciliationPlan.value ?: return
+        val needing = NotebookReconciliation.operationsNeedingAccountApproval(plan)
+        if (needing.isEmpty()) return
+        _isReconciling.value = true
+        viewModelScope.launch {
+            val sourceUser = (plan.serverMatch as? ServerIdentityMatch.SameServerDifferentAccount)?.sourceUser.orEmpty()
+            backupReplayRepository.createRequest(restored.storageKey, targetInstance, sourceUser, needing, reason.trim())
+                .onSuccess { _accountApproval.value = AccountApprovalUiState.Request(it) }
+                .onFailure { error ->
+                    if (error is ApiError.Http && error.status == 403) {
+                        _accountApproval.value = AccountApprovalUiState.BlockedByServer
+                    } else {
+                        _reconciliationError.value = "Could not send the approval request: ${error.message}"
+                    }
+                }
+            _isReconciling.value = false
+        }
+    }
+
+    fun requestAccountApprovalAgain(targetInstance: KnownInstance) {
+        val restored = (activeContext.value as? ActiveContext.Restored)?.notebook ?: return
+        backupReplayRepository.clearStoredRequest(restored.storageKey, targetInstance)
+        _accountApproval.value = AccountApprovalUiState.NotRequested
+    }
+
+    private suspend fun loadAccountApproval(targetInstance: KnownInstance) {
+        val restored = (activeContext.value as? ActiveContext.Restored)?.notebook ?: return
+        _accountApproval.value = AccountApprovalUiState.Checking
+        val requestId = backupReplayRepository.storedRequestId(restored.storageKey, targetInstance)
+        _accountApproval.value = if (requestId != null) {
+            backupReplayRepository.request(targetInstance, requestId).fold(
+                onSuccess = { AccountApprovalUiState.Request(it) },
+                onFailure = { approvalUnavailable(targetInstance, it) }
+            )
+        } else {
+            backupReplayRepository.allowsApproval(targetInstance).fold(
+                onSuccess = { if (it) AccountApprovalUiState.NotRequested else AccountApprovalUiState.BlockedByServer },
+                onFailure = { approvalUnavailable(targetInstance, it) }
+            )
+        }
+        evaluatePlan(targetInstance)
+    }
+
+    private fun approvalUnavailable(targetInstance: KnownInstance, error: Throwable): AccountApprovalUiState =
+        AccountApprovalUiState.Unavailable(
+            if (error is BackupReplayException) {
+                error.message.orEmpty()
+            } else {
+                "Could not reach ${targetInstance.label} to check approval. Try again when you are online."
+            }
+        )
+
+    private suspend fun evaluatePlan(targetInstance: KnownInstance) {
         val restored = (activeContext.value as? ActiveContext.Restored)?.notebook ?: return
         _reconciliationError.value = null
-        viewModelScope.launch {
+        run {
             try {
                 val restoredDbFile = databaseProvider.databaseFile(restored.storageKey)
                 val meta = withContext(Dispatchers.IO) { RestoredNotebookMetadata.load(restoredDbFile) }
@@ -432,7 +618,10 @@ class BackupSettingsViewModel @Inject constructor(
                         restoredMetadata = meta,
                         restoredDb = restoredDb,
                         targetInstance = targetInstance,
-                        targetDb = targetDb
+                        targetDb = targetDb,
+                        accountApprovedOperationIds = approvedRequest?.operationIds?.toSet().orEmpty(),
+                        parentBlockReasons = parentBlockReasons,
+                        relinks = _relinks.value
                     )
                 } finally {
                     withContext(Dispatchers.IO) { targetDb.close() }
@@ -454,6 +643,18 @@ class BackupSettingsViewModel @Inject constructor(
         _reconciliationError.value = null
         viewModelScope.launch {
             try {
+                var accountApproved = emptySet<String>()
+                val approved = approvedRequest
+                if (_reconciliationPlan.value?.serverMatch is ServerIdentityMatch.SameServerDifferentAccount &&
+                    approved != null && approvedOperationIds.any { it in approved.operationIds }
+                ) {
+                    backupReplayRepository.markUsed(targetInstance, approved.id).getOrElse { error ->
+                        _reconciliationError.value = error.message ?: "The approval is no longer valid."
+                        loadAccountApproval(targetInstance)
+                        return@launch
+                    }
+                    accountApproved = approved.operationIds.toSet()
+                }
                 val restoredDbFile = databaseProvider.databaseFile(restored.storageKey)
                 val meta = withContext(Dispatchers.IO) { RestoredNotebookMetadata.load(restoredDbFile) }
                     ?: throw IllegalStateException("Restored notebook metadata sidecar was not found.")
@@ -468,7 +669,10 @@ class BackupSettingsViewModel @Inject constructor(
                         targetInstance = targetInstance,
                         targetDb = targetDb,
                         approvedOperationIds = approvedOperationIds,
-                        discardedOperationIds = discardedOperationIds
+                        discardedOperationIds = discardedOperationIds,
+                        accountApprovedOperationIds = accountApproved,
+                        parentBlockReasons = parentBlockReasons,
+                        relinks = _relinks.value
                     )
                 } finally {
                     withContext(Dispatchers.IO) { targetDb.close() }
@@ -585,3 +789,22 @@ class BackupSettingsViewModel @Inject constructor(
         private const val BACKUP_NOTIFICATION_ID = 4301
     }
 }
+
+sealed interface AccountApprovalUiState {
+    data object Idle : AccountApprovalUiState
+    data object Checking : AccountApprovalUiState
+    data object BlockedByServer : AccountApprovalUiState
+    data object NotRequested : AccountApprovalUiState
+    data class Request(val request: BackupReplayRequestDto) : AccountApprovalUiState
+    data class Unavailable(val message: String) : AccountApprovalUiState
+}
+
+sealed interface ParentCheckUiState {
+    data object Idle : ParentCheckUiState
+    data object Checking : ParentCheckUiState
+    data class Done(val blockedCount: Int) : ParentCheckUiState
+    data class Failed(val message: String) : ParentCheckUiState
+}
+
+private const val PARENT_CHECK_FAILED =
+    "Could not check that the records these changes belong to still exist. Changes the server refuses will be listed under Sync Issues."

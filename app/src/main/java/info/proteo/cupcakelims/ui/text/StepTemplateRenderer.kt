@@ -18,8 +18,26 @@ object StepTemplateRenderer {
         QUANTITY("\uE001", "\uE002", Color(0xFFCFE2FF), Color(0xFF052C65)),
         SCALED_QUANTITY("\uE003", "\uE004", Color(0xFFF8D7DA), Color(0xFF58151C)),
         NAME("\uE005", "\uE006", Color(0xFFCFF4FC), Color(0xFF055160)),
-        UNIT("\uE007", "\uE008", Color(0xFFFFF3CD), Color(0xFF664D03))
+        UNIT("\uE007", "\uE008", Color(0xFFFFF3CD), Color(0xFF664D03)),
+        MISSING("\uE009", "\uE00A", Color(0xFFE2E3E5), Color(0xFF41464B))
     }
+
+    const val MISSING_REAGENT_LABEL = "Missing reagent"
+
+    private val unresolvedToken = Regex(
+        "%(?:[0-9]+|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\\.(?:scaled_quantity|quantity|name|unit)%",
+        RegexOption.IGNORE_CASE
+    )
+
+    fun unresolvedTokenServerIds(stepDescription: String, reagents: List<StepReagentEntity>): List<Long> =
+        Regex("%([0-9]+)\\.(?:scaled_quantity|quantity|name|unit)%", RegexOption.IGNORE_CASE)
+            .findAll(substituteTokens(stepDescription, reagents, 1.0, withMarkers = false))
+            .mapNotNull { it.groupValues[1].toLongOrNull() }
+            .distinct()
+            .toList()
+
+    fun hasUnresolvedTokens(stepDescription: String, reagents: List<StepReagentEntity>): Boolean =
+        unresolvedToken.containsMatchIn(substituteTokens(stepDescription, reagents, 1.0, withMarkers = false))
 
     fun formatQuantity(value: Double): String {
         val rounded = value.toLong()
@@ -34,7 +52,7 @@ object StepTemplateRenderer {
         reagents: List<StepReagentEntity>,
         scalingFactor: Double = 1.0
     ): String {
-        val substituted = substituteTokens(stepDescription, reagents, scalingFactor, withMarkers = false)
+        val substituted = markMissing(substituteTokens(stepDescription, reagents, scalingFactor, withMarkers = false), withMarkers = false)
         return htmlToPlainText(substituted).replace(Regex("\\s+([.,;:!?])"), "$1")
     }
 
@@ -44,7 +62,7 @@ object StepTemplateRenderer {
         scalingFactor: Double = 1.0
     ): AnnotatedString {
         if (stepDescription.isBlank()) return AnnotatedString("")
-        val substituted = substituteTokens(stepDescription, reagents, scalingFactor, withMarkers = true)
+        val substituted = markMissing(substituteTokens(stepDescription, reagents, scalingFactor, withMarkers = true), withMarkers = true)
         val parsed = htmlToAnnotatedString(substituted)
         val trimmed = trimTrailingWhitespace(parsed)
         return stripMarkersAndApplyStyles(trimmed)
@@ -59,7 +77,10 @@ object StepTemplateRenderer {
         if (reagents.isEmpty()) return stepDescription
         var result = stepDescription
         for (reagent in reagents) {
-            val id = reagent.serverId ?: continue
+            val ids = buildList {
+                reagent.serverId?.let { add(it.toString()) }
+                add(reagent.clientId.lowercase())
+            }
             val baseQty = formatQuantity(reagent.quantity)
             val scaledVal = if (reagent.scalable) {
                 reagent.quantity * reagent.scalableFactor * scalingFactor
@@ -70,13 +91,20 @@ object StepTemplateRenderer {
             val name = reagent.reagentName.ifBlank { "Unknown" }
             val unit = reagent.reagentUnit
 
-            result = result
-                .replace("%$id.quantity%", wrap(baseQty, TokenKind.QUANTITY, withMarkers))
-                .replace("%$id.scaled_quantity%", wrap(scaledQty, TokenKind.SCALED_QUANTITY, withMarkers))
-                .replace("%$id.name%", wrap(name, TokenKind.NAME, withMarkers))
-                .replace("%$id.unit%", wrap(unit, TokenKind.UNIT, withMarkers))
+            for (id in ids) {
+                result = result
+                    .replace("%$id.quantity%", wrap(baseQty, TokenKind.QUANTITY, withMarkers), ignoreCase = true)
+                    .replace("%$id.scaled_quantity%", wrap(scaledQty, TokenKind.SCALED_QUANTITY, withMarkers), ignoreCase = true)
+                    .replace("%$id.name%", wrap(name, TokenKind.NAME, withMarkers), ignoreCase = true)
+                    .replace("%$id.unit%", wrap(unit, TokenKind.UNIT, withMarkers), ignoreCase = true)
+            }
         }
         return result
+    }
+
+    private fun markMissing(text: String, withMarkers: Boolean): String {
+        val replacement = if (withMarkers) wrap(MISSING_REAGENT_LABEL, TokenKind.MISSING, true) else "[${MISSING_REAGENT_LABEL.lowercase()}]"
+        return unresolvedToken.replace(text) { replacement }
     }
 
     private fun wrap(value: String, kind: TokenKind, withMarkers: Boolean): String =

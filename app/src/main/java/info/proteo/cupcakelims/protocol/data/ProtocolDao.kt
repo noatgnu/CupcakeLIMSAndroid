@@ -62,6 +62,12 @@ interface ProtocolSectionDao {
 
 @Dao
 interface ProtocolStepDao {
+    @Query("SELECT * FROM protocol_steps")
+    suspend fun all(): List<ProtocolStepEntity>
+
+    @Query("SELECT * FROM protocol_steps")
+    fun observeAll(): Flow<List<ProtocolStepEntity>>
+
     @Transaction
     @Query("SELECT * FROM protocol_sections WHERE clientId = :sectionClientId")
     fun observeSectionWithSteps(sectionClientId: String): Flow<SectionWithSteps?>
