@@ -90,7 +90,13 @@ fun ProtocolsIOAccountSettingsScreen(
                 .padding(horizontal = 16.dp)
         ) {
             val status = viewModel.status
-            if (status?.connected == true) {
+            if (viewModel.isLoading) {
+                CircularProgressIndicator(
+                    modifier = Modifier.padding(top = 16.dp).semantics {
+                        contentDescription = "protocolsIOAccountLoading"
+                    }
+                )
+            } else if (status?.connected == true) {
                 ListItem(
                     headlineContent = { Text(status.name?.takeIf { it.isNotBlank() } ?: status.username.orEmpty()) },
                     supportingContent = { status.lastUsedAt?.let { Text("Last used: $it") } }
@@ -98,7 +104,7 @@ fun ProtocolsIOAccountSettingsScreen(
                 if (viewModel.isDisconnecting) {
                     CircularProgressIndicator(modifier = Modifier.padding(top = 12.dp).size(18.dp), strokeWidth = 2.dp)
                 }
-            } else if (!viewModel.isLoading) {
+            } else {
                 Text(
                     "Connect your protocols.io account to import protocols, export Cupcake protocols " +
                         "and sessions, and search protocols.io reagents and units from metadata columns.",

@@ -12,10 +12,9 @@ import info.proteo.cupcakelims.core.network.userFacingMessage
 import info.proteo.cupcakelims.core.storage.instanceIdOrNull
 import info.proteo.cupcakelims.protocolsio.data.ProtocolsIOAccountStatusDto
 import info.proteo.cupcakelims.protocolsio.data.ProtocolsIORepository
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
+import java.io.IOException
 import javax.inject.Inject
 
 @HiltViewModel
@@ -24,9 +23,8 @@ class ProtocolsIOAccountSettingsViewModel @Inject constructor(
     private val instanceRepository: InstanceRepository
 ) : ViewModel() {
 
-    private suspend fun currentInstanceId(): String? = withContext(Dispatchers.Main.immediate) {
+    private suspend fun currentInstanceId(): String? =
         instanceRepository.activeContext.first().instanceIdOrNull()
-    }
 
     var status by mutableStateOf<ProtocolsIOAccountStatusDto?>(null)
         private set
@@ -52,12 +50,18 @@ class ProtocolsIOAccountSettingsViewModel @Inject constructor(
     fun reload() {
         viewModelScope.launch {
             isLoading = true
-            val instanceId = currentInstanceId()
-            repository.accountStatus(instanceId).fold(
-                onSuccess = { status = it },
-                onFailure = { status = null }
-            )
-            isLoading = false
+            errorMessage = null
+            try {
+                status = repository.accountStatus(currentInstanceId()).getOrThrow()
+            } catch (error: ApiError) {
+                status = null
+                errorMessage = error.userFacingMessage
+            } catch (error: IOException) {
+                status = null
+                errorMessage = error.message ?: "Could not load account status"
+            } finally {
+                isLoading = false
+            }
         }
     }
 

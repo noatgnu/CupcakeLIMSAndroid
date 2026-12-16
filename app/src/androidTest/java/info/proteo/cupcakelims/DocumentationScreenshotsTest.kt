@@ -14,7 +14,10 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import dagger.hilt.android.testing.HiltAndroidRule
 import dagger.hilt.android.testing.HiltAndroidTest
-import org.junit.Before
+import info.proteo.cupcakelims.auth.data.InstanceRepository
+import info.proteo.cupcakelims.core.storage.OntologyPreferencesStore
+import kotlinx.coroutines.runBlocking
+import org.junit.rules.ExternalResource
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -28,16 +31,28 @@ class DocumentationScreenshotsTest {
     val hiltRule = HiltAndroidRule(this)
 
     @get:Rule(order = 1)
+    val prepareStateRule = object : ExternalResource() {
+        override fun before() {
+            hiltRule.inject()
+            initializeTestWorkManager(InstrumentationRegistry.getInstrumentation().targetContext, workerFactory)
+            runBlocking {
+                instanceRepository.leaveActiveContext()
+                ontologyPreferencesStore.markPreloadPromptAnswered()
+            }
+        }
+    }
+
+    @get:Rule(order = 2)
     val composeRule = createAndroidComposeRule<MainActivity>()
 
     @Inject
     lateinit var workerFactory: HiltWorkerFactory
 
-    @Before
-    fun setUp() {
-        hiltRule.inject()
-        initializeTestWorkManager(InstrumentationRegistry.getInstrumentation().targetContext, workerFactory)
-    }
+    @Inject
+    lateinit var instanceRepository: InstanceRepository
+
+    @Inject
+    lateinit var ontologyPreferencesStore: OntologyPreferencesStore
 
     @Test
     fun settingsScreensDocumentationScreenshots() {
@@ -62,8 +77,19 @@ class DocumentationScreenshotsTest {
         composeRule.onNode(hasText(label)).performScrollTo().performClick()
         composeRule.onNodeWithContentDescription("Back").assertExistsWithWait()
         composeRule.waitForIdle()
-        Thread.sleep(1500)
-        composeRule.waitForIdle()
+        if (label == "protocols.io") {
+            val loading = composeRule.onNodeWithContentDescription("protocolsIOAccountLoading")
+            val disconnected = composeRule.onNodeWithContentDescription("protocolsIOAccessTokenField")
+            val connected = composeRule.onNodeWithContentDescription("More options")
+            composeRule.waitUntil(15_000) {
+                runCatching { loading.fetchSemanticsNode() }.isFailure &&
+                    (runCatching { disconnected.fetchSemanticsNode() }.isSuccess ||
+                        runCatching { connected.fetchSemanticsNode() }.isSuccess)
+            }
+        } else {
+            Thread.sleep(1500)
+            composeRule.waitForIdle()
+        }
         composeRule.captureManualScreenshot(lineup, name, caption)
         composeRule.onNodeWithContentDescription("Back").performClick()
         composeRule.onNodeWithText("Appearance").assertExistsWithWait()
