@@ -335,7 +335,9 @@ internal data class PortableAnnotationFolderRecordV1(
     val childFoldersCount: Int,
     val annotationsCount: Int,
     val canEdit: Boolean,
-    val canDelete: Boolean
+    val canDelete: Boolean,
+    val createdByServerId: String? = null,
+    val createdByUsername: String? = null
 ) {
     private fun validate() {
         val localIds = listOf(id) + listOfNotNull(parentFolderId, sessionId)
@@ -344,6 +346,7 @@ internal data class PortableAnnotationFolderRecordV1(
             "Invalid annotation folder ID"
         }
         require(childFoldersCount >= 0 && annotationsCount >= 0) { "Invalid folder counts" }
+        require(createdByServerId?.let(PortableRecordValuesV1::isServerId) != false) { "Invalid author ID" }
     }
 
     companion object {
@@ -365,7 +368,9 @@ internal data class PortableFolderAnnotationRecordV1(
     val transcribed: Boolean,
     val transcription: String? = null,
     val language: String? = null,
-    val translation: String? = null
+    val translation: String? = null,
+    val createdByServerId: String? = null,
+    val createdByUsername: String? = null
 ) {
     private fun validate() {
         require(
@@ -373,6 +378,7 @@ internal data class PortableFolderAnnotationRecordV1(
                 folderId?.let(PortableRecordValuesV1::isLocalId) != false &&
                 listOf(sourceServerId, folderServerId).all(PortableRecordValuesV1::isServerId)
         ) { "Invalid folder annotation ID" }
+        require(createdByServerId?.let(PortableRecordValuesV1::isServerId) != false) { "Invalid author ID" }
     }
 
     companion object {

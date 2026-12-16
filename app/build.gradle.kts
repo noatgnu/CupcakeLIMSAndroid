@@ -34,6 +34,7 @@ android {
     }
 
     sourceSets.getByName("androidTest").assets.srcDir("$projectDir/schemas")
+    sourceSets.getByName("androidTest").assets.srcDir("$rootDir/cupcake-portable-format/fixtures")
 
     ndkVersion = "28.2.13676358"
 

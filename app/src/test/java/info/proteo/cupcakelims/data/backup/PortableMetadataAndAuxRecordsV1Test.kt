@@ -12,9 +12,23 @@ import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
 import org.junit.Test
 
 class PortableMetadataAndAuxRecordsV1Test {
+    @Test
+    fun folderNoteAuthorDecodesAndABadAuthorIdIsRejected() {
+        val id = UUID.randomUUID().toString()
+        val base = """{"id":"$id","sourceServerId":"9","folderServerId":"5","text":"Lane 3 smeared","type":"text","transcribed":false"""
+        val authored = PortableFolderAnnotationRecordV1.decode("""$base,"createdByServerId":"4","createdByUsername":"john.doe"}""")
+        assertEquals("4", authored.createdByServerId)
+        assertEquals("john.doe", authored.createdByUsername)
+        assertNull(PortableFolderAnnotationRecordV1.decode("$base}").createdByServerId)
+        assertThrows(IllegalArgumentException::class.java) {
+            PortableFolderAnnotationRecordV1.decode("""$base,"createdByServerId":"0"}""")
+        }
+    }
+
 
     @Test
     fun metadataTableExportsSyncedAndOfflineNegativeColumnsAndOmitsShareToken() {

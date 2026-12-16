@@ -262,6 +262,7 @@ internal object NotebookBackupRestore {
     ) {
         val counts: Map<String, Int>
             get() = listOf(
+                "notebook_provenance" to provenance.size,
                 "projects" to projects.size,
                 "lab_groups" to labGroups.size,
                 "storage_objects" to storageObjects.size,

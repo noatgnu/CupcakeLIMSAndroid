@@ -3,6 +3,7 @@ package info.proteo.cupcakelims.core.network
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonPrimitive
@@ -12,6 +13,17 @@ sealed class ApiError(message: String, cause: Throwable? = null) : Exception(mes
     class Http(val status: Int, val body: String) : ApiError("HTTP $status")
     class Decoding(cause: Throwable, val body: String) : ApiError("Failed to decode response", cause)
 }
+
+val ApiError.isIdempotentRequestInProgress: Boolean
+    get() {
+        if (this !is ApiError.Http || status != 409) return false
+        val detail = runCatching {
+            ((Json.parseToJsonElement(body) as? JsonObject)?.get("detail") as? JsonPrimitive)
+                ?.takeIf { it.isString }
+                ?.content
+        }.getOrNull() ?: return false
+        return "Idempotency-Key" in detail && "still being processed" in detail
+    }
 
 val ApiError.userFacingMessage: String
     get() = when (this) {

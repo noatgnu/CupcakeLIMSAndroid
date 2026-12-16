@@ -1,3 +1,6 @@
 [submodule "app/src/main/cpp/whisper.cpp"]
 	path = app/src/main/cpp/whisper.cpp
 	url = https://github.com/ggerganov/whisper.cpp.git
+[submodule "cupcake-portable-format"]
+	path = cupcake-portable-format
+	url = https://github.com/noatgnu/cupcake-portable-format.git

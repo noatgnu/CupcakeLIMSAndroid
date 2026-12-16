@@ -40,6 +40,7 @@ import info.proteo.cupcakelims.data.backup.NotebookBackupRestore
 import info.proteo.cupcakelims.data.backup.NotebookReconciliation
 import info.proteo.cupcakelims.data.backup.ReconciliationApplySummary
 import info.proteo.cupcakelims.data.backup.ReconciliationPlanSummary
+import info.proteo.cupcakelims.data.backup.PortablePendingOperationV1
 import info.proteo.cupcakelims.data.backup.RestoredNotebookMetadata
 import info.proteo.cupcakelims.data.backup.RestoredNotebookSummary
 import info.proteo.cupcakelims.data.backup.SyncedServerAttachmentCandidate
@@ -202,6 +203,7 @@ class BackupSettingsViewModel @Inject constructor(
     val replaySend: StateFlow<ReplaySendUiState> = _replaySend.asStateFlow()
     private var appliedCandidates: Map<String, ReconciliationCandidateRow> = emptyMap()
     private var appliedRelinkIds: Set<String> = emptySet()
+    private var appliedOriginalOperations: Map<String, PortablePendingOperationV1> = emptyMap()
 
     private val _reconciliationError = MutableStateFlow<String?>(null)
     val reconciliationError: StateFlow<String?> = _reconciliationError.asStateFlow()
@@ -681,6 +683,7 @@ class BackupSettingsViewModel @Inject constructor(
                 val restoredDbFile = databaseProvider.databaseFile(restored.storageKey)
                 val meta = withContext(Dispatchers.IO) { RestoredNotebookMetadata.load(restoredDbFile) }
                     ?: throw IllegalStateException("Restored notebook metadata sidecar was not found.")
+                appliedOriginalOperations = meta.pausedPendingOperations.associateBy { it.id }
                 val restoredDb = withContext(Dispatchers.IO) { databaseProvider.databaseFor(restored.storageKey) }
                 val targetDb = withContext(Dispatchers.IO) { databaseProvider.openDetachedDatabase(targetInstance.id) }
                 val applied = try {
@@ -734,6 +737,30 @@ class BackupSettingsViewModel @Inject constructor(
         }
     }
 
+    fun moveBackReplayedChange(targetInstance: KnownInstance, operationId: String) {
+        val restored = (activeContext.value as? ActiveContext.Restored)?.notebook ?: return
+        val operation = appliedOriginalOperations[operationId] ?: return
+        viewModelScope.launch {
+            try {
+                val restoredDbFile = databaseProvider.databaseFile(restored.storageKey)
+                val updated = withContext(Dispatchers.IO) {
+                    val meta = RestoredNotebookMetadata.load(restoredDbFile)
+                        ?: throw IllegalStateException("Restored notebook metadata sidecar was not found.")
+                    NotebookReconciliation.moveBack(listOf(operation), meta, restoredDbFile)
+                }
+                instanceRepository.registerRestoredNotebook(updated.summary, openImmediately = false)
+                withContext(Dispatchers.IO) { outboxRepository.discard(targetInstance.id, operationId) }
+                val current = _replaySend.value as? ReplaySendUiState.Done ?: return@launch
+                _replaySend.value = current.copy(
+                    rows = current.rows.filterNot { it.id == operationId },
+                    movedBackCount = current.movedBackCount + 1
+                )
+            } catch (e: Exception) {
+                _reconciliationError.value = e.message ?: "Could not move the change back."
+            }
+        }
+    }
+
     fun discardReplayedChange(targetInstance: KnownInstance, operationId: String) {
         viewModelScope.launch {
             withContext(Dispatchers.IO) { outboxRepository.discard(targetInstance.id, operationId) }
@@ -749,7 +776,8 @@ class BackupSettingsViewModel @Inject constructor(
             ReplaySendRow(
                 id = id,
                 label = appliedCandidates[id]?.operation?.let(::operationLabel) ?: "Change",
-                outcome = outcomes[id] ?: OutboxOutcome.Sent
+                outcome = outcomes[id] ?: OutboxOutcome.Sent,
+                canMoveBack = id in appliedOriginalOperations
             )
         }
         val unavailable = rows
@@ -887,7 +915,7 @@ sealed interface AccountApprovalUiState {
 sealed interface ReplaySendUiState {
     data object Idle : ReplaySendUiState
     data object Sending : ReplaySendUiState
-    data class Done(val rows: List<ReplaySendRow>) : ReplaySendUiState
+    data class Done(val rows: List<ReplaySendRow>, val movedBackCount: Int = 0) : ReplaySendUiState
     data class Failed(val message: String) : ReplaySendUiState
 }
 
@@ -895,7 +923,8 @@ data class ReplaySendRow(
     val id: String,
     val label: String,
     val outcome: OutboxOutcome,
-    val detail: String? = null
+    val detail: String? = null,
+    val canMoveBack: Boolean = false
 )
 
 sealed interface ParentCheckUiState {

@@ -83,6 +83,92 @@ class NotebookReconciliationParentsTest {
     }
 
     @Test
+    fun aRefusedChangeMovedBackCanBeRelinkedAndAppliedAgain() = runBlocking {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val restoredName = "cupcake-move-back-test-${UUID.randomUUID()}.db"
+        val restoredFile = context.getDatabasePath(restoredName)
+        val restoredDb = Room.databaseBuilder(context, CupcakeDatabase::class.java, restoredFile.absolutePath).build()
+        val protocolId = UUID.randomUUID().toString()
+        val sectionId = UUID.randomUUID().toString()
+        val stepId = UUID.randomUUID().toString()
+        val goneSession = UUID.randomUUID().toString()
+        val sameProtocolSession = UUID.randomUUID().toString()
+        val noteId = UUID.randomUUID().toString()
+        try {
+            for (database in listOf(restoredDb, db)) {
+                database.protocolDao().upsert(ProtocolEntity(clientId = protocolId, serverId = 9, protocolTitle = "Lysis", createdAt = 0, updatedAt = 0))
+                database.protocolSectionDao().upsert(ProtocolSectionEntity(clientId = sectionId, serverId = 19, protocolClientId = protocolId))
+                database.protocolStepDao().upsert(ProtocolStepEntity(clientId = stepId, serverId = 29, sectionClientId = sectionId, stepDescription = "Spin"))
+            }
+            restoredDb.sessionDao().upsert(SessionEntity(clientId = goneSession, serverId = 501, name = "Gone", protocolServerIds = listOf(9L), createdAt = 0))
+            restoredDb.stepAnnotationDao().upsert(
+                StepAnnotationEntity(clientId = noteId, sessionClientId = goneSession, stepClientId = stepId, annotationText = "Pellet looked small", createdAt = 0)
+            )
+            db.sessionDao().upsert(SessionEntity(clientId = goneSession, serverId = 501, name = "Gone", protocolServerIds = listOf(9L), createdAt = 0))
+            db.sessionDao().upsert(SessionEntity(clientId = sameProtocolSession, serverId = 600, name = "Run 2", protocolServerIds = listOf(9L), createdAt = 0))
+            db.sessionDao().upsert(SessionEntity(clientId = UUID.randomUUID().toString(), serverId = 700, name = "Unrelated", protocolServerIds = listOf(3L), createdAt = 0))
+
+            val noteOp = PortablePendingOperationV1(
+                id = UUID.randomUUID().toString(),
+                sourcePlatform = NotebookBackupPayload.Platform.Android,
+                operation = OutboxOperationType.CREATE_TEXT_ANNOTATION.wireValue,
+                targetKind = PortablePendingOperationV1.TargetKind.Local,
+                relatedId = noteId,
+                sourceState = PortablePendingOperationV1.SourceState.Pending,
+                dispatch = PortablePendingOperationV1.Dispatch.Paused,
+                retryCount = 0,
+                createdAtUnixMs = 0,
+                sequence = "1"
+            )
+            val metadata = RestoredNotebookMetadata(
+                id = UUID.randomUUID().toString(),
+                label = "Restored",
+                databaseFileName = restoredName,
+                restoredAtEpochMillis = 0,
+                sourcePlatform = NotebookBackupPayload.Platform.Android,
+                sourceAppVersion = "1.0.0",
+                sourceSchemaVersion = "25",
+                sourceBaseUrl = "https://lab.example.org",
+                sourceUsername = "jane.doe",
+                pausedPendingOperations = listOf(noteOp)
+            )
+            metadata.save(restoredFile)
+            val target = KnownInstance(id = UUID.randomUUID().toString(), label = "Lab", baseUrl = "https://lab.example.org", lastUsername = "jane.doe")
+            val gone = NotebookReconciliation.ServerParent("session", 501, needsChange = true)
+
+            val first = NotebookReconciliation.apply(context, metadata, restoredFile, restoredDb, target, db, approvedOperationIds = setOf(noteOp.id))
+            assertEquals(listOf(noteOp.id), first.enqueuedOperationIds)
+            assertEquals(0, RestoredNotebookMetadata.load(restoredFile)!!.pausedPendingOperations.size)
+            db.outboxDao().delete(noteOp.id)
+
+            val movedBack = NotebookReconciliation.moveBack(listOf(noteOp), metadata, restoredFile)
+            assertEquals(listOf(noteOp.id), movedBack.pausedPendingOperations.map { it.id })
+            assertEquals(1, movedBack.recordCounts["pending_operations"])
+            assertEquals(listOf(noteOp.id), RestoredNotebookMetadata.load(restoredFile)!!.pausedPendingOperations.map { it.id })
+            assertEquals(1, NotebookReconciliation.moveBack(listOf(noteOp), metadata, restoredFile).pausedPendingOperations.size)
+
+            val blocked = NotebookReconciliation.evaluate(context, movedBack, restoredDb, target, db, parentBlockReasons = mapOf(noteOp.id to "gone"))
+            val options = NotebookReconciliation.relinkOptions(blocked.candidates.single(), gone, restoredDb, db)
+            assertEquals(listOf(600L), options.map { it.parent.id })
+            val relink = NotebookReconciliation.Relink(sameProtocolSession, options.single().parent, "Run 2", gone)
+            val second = NotebookReconciliation.apply(
+                context, movedBack, restoredFile, restoredDb, target, db,
+                approvedOperationIds = setOf(noteOp.id),
+                relinks = mapOf(noteOp.id to relink)
+            )
+            assertEquals(listOf(noteOp.id), second.enqueuedOperationIds)
+            assertEquals(0, RestoredNotebookMetadata.load(restoredFile)!!.pausedPendingOperations.size)
+            val notes = db.stepAnnotationDao().all().filter { it.clientId == noteId }
+            assertEquals(1, notes.size)
+            assertEquals(sameProtocolSession, notes.single().sessionClientId)
+            assertEquals(listOf(noteOp.id), db.outboxDao().fetchAll().map { it.id })
+        } finally {
+            restoredDb.close()
+            context.deleteDatabase(restoredName)
+        }
+    }
+
+    @Test
     fun relinksANoteFromAGoneSessionToAnotherSessionOfTheSameProtocol() = runBlocking {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val restoredName = "cupcake-relink-test-${UUID.randomUUID()}.db"

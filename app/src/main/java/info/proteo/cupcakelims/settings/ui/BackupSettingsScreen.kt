@@ -459,6 +459,8 @@ fun BackupSettingsScreen(
             onSendNow = viewModel::sendReplayedChanges,
             onRetryReplayed = viewModel::retryReplayedChange,
             onDiscardReplayed = viewModel::discardReplayedChange,
+            onMoveBackReplayed = viewModel::moveBackReplayedChange,
+            restoredLabel = (activeContext as? ActiveContext.Restored)?.notebook?.label ?: "the restored copy",
             onSwitchAndSync = { target ->
                 showReconcileDialog = false
                 viewModel.switchToReconciledInstance(target, onSwitchToRestored)
@@ -775,6 +777,8 @@ private fun ReconcileRestoredNotebookDialog(
     onSendNow: (KnownInstance) -> Unit,
     onRetryReplayed: (KnownInstance, String) -> Unit,
     onDiscardReplayed: (KnownInstance, String) -> Unit,
+    onMoveBackReplayed: (KnownInstance, String) -> Unit,
+    restoredLabel: String,
     onSwitchAndSync: (KnownInstance) -> Unit,
     onDismiss: () -> Unit
 ) {
@@ -833,7 +837,9 @@ private fun ReconcileRestoredNotebookDialog(
                             state = replaySend,
                             onSendNow = { onSendNow(selectedTarget!!) },
                             onRetry = { id -> onRetryReplayed(selectedTarget!!, id) },
-                            onDiscard = { id -> onDiscardReplayed(selectedTarget!!, id) }
+                            onDiscard = { id -> onDiscardReplayed(selectedTarget!!, id) },
+                            onMoveBack = { id -> onMoveBackReplayed(selectedTarget!!, id) },
+                            restoredLabel = restoredLabel
                         )
                     }
                 } else {
@@ -1183,7 +1189,9 @@ private fun ReplaySendBlock(
     state: ReplaySendUiState,
     onSendNow: () -> Unit,
     onRetry: (String) -> Unit,
-    onDiscard: (String) -> Unit
+    onDiscard: (String) -> Unit,
+    onMoveBack: (String) -> Unit,
+    restoredLabel: String
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Text("Send to $targetLabel", style = MaterialTheme.typography.labelLarge)
@@ -1232,6 +1240,12 @@ private fun ReplaySendBlock(
                                         onClick = { onRetry(row.id) },
                                         modifier = Modifier.testTag("retryReplayedChange_${row.id}")
                                     ) { Text("Retry") }
+                                    if (row.canMoveBack) {
+                                        TextButton(
+                                            onClick = { onMoveBack(row.id) },
+                                            modifier = Modifier.testTag("moveBackReplayedChange_${row.id}")
+                                        ) { Text("Move Back") }
+                                    }
                                     TextButton(
                                         onClick = { onDiscard(row.id) },
                                         modifier = Modifier.testTag("discardReplayedChange_${row.id}")
@@ -1249,6 +1263,15 @@ private fun ReplaySendBlock(
                             OutboxOutcome.Sent -> Unit
                         }
                     }
+                }
+                if (state.movedBackCount > 0) {
+                    Text(
+                        "${if (state.movedBackCount == 1) "1 change was" else "${state.movedBackCount} changes were"} moved back to $restoredLabel. " +
+                            "Open the review again from $restoredLabel to relink it to another record or discard it.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.testTag("movedBackReplayedChanges")
+                    )
                 }
                 if (state.rows.any { it.outcome is OutboxOutcome.Waiting }) {
                     OutlinedButton(

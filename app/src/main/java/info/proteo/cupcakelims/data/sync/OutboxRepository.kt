@@ -2,6 +2,7 @@ package info.proteo.cupcakelims.data.sync
 
 import info.proteo.cupcakelims.core.network.ApiError
 import info.proteo.cupcakelims.core.network.IdempotencyKey
+import info.proteo.cupcakelims.core.network.isIdempotentRequestInProgress
 import info.proteo.cupcakelims.core.network.userFacingMessage
 import info.proteo.cupcakelims.data.db.CupcakeDatabaseProvider
 import info.proteo.cupcakelims.metadata.data.QueuedMetadataValueUpdatePayload
@@ -94,7 +95,9 @@ class OutboxRepository @Inject constructor(
             } catch (e: IOException) {
                 dao.recordRetry(entry.id, e.message)
             } catch (e: ApiError.Http) {
-                if (e.status in UNAVAILABLE_HTTP_STATUSES) {
+                if (e.isIdempotentRequestInProgress) {
+                    dao.recordRetry(entry.id, STILL_PROCESSING_REASON)
+                } else if (e.status in UNAVAILABLE_HTTP_STATUSES) {
                     dao.markRejected(entry.id, UNAVAILABLE_REASON)
                 } else if (e.status in PERMANENT_HTTP_STATUSES) {
                     dao.markRejected(entry.id, e.userFacingMessage)
@@ -155,6 +158,7 @@ class OutboxRepository @Inject constructor(
 
     companion object {
         const val PARENT_REJECTED_REASON = "Parent change was rejected"
+        const val STILL_PROCESSING_REASON = "The server is still saving an earlier copy of this change. It is checked again on the next sync."
         const val UNAVAILABLE_REASON = "What this change belongs to is no longer available to you. It may have been deleted, or you may no longer have access to it."
         val UNAVAILABLE_HTTP_STATUSES = setOf(403, 404, 410)
         val PERMANENT_HTTP_STATUSES = setOf(400, 403, 404, 410, 422)

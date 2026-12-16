@@ -114,6 +114,26 @@ class OutboxRepositoryTest {
     }
 
     @Test
+    fun idempotencyConflictKeepsTheChangeWaitingAndOtherConflictsFail() = runTest {
+        val waiting = pendingEntry("waiting")
+        val conflicting = pendingEntry("conflicting")
+        coEvery { dao.fetchPending() } returns listOf(waiting, conflicting)
+
+        repository.replayPending(instanceId = null) { entry ->
+            val detail = if (entry.id == "waiting") {
+                "A request with this Idempotency-Key is still being processed. Retry shortly."
+            } else {
+                "A session with this name already exists."
+            }
+            throw ApiError.Http(409, "{\"detail\": \"$detail\"}")
+        }
+
+        coVerify { dao.recordRetry("waiting", OutboxRepository.STILL_PROCESSING_REASON) }
+        coVerify(exactly = 0) { dao.markFailed("waiting", any()) }
+        coVerify { dao.markFailed("conflicting", "A session with this name already exists.") }
+    }
+
+    @Test
     fun serverHttpErrorStaysRetryable() = runTest {
         val entry = pendingEntry()
         coEvery { dao.fetchPending() } returns listOf(entry)

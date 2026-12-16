@@ -75,6 +75,28 @@ data class ReconciliationApplySummary(
 )
 
 internal object NotebookReconciliation {
+    fun moveBack(
+        operations: List<PortablePendingOperationV1>,
+        restoredMetadata: RestoredNotebookMetadata,
+        restoredDbFile: File
+    ): RestoredNotebookMetadata {
+        val current = RestoredNotebookMetadata.load(restoredDbFile) ?: restoredMetadata
+        val existingIds = current.pausedPendingOperations.map { it.id }.toSet()
+        val returning = operations.filterNot { it.id in existingIds }
+        if (returning.isEmpty()) return current
+        val merged = (current.pausedPendingOperations + returning).sortedBy { it.createdAtUnixMs }
+        return withPausedOperations(current, merged).also { it.save(restoredDbFile) }
+    }
+
+    private fun withPausedOperations(
+        metadata: RestoredNotebookMetadata,
+        operations: List<PortablePendingOperationV1>
+    ): RestoredNotebookMetadata {
+        val counts = metadata.recordCounts.toMutableMap()
+        if (operations.isEmpty()) counts.remove("pending_operations") else counts["pending_operations"] = operations.size
+        return metadata.copy(pausedPendingOperations = operations, recordCounts = counts)
+    }
+
     private val serverBoundOperations = setOf(
         OutboxOperationType.UPDATE_STORED_REAGENT,
         OutboxOperationType.DELETE_STORED_REAGENT,
@@ -813,16 +835,7 @@ internal object NotebookReconciliation {
         val enqueuedIds = toEnqueue.map { it.id }.toSet()
         val removedIds = enqueuedIds + discardedOperationIds
         val remainingOps = restoredMetadata.pausedPendingOperations.filterNot { it.id in removedIds }
-        val updatedCounts = restoredMetadata.recordCounts.toMutableMap()
-        if (remainingOps.isEmpty()) {
-            updatedCounts.remove("pending_operations")
-        } else {
-            updatedCounts["pending_operations"] = remainingOps.size
-        }
-        val updatedMetadata = restoredMetadata.copy(
-            pausedPendingOperations = remainingOps,
-            recordCounts = updatedCounts
-        )
+        val updatedMetadata = withPausedOperations(restoredMetadata, remainingOps)
         updatedMetadata.save(restoredDbFile)
 
         val actualDiscarded = (discardedOperationIds - enqueuedIds).count { id ->
