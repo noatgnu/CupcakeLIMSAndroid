@@ -86,7 +86,7 @@ internal data class PortableAnnotationRecordV1(
                 id = id,
                 sourceServerId = entity.serverId?.toString(),
                 sessionId = PortableRecordValuesV1.canonicalId(entity.sessionClientId),
-                stepId = PortableRecordValuesV1.canonicalId(entity.stepClientId),
+                stepId = entity.stepClientId.takeIf { it.isNotEmpty() }?.let(PortableRecordValuesV1::canonicalId),
                 annotationType = entity.annotationType,
                 text = entity.annotationText,
                 order = entity.order,

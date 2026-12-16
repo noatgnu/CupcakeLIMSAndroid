@@ -44,7 +44,7 @@ class BenchSLMEngine @Inject constructor(
                 Log.w(TAG, "MediaPipe SLM inference failed; falling back to multi-clause parser.", err)
             }
         }
-        val fallback = BenchSLMNarrationExtractor.extractFallback(transcript, slmContext)
+        val fallback = BenchNarrationGuards.apply(BenchSLMNarrationExtractor.extractFallback(transcript, slmContext), transcript)
         return BenchSLMResult(
             proposal = fallback,
             engineLabel = "Structured Multi-Clause Parser",
@@ -71,7 +71,7 @@ class BenchSLMEngine @Inject constructor(
                 val engine = ensureLoaded(modelFile)
                 val prompt = BenchSLMProposalCodec.buildFullPrompt(transcript, slmContext)
                 val rawResponse = engine.generateResponse(prompt).orEmpty()
-                val decoded = BenchSLMProposalCodec.decodeJSON(rawResponse)
+                val decoded = BenchNarrationGuards.apply(BenchSLMProposalCodec.decodeJSON(rawResponse), transcript)
                 if (decoded.isEmpty) {
                     error("MediaPipe SLM returned an empty proposal.")
                 }

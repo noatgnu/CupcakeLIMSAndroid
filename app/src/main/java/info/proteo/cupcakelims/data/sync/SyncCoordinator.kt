@@ -11,7 +11,9 @@ import info.proteo.cupcakelims.metadata.data.QueuedAddMetadataColumnPayload
 import info.proteo.cupcakelims.metadata.data.QueuedMetadataValueUpdatePayload
 import info.proteo.cupcakelims.project.data.ProjectRepository
 import info.proteo.cupcakelims.protocol.data.ProtocolRepository
+import info.proteo.cupcakelims.session.data.SessionNotesRepository
 import info.proteo.cupcakelims.session.data.SessionRepository
+import info.proteo.cupcakelims.session.data.SetSessionAnnotationMetadataValuePayload
 import info.proteo.cupcakelims.storage.data.ReagentRepository
 import info.proteo.cupcakelims.storage.data.StorageLocationRepository
 import kotlinx.serialization.json.Json
@@ -29,7 +31,8 @@ class SyncCoordinator @Inject constructor(
     private val reagentRepository: ReagentRepository,
     private val storageLocationRepository: StorageLocationRepository,
     private val projectRepository: ProjectRepository,
-    private val favouriteMetadataOptionRepository: FavouriteMetadataOptionRepository
+    private val favouriteMetadataOptionRepository: FavouriteMetadataOptionRepository,
+    private val sessionNotesRepository: SessionNotesRepository
 ) {
     private val json = Json { ignoreUnknownKeys = true }
 
@@ -97,6 +100,14 @@ class SyncCoordinator @Inject constructor(
                     }
                     remappedColumnIds[payload.localColumnId] = serverId
                     outboxRepository.remapMetadataColumnId(instanceId, payload.localColumnId, serverId)
+                }
+                OutboxOperationType.CREATE_SESSION_TEXT_ANNOTATION -> {
+                    sessionNotesRepository.syncLocallyCreatedTextNote(instanceId, entry.relatedClientId)
+                }
+                OutboxOperationType.SET_SESSION_ANNOTATION_METADATA_VALUE -> {
+                    val raw = entry.payloadJson ?: return@replayPending
+                    val payload = json.decodeFromString<SetSessionAnnotationMetadataValuePayload>(raw)
+                    sessionNotesRepository.syncQueuedValue(instanceId, entry.relatedClientId, payload)
                 }
                 OutboxOperationType.UPDATE_METADATA_COLUMN_VALUE -> {
                     val raw = entry.payloadJson ?: return@replayPending

@@ -50,11 +50,20 @@ interface StepAnnotationDao {
     @Query("SELECT * FROM step_annotations WHERE clientId = :clientId")
     suspend fun getByClientId(clientId: String): StepAnnotationEntity?
 
-    @Query("SELECT * FROM step_annotations WHERE serverId = :serverId LIMIT 1")
+    @Query("SELECT * FROM step_annotations WHERE serverId = :serverId AND stepClientId != '' LIMIT 1")
     suspend fun getByServerId(serverId: Long): StepAnnotationEntity?
 
-    @Query("SELECT * FROM step_annotations WHERE sessionClientId = :sessionClientId AND serverId IS NOT NULL")
+    @Query("SELECT * FROM step_annotations WHERE sessionClientId = :sessionClientId AND serverId IS NOT NULL AND stepClientId != ''")
     suspend fun allSyncedForSession(sessionClientId: String): List<StepAnnotationEntity>
+
+    @Query("SELECT * FROM step_annotations WHERE serverId = :serverId AND stepClientId = '' LIMIT 1")
+    suspend fun getSessionNoteByServerId(serverId: Long): StepAnnotationEntity?
+
+    @Query("SELECT * FROM step_annotations WHERE sessionClientId = :sessionClientId AND stepClientId = '' ORDER BY `order`, createdAt")
+    fun observeSessionNotes(sessionClientId: String): Flow<List<StepAnnotationEntity>>
+
+    @Query("SELECT * FROM step_annotations WHERE sessionClientId = :sessionClientId AND stepClientId = '' ORDER BY `order`, createdAt")
+    suspend fun sessionNotes(sessionClientId: String): List<StepAnnotationEntity>
 
     @Upsert
     suspend fun upsert(entity: StepAnnotationEntity)

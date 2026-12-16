@@ -21,8 +21,11 @@ import info.proteo.cupcakelims.core.storage.TranscriptionStore
 import info.proteo.cupcakelims.data.db.CupcakeDatabase
 import info.proteo.cupcakelims.data.db.CupcakeDatabaseProvider
 import info.proteo.cupcakelims.instrument.data.InstrumentRepository
-import info.proteo.cupcakelims.job.data.JobRepository
+import info.proteo.cupcakelims.metadata.data.MetadataColumnDto
 import info.proteo.cupcakelims.metadata.data.MetadataOntologySuggester
+import info.proteo.cupcakelims.metadata.data.MetadataTableDto
+import info.proteo.cupcakelims.bench.data.BenchSLMMetadataCall
+import info.proteo.cupcakelims.bench.data.BenchSLMToolProposal
 import info.proteo.cupcakelims.ontology.data.OfflineOntologySearch
 import info.proteo.cupcakelims.protocol.data.ProtocolRepository
 import info.proteo.cupcakelims.protocol.data.ProtocolEntity
@@ -31,7 +34,9 @@ import info.proteo.cupcakelims.protocol.data.ProtocolStepEntity
 import info.proteo.cupcakelims.protocol.data.ProtocolWithSectionsAndSteps
 import info.proteo.cupcakelims.protocol.data.SectionWithSteps
 import info.proteo.cupcakelims.session.data.SessionEntity
+import info.proteo.cupcakelims.session.data.SessionNotesRepository
 import info.proteo.cupcakelims.session.data.SessionRepository
+import info.proteo.cupcakelims.session.data.StepAnnotationEntity
 import info.proteo.cupcakelims.storage.data.CupcakeNFCController
 import info.proteo.cupcakelims.storage.data.ReagentRepository
 import info.proteo.cupcakelims.storage.data.StorageLocationRepository
@@ -52,6 +57,7 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -93,6 +99,10 @@ class BenchModeViewModelTest {
         protocolRepository: ProtocolRepository = mockk(relaxed = true),
         databaseProvider: CupcakeDatabaseProvider = mockk(relaxed = true),
         benchSlmEngine: BenchSLMEngine = mockk(relaxed = true),
+        sessionNotesRepository: SessionNotesRepository = mockk(relaxed = true) {
+            every { observeSessionNotes("inst-1", "sess-1") } returns flowOf(emptyList())
+            every { benchValuesTarget(any(), any()) } returns null
+        },
         bleController: BenchBLEController = mockk(relaxed = true) {
             every { connectionState } returns MutableStateFlow(BenchBLEConnectionState.Idle)
             every { latestReadings } returns MutableStateFlow(emptyList())
@@ -124,7 +134,7 @@ class BenchModeViewModelTest {
             reagentRepository = reagentRepository,
             storageLocationRepository = mockk<StorageLocationRepository>(relaxed = true),
             instrumentRepository = mockk<InstrumentRepository>(relaxed = true),
-            jobRepository = mockk<JobRepository>(relaxed = true),
+            sessionNotesRepository = sessionNotesRepository,
             databaseProvider = databaseProvider,
             ontologySuggester = mockk<MetadataOntologySuggester>(relaxed = true),
             offlineOntologySearch = mockk<OfflineOntologySearch>(relaxed = true),
@@ -255,7 +265,7 @@ class BenchModeViewModelTest {
             sectionClientId = "sec-1",
             stepDescription = "Lyse cells on ice",
             order = 0,
-            stepDuration = 300
+            stepDuration = 900
         )
         val protoWithSections = ProtocolWithSectionsAndSteps(
             protocol = ProtocolEntity(
@@ -339,8 +349,117 @@ class BenchModeViewModelTest {
             )
         }
         coVerify {
-            sessionRepository.startStepTimer("inst-1", "sess-1", "step-1", 300)
+            sessionRepository.startStepTimer("inst-1", "sess-1", "step-1", 900)
         }
+        collector.cancel()
+        stepCollector.cancel()
+    }
+
+    @Test
+    fun `narration converts to the stock unit, holds back a mismatched timer and keeps the step it was spoken on`() = runTest(testDispatcher) {
+        val lysis = StoredReagentEntity(
+            clientId = "reagent-lysis",
+            serverId = 77L,
+            storageLocationServerId = 1L,
+            reagentServerId = 200L,
+            reagentName = "Lysis Buffer",
+            reagentUnit = "mL",
+            quantity = 50.0,
+            currentQuantity = 50.0,
+            barcode = null,
+            createdAt = 0L
+        )
+        val db = mockk<CupcakeDatabase>(relaxed = true) {
+            every { storedReagentDao() } returns mockk<StoredReagentDao> { coEvery { getAll() } returns listOf(lysis) }
+            every { cachedMetadataTableDao() } returns mockk(relaxed = true) { coEvery { getAll() } returns emptyList() }
+        }
+        val dbProvider = mockk<CupcakeDatabaseProvider> { every { databaseFor("inst-1") } returns db }
+        val reagentRepository = mockk<ReagentRepository>(relaxed = true) {
+            coEvery { getStoredReagent("inst-1", "reagent-lysis") } returns lysis
+        }
+        val firstStep = ProtocolStepEntity(
+            clientId = "step-1", serverId = 55L, sectionClientId = "sec-1",
+            stepDescription = "Lyse cells on ice", order = 0, stepDuration = 300
+        )
+        val secondStep = ProtocolStepEntity(
+            clientId = "step-2", serverId = 56L, sectionClientId = "sec-1",
+            stepDescription = "Spin down", order = 1, stepDuration = 600
+        )
+        val protoWithSections = ProtocolWithSectionsAndSteps(
+            protocol = ProtocolEntity(
+                clientId = "proto-1", serverId = 1L, protocolTitle = "Cell Lysis",
+                protocolDescription = "", enabled = true, createdAt = 0L, updatedAt = 0L
+            ),
+            sections = listOf(
+                SectionWithSteps(
+                    section = ProtocolSectionEntity(
+                        clientId = "sec-1", serverId = 2L, protocolClientId = "proto-1",
+                        sectionDescription = "Lysis", sectionDuration = 900, order = 0
+                    ),
+                    steps = listOf(firstStep, secondStep)
+                )
+            )
+        )
+        val sessionRepository = mockk<SessionRepository>(relaxed = true) {
+            every { observeSession("inst-1", "sess-1") } returns flowOf(
+                SessionEntity(clientId = "sess-1", serverId = 10L, name = "Bench Run", enabled = true, protocolClientIds = listOf("proto-1"), createdAt = 0L)
+            )
+            every { observeStepAnnotations("inst-1", "sess-1") } returns flowOf(emptyList())
+            every { observeTimeKeepers("inst-1", "sess-1") } returns flowOf(emptyList())
+        }
+        val protocolRepository = mockk<ProtocolRepository>(relaxed = true) {
+            every { observeProtocolWithSectionsAndSteps("inst-1", "proto-1") } returns flowOf(protoWithSections)
+            every { observeStepReagents("inst-1", any()) } returns flowOf(emptyList())
+        }
+        val slmEngine = mockk<BenchSLMEngine>()
+        val transcript = "Used 450 microliters of lysis buffer, starting 15 minute incubation on ice."
+        val extracted = BenchSLMNarrationExtractor.extractFallback(transcript)
+        coEvery { slmEngine.parseNarration(transcript, any()) } returns BenchSLMResult(
+            proposal = extracted,
+            engineLabel = "Structured Multi-Clause Parser",
+            rawJSON = BenchSLMProposalCodec.encodeJSON(extracted)
+        )
+        val viewModel = buildViewModel(
+            reagentRepository = reagentRepository,
+            slmEnabled = true,
+            sessionRepository = sessionRepository,
+            protocolRepository = protocolRepository,
+            databaseProvider = dbProvider,
+            benchSlmEngine = slmEngine
+        )
+        val collector = backgroundScope.launch { viewModel.benchSlmEnabled.collect {} }
+        val stepCollector = backgroundScope.launch { viewModel.orderedSteps.collect {} }
+        advanceUntilIdle()
+
+        viewModel.handleUtterance(transcript)
+        advanceUntilIdle()
+
+        val batch = viewModel.pendingConfirmation as? PendingBenchMutation.SlmBatch
+        assertTrue(batch != null)
+        val timerItem = batch!!.proposal.items.first { it.kind is BenchSLMResolvedActionKind.TimerAction }
+        assertFalse(timerItem.isIncluded)
+        assertTrue(batch.proposal.unresolvedWarnings.any { it.contains("15m") && it.contains("5m") })
+        val reagentItem = batch.proposal.items.first { it.kind is BenchSLMResolvedActionKind.ReagentAction }
+        assertEquals("Reserve 450 µL (0.45 mL from stock) of Lysis Buffer", reagentItem.title)
+
+        viewModel.goToNextStep()
+        advanceUntilIdle()
+        viewModel.commitPendingConfirmation()
+        advanceUntilIdle()
+
+        coVerify {
+            reagentRepository.recordAction(
+                instanceId = "inst-1",
+                storedReagentClientId = "reagent-lysis",
+                actionType = "reserve",
+                quantity = 0.45,
+                notes = any(),
+                sessionServerId = 10L,
+                stepServerId = 55L,
+                stepReagentServerId = null
+            )
+        }
+        coVerify(exactly = 0) { sessionRepository.startStepTimer(any(), any(), any(), any()) }
         collector.cancel()
         stepCollector.cancel()
     }
@@ -434,5 +553,98 @@ class BenchModeViewModelTest {
         }
         assertTrue(viewModel.statusBanner.contains("12.346 g"))
         stepCollector.cancel()
+    }
+
+    private suspend fun narrateMetadata(
+        notesRepository: SessionNotesRepository,
+        columnQuery: String,
+        valueQuery: String
+    ): BenchModeViewModel {
+        val slmEngine = mockk<BenchSLMEngine>()
+        val proposal = BenchSLMToolProposal(metadataUpdates = listOf(BenchSLMMetadataCall(columnQuery, valueQuery)))
+        coEvery { slmEngine.parseNarration(any(), any()) } returns BenchSLMResult(
+            proposal = proposal,
+            engineLabel = "Test",
+            rawJSON = BenchSLMProposalCodec.encodeJSON(proposal)
+        )
+        val db = mockk<CupcakeDatabase>(relaxed = true) {
+            every { storedReagentDao() } returns mockk<StoredReagentDao> { coEvery { getAll() } returns emptyList() }
+            every { favouriteMetadataOptionDao() } returns mockk(relaxed = true) { coEvery { getAll() } returns emptyList() }
+        }
+        return buildViewModel(
+            reagentRepository = mockk(relaxed = true),
+            slmEnabled = true,
+            databaseProvider = mockk { every { databaseFor("inst-1") } returns db },
+            benchSlmEngine = slmEngine,
+            sessionNotesRepository = notesRepository
+        )
+    }
+
+    @Test
+    fun `narrated value creates a Bench values note and a new column when nothing is picked`() = runTest(testDispatcher) {
+        val notes = mockk<SessionNotesRepository>(relaxed = true) {
+            every { observeSessionNotes("inst-1", "sess-1") } returns flowOf(emptyList())
+            every { benchValuesTarget(any(), any()) } returns null
+            coEvery { recordBenchValue("inst-1", "sess-1", null, "Temperature", any()) } returns "note-new"
+        }
+        val viewModel = narrateMetadata(notes, "temperature", "4")
+        val collector = backgroundScope.launch { viewModel.benchSlmEnabled.collect {} }
+        advanceUntilIdle()
+
+        viewModel.handleUtterance("Used 450 microliters of lysis buffer, starting 15 minute incubation on ice.")
+        advanceUntilIdle()
+
+        val batch = viewModel.pendingConfirmation as? PendingBenchMutation.SlmBatch
+        val item = batch!!.proposal.items.single { it.kind is BenchSLMResolvedActionKind.SetMetadata }
+        val kind = item.kind as BenchSLMResolvedActionKind.SetMetadata
+        assertTrue(kind.isNewColumn)
+        assertEquals("Temperature", kind.columnName)
+        assertTrue(item.title.startsWith("Set Temperature (new column) to "))
+
+        viewModel.commitPendingConfirmation()
+        advanceUntilIdle()
+
+        coVerify(exactly = 1) { notes.recordBenchValue("inst-1", "sess-1", null, "Temperature", kind.value) }
+        assertEquals("note-new", viewModel.valuesTargetClientId)
+        collector.cancel()
+    }
+
+    @Test
+    fun `narrated value matches only columns of the picked session note`() = runTest(testDispatcher) {
+        val picked = StepAnnotationEntity(
+            clientId = "note-1", serverId = 31L, sessionClientId = "sess-1", stepClientId = "",
+            annotationText = "Run log", annotationType = "text", order = 0, createdAt = 0L
+        )
+        val notes = mockk<SessionNotesRepository>(relaxed = true) {
+            every { observeSessionNotes("inst-1", "sess-1") } returns flowOf(listOf(picked))
+            every { benchValuesTarget(any(), any()) } returns "note-1"
+            coEvery { loadNoteTable("inst-1", "note-1") } returns MetadataTableDto(
+                id = 12L,
+                name = "Run log",
+                columns = listOf(MetadataColumnDto(id = 90L, name = "characteristics[temperature]", type = "characteristics"))
+            )
+            coEvery { recordBenchValue(any(), any(), any(), any(), any()) } returns "note-1"
+        }
+        val viewModel = narrateMetadata(notes, "temperature", "4")
+        val collector = backgroundScope.launch { viewModel.benchSlmEnabled.collect {} }
+        advanceUntilIdle()
+
+        assertEquals("Run log", viewModel.valuesTargetLabel)
+        viewModel.handleUtterance("Used 450 microliters of lysis buffer, starting 15 minute incubation on ice.")
+        advanceUntilIdle()
+
+        val batch = viewModel.pendingConfirmation as? PendingBenchMutation.SlmBatch
+        val kind = batch!!.proposal.items.single { it.kind is BenchSLMResolvedActionKind.SetMetadata }.kind
+            as BenchSLMResolvedActionKind.SetMetadata
+        assertFalse(kind.isNewColumn)
+        assertEquals("characteristics[temperature]", kind.columnName)
+
+        viewModel.commitPendingConfirmation()
+        advanceUntilIdle()
+
+        coVerify(exactly = 1) {
+            notes.recordBenchValue("inst-1", "sess-1", "note-1", "characteristics[temperature]", kind.value)
+        }
+        collector.cancel()
     }
 }

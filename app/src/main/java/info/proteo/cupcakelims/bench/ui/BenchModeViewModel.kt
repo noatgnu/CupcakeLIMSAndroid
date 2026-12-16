@@ -13,6 +13,7 @@ import dagger.assisted.AssistedInject
 import dagger.hilt.android.lifecycle.HiltViewModel
 import info.proteo.cupcakelims.auth.data.InstanceRepository
 import info.proteo.cupcakelims.bench.data.BenchAudioFeedback
+import info.proteo.cupcakelims.bench.data.BenchUnitConverter
 import info.proteo.cupcakelims.bench.data.BenchAuditEntry
 import info.proteo.cupcakelims.bench.data.BenchBLEController
 import info.proteo.cupcakelims.bench.data.BenchBLEReading
@@ -43,8 +44,8 @@ import info.proteo.cupcakelims.core.storage.TranscriptionStore
 import info.proteo.cupcakelims.core.storage.instanceIdOrNull
 import info.proteo.cupcakelims.data.db.CupcakeDatabaseProvider
 import info.proteo.cupcakelims.instrument.data.InstrumentRepository
-import info.proteo.cupcakelims.job.data.JobRepository
 import info.proteo.cupcakelims.metadata.data.MetadataOntologySuggester
+import info.proteo.cupcakelims.metadata.data.MetadataColumnDto
 import info.proteo.cupcakelims.metadata.data.MetadataTableDto
 import info.proteo.cupcakelims.metadata.data.SdrfColumnOntologyMapping
 import info.proteo.cupcakelims.ontology.data.OfflineOntologySearch
@@ -54,6 +55,7 @@ import info.proteo.cupcakelims.protocol.data.ProtocolStepEntity
 import info.proteo.cupcakelims.protocol.data.ProtocolWithSectionsAndSteps
 import info.proteo.cupcakelims.protocol.data.StepReagentEntity
 import info.proteo.cupcakelims.session.data.SessionEntity
+import info.proteo.cupcakelims.session.data.SessionNotesRepository
 import info.proteo.cupcakelims.session.data.SessionRepository
 import info.proteo.cupcakelims.session.data.StepAnnotationEntity
 import info.proteo.cupcakelims.session.data.TimeKeeperEntity
@@ -72,6 +74,7 @@ import info.proteo.cupcakelims.storage.data.StoredReagentEntity
 import info.proteo.cupcakelims.ui.text.StepTemplateRenderer
 import info.proteo.cupcakelims.wear.WearBenchSyncManager
 import info.proteo.cupcakelims.ui.text.htmlToPlainText
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -100,7 +103,8 @@ sealed interface BenchSLMResolvedActionKind {
         val reagentName: String,
         val quantity: Double,
         val unit: String,
-        val actionType: String
+        val actionType: String,
+        val stepClientId: String? = null
     ) : BenchSLMResolvedActionKind
 
     data class AddVariation(
@@ -115,14 +119,15 @@ sealed interface BenchSLMResolvedActionKind {
 
     data class TimerAction(
         val action: String,
-        val label: String?
+        val label: String?,
+        val stepClientId: String? = null
     ) : BenchSLMResolvedActionKind
 
     data class SetMetadata(
-        val columnServerId: Long,
-        val columnLabel: String,
+        val columnName: String,
         val value: String,
-        val sourceLabel: String
+        val sourceLabel: String,
+        val isNewColumn: Boolean = false
     ) : BenchSLMResolvedActionKind
 }
 
@@ -151,18 +156,21 @@ sealed interface PendingBenchMutation {
         val reagentName: String,
         val quantity: Double,
         val unit: String,
-        override val transcript: String
+        override val transcript: String,
+        val spoken: String = "${formatQty(quantity)} $unit",
+        val stepClientId: String? = null
     ) : PendingBenchMutation {
-        override val promptText: String = "Reserve ${formatQty(quantity)} $unit of $reagentName. Confirm?"
+        override val promptText: String = "Reserve ${amountLabel(spoken, quantity, unit)} of $reagentName. Confirm?"
     }
 
     data class SetMetadata(
-        val columnServerId: Long,
-        val columnLabel: String,
+        val columnName: String,
         val value: String,
+        val isNewColumn: Boolean,
         override val transcript: String
     ) : PendingBenchMutation {
-        override val promptText: String = "Set $columnLabel to $value. Confirm?"
+        override val promptText: String =
+            "Set $columnName${if (isNewColumn) " (new column)" else ""} to $value. Confirm?"
     }
 
     data class AddVariation(
@@ -187,6 +195,11 @@ sealed interface PendingBenchMutation {
     companion object {
         fun formatQty(value: Double): String =
             if (value == value.toLong().toDouble()) value.toLong().toString() else value.toString()
+
+        fun amountLabel(spoken: String, quantity: Double, unit: String): String {
+            val stock = "${formatQty(quantity)} $unit"
+            return if (spoken == stock) stock else "$spoken ($stock from stock)"
+        }
     }
 }
 
@@ -200,7 +213,7 @@ class BenchModeViewModel @AssistedInject constructor(
     private val reagentRepository: ReagentRepository,
     private val storageLocationRepository: StorageLocationRepository,
     private val instrumentRepository: InstrumentRepository,
-    private val jobRepository: JobRepository,
+    private val sessionNotesRepository: SessionNotesRepository,
     private val databaseProvider: CupcakeDatabaseProvider,
     private val ontologySuggester: MetadataOntologySuggester,
     private val offlineOntologySearch: OfflineOntologySearch,
@@ -229,6 +242,69 @@ class BenchModeViewModel @AssistedInject constructor(
     val session: StateFlow<SessionEntity?> = activeContext
         .flatMapLatest { ctx -> sessionRepository.observeSession(ctx.instanceIdOrNull(), sessionClientId) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
+    val sessionNotes: StateFlow<List<StepAnnotationEntity>> = activeContext
+        .flatMapLatest { ctx -> sessionNotesRepository.observeSessionNotes(ctx.instanceIdOrNull(), sessionClientId) }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
+    var valuesTargetClientId by mutableStateOf<String?>(null)
+        private set
+
+    val valuesTarget: StepAnnotationEntity?
+        get() {
+            val notes = sessionNotes.value
+            return valuesTargetClientId?.let { id -> notes.firstOrNull { it.clientId == id } }
+                ?: notes.firstOrNull {
+                    it.annotationType == "text" && it.annotationText.trim() == SessionNotesRepository.BENCH_VALUES_TITLE
+                }
+        }
+
+    val valuesTargetLabel: String
+        get() = valuesTarget?.let(::noteLabel) ?: "New \"${SessionNotesRepository.BENCH_VALUES_TITLE}\" note"
+
+    fun noteLabel(note: StepAnnotationEntity): String {
+        val text = note.annotationText.trim().lineSequence().firstOrNull().orEmpty()
+        return when {
+            text.isNotEmpty() -> text.take(40)
+            note.annotationType == "text" -> "Untitled note"
+            else -> "${note.annotationType.replaceFirstChar { it.uppercase() }} note"
+        }
+    }
+
+    fun selectValuesTarget(noteClientId: String?) {
+        valuesTargetClientId = noteClientId
+        sessionNotesRepository.setBenchValuesTarget(activeContext.value.instanceIdOrNull(), sessionClientId, noteClientId)
+    }
+
+    private suspend fun valuesTargetColumns(instanceId: String?): List<MetadataColumnDto> {
+        val target = valuesTarget ?: return emptyList()
+        return sessionNotesRepository.loadNoteTable(instanceId, target.clientId)?.columns.orEmpty()
+            .filter { !it.readonly && !it.hidden }
+    }
+
+    private data class BenchColumnTarget(val name: String, val ontologyType: String?, val isNew: Boolean)
+
+    private suspend fun resolveBenchColumn(instanceId: String?, query: String): BenchColumnTarget? {
+        val candidates = valuesTargetColumns(instanceId).map {
+            BenchMetadataColumnCandidate(it.id, it.name, it.displayName, it.ontologyType)
+        }
+        BenchEntityResolver.bestColumnMatch(query, candidates)?.let {
+            return BenchColumnTarget(it.name, it.ontologyType, false)
+        }
+        val cleaned = query.trim()
+        if (cleaned.isEmpty()) return null
+        return BenchColumnTarget(cleaned.replaceFirstChar { it.uppercase() }, null, true)
+    }
+
+    private suspend fun recordBenchValue(instanceId: String?, columnName: String, value: String): String? {
+        val existing = valuesTarget
+        if (existing != null && existing.serverId != null && activeContext.value.locksServerRecords) return null
+        val noteClientId = runCatching {
+            sessionNotesRepository.recordBenchValue(instanceId, sessionClientId, existing?.clientId, columnName, value)
+        }.getOrElse { if (it is CancellationException) throw it else return null }
+        if (existing == null) valuesTargetClientId = noteClientId
+        return "Set $columnName to $value in $valuesTargetLabel."
+    }
 
     val protocolsWithSections: StateFlow<List<ProtocolWithSectionsAndSteps>> = session
         .map { it?.protocolClientIds.orEmpty() }
@@ -342,6 +418,12 @@ class BenchModeViewModel @AssistedInject constructor(
 
     init {
         audioFeedback.ensureInitialized()
+        valuesTargetClientId = sessionNotesRepository.benchValuesTarget(instanceRepository.currentContext().instanceIdOrNull(), sessionClientId)
+        viewModelScope.launch {
+            val instanceId = activeContext.first().instanceIdOrNull()
+            runCatching { sessionNotesRepository.refreshSessionNotes(instanceId, sessionClientId) }
+                .onFailure { if (it is CancellationException) throw it }
+        }
         viewModelScope.launch {
             orderedSteps.collect { steps ->
                 if (steps.isNotEmpty()) {
@@ -624,56 +706,41 @@ class BenchModeViewModel @AssistedInject constructor(
         val tables = db.cachedMetadataTableDao().getAll().mapNotNull {
             runCatching { json.decodeFromString<MetadataTableDto>(it.payloadJson) }.getOrNull()
         }
-        val editableInstrumentColumn = tables.flatMap { it.columns }
-            .firstOrNull { col ->
-                !col.readonly && !col.hidden &&
-                    (col.name.contains("instrument", ignoreCase = true) ||
-                        col.displayName?.contains("instrument", ignoreCase = true) == true)
-            }
-
-        if (editableInstrumentColumn != null) {
-            val instrumentSpec = instrument?.metadataTableId?.let { tableId ->
-                tables.firstOrNull { it.id == tableId }?.columns
-                    ?.firstOrNull { it.name.contains("instrument", ignoreCase = true) && !it.value.isNullOrBlank() }
-                    ?.value
-            }
-            val resolvedValue = if (!instrumentSpec.isNullOrBlank()) {
-                instrumentSpec
-            } else {
-                val favCandidates = db.favouriteMetadataOptionDao().getAll()
-                    .filterNot { it.pendingDeletion }
-                    .map { BenchFavouriteCandidate(it.name, it.value.orEmpty(), it.displayValue) }
-                val ontologyCandidates = resolveOntologyCandidates(
-                    editableInstrumentColumn.name,
-                    editableInstrumentColumn.ontologyType,
-                    instrumentName
-                )
-                BenchEntityResolver.resolveMetadataValue(
-                    query = instrumentName,
-                    columnName = editableInstrumentColumn.name,
-                    favourites = favCandidates,
-                    ontologyCandidates = ontologyCandidates
-                ).first
-            }
-            val label = editableInstrumentColumn.displayName ?: editableInstrumentColumn.name
-            val mutation = PendingBenchMutation.SetMetadata(
-                columnServerId = editableInstrumentColumn.id,
-                columnLabel = label,
-                value = resolvedValue,
-                transcript = "Scanned $instrumentName"
-            )
-            pendingConfirmation = mutation
-            statusBanner = mutation.promptText
-            audioFeedback.playEarcon(BenchEarconKind.CONFIRM_NEEDED, verbosity)
-            audioFeedback.speak("Scanned $instrumentName. ${mutation.promptText}", verbosity)
-            recordAudit("NFC / QR scan", "Scanned $instrumentName, proposed setting $label to $resolvedValue.")
-        } else {
-            val summary = "Scanned instrument: $instrumentName."
-            statusBanner = summary
-            audioFeedback.playEarcon(BenchEarconKind.CAPTURED, verbosity)
-            audioFeedback.speak(summary, verbosity)
-            recordAudit("NFC / QR scan", summary)
+        val instrumentColumn = valuesTargetColumns(instanceId).firstOrNull { col ->
+            col.name.contains("instrument", ignoreCase = true) ||
+                col.displayName?.contains("instrument", ignoreCase = true) == true
         }
+        val columnName = instrumentColumn?.name ?: "Instrument"
+        val instrumentSpec = instrument?.metadataTableId?.let { tableId ->
+            tables.firstOrNull { it.id == tableId }?.columns
+                ?.firstOrNull { it.name.contains("instrument", ignoreCase = true) && !it.value.isNullOrBlank() }
+                ?.value
+        }
+        val resolvedValue = if (!instrumentSpec.isNullOrBlank()) {
+            instrumentSpec
+        } else {
+            val favCandidates = db.favouriteMetadataOptionDao().getAll()
+                .filterNot { it.pendingDeletion }
+                .map { BenchFavouriteCandidate(it.name, it.value.orEmpty(), it.displayValue) }
+            val ontologyCandidates = resolveOntologyCandidates(columnName, instrumentColumn?.ontologyType, instrumentName)
+            BenchEntityResolver.resolveMetadataValue(
+                query = instrumentName,
+                columnName = columnName,
+                favourites = favCandidates,
+                ontologyCandidates = ontologyCandidates
+            ).first
+        }
+        val mutation = PendingBenchMutation.SetMetadata(
+            columnName = columnName,
+            value = resolvedValue,
+            isNewColumn = instrumentColumn == null,
+            transcript = "Scanned $instrumentName"
+        )
+        pendingConfirmation = mutation
+        statusBanner = mutation.promptText
+        audioFeedback.playEarcon(BenchEarconKind.CONFIRM_NEEDED, verbosity)
+        audioFeedback.speak("Scanned $instrumentName. ${mutation.promptText}", verbosity)
+        recordAudit("NFC / QR scan", "Scanned $instrumentName, proposed setting $columnName to $resolvedValue in $valuesTargetLabel.")
     }
 
     private fun executeBenchActionCard(action: CupcakeBenchAction) {
@@ -752,12 +819,22 @@ class BenchModeViewModel @AssistedInject constructor(
             stepReagents = inputs,
             alreadyReservedByStepReagentId = reservedByStepReagent
         )
+        val stock = BenchUnitConverter.convert(suggestion.quantity, suggestion.unit, stored.reagentUnit)
+        if (stock == null) {
+            reportError(
+                "${stored.reagentName} is stocked in ${stockUnitLabel(stored.reagentUnit)}, so ${PendingBenchMutation.formatQty(suggestion.quantity)} ${suggestion.unit} can't be reserved.",
+                sourceLabel
+            )
+            return
+        }
         val mutation = PendingBenchMutation.DeductReagent(
             storedReagentClientId = stored.clientId,
             reagentName = stored.reagentName,
-            quantity = suggestion.quantity,
-            unit = suggestion.unit,
-            transcript = sourceLabel
+            quantity = stock,
+            unit = stored.reagentUnit,
+            transcript = sourceLabel,
+            spoken = "${PendingBenchMutation.formatQty(suggestion.quantity)} ${suggestion.unit}",
+            stepClientId = currentStep()?.clientId
         )
         pendingConfirmation = mutation
         val currentQty = stored.currentQuantity ?: stored.quantity
@@ -1143,15 +1220,23 @@ class BenchModeViewModel @AssistedInject constructor(
                         )
                     }
                     val match = BenchEntityResolver.bestReagentMatch(cmd.reagentQuery, candidates)
+                    val stock = match?.let { BenchUnitConverter.convert(cmd.quantity, cmd.unit, it.unit) }
                     if (match == null) {
                         reportError("No cached reagent matched \"${cmd.reagentQuery}\".", transcript)
+                    } else if (stock == null) {
+                        reportError(
+                            "${match.name} is stocked in ${stockUnitLabel(match.unit)}, so ${PendingBenchMutation.formatQty(cmd.quantity)} ${cmd.unit} can't be reserved.",
+                            transcript
+                        )
                     } else {
                         val mutation = PendingBenchMutation.DeductReagent(
                             storedReagentClientId = match.clientId,
                             reagentName = match.name,
-                            quantity = cmd.quantity,
-                            unit = cmd.unit,
-                            transcript = transcript
+                            quantity = stock,
+                            unit = match.unit,
+                            transcript = transcript,
+                            spoken = "${PendingBenchMutation.formatQty(cmd.quantity)} ${cmd.unit}",
+                            stepClientId = currentStep()?.clientId
                         )
                         pendingConfirmation = mutation
                         statusBanner = mutation.promptText
@@ -1161,20 +1246,14 @@ class BenchModeViewModel @AssistedInject constructor(
                 }
                 is BenchCommand.SetMetadata -> {
                     val instanceId = activeContext.first().instanceIdOrNull()
-                    if (activeContext.value.locksServerRecords) {
-                        reportError("Metadata from the backup is read-only in this restored copy.", transcript)
+                    if (activeContext.value.locksServerRecords && valuesTarget?.serverId != null) {
+                        reportError("${valuesTargetLabel} is read-only in this restored copy.", transcript)
                         return@launch
                     }
                     val db = databaseProvider.databaseFor(instanceId)
-                    val tables = db.cachedMetadataTableDao().getAll().mapNotNull {
-                        runCatching { json.decodeFromString<MetadataTableDto>(it.payloadJson) }.getOrNull()
-                    }
-                    val colCandidates = tables.flatMap { it.columns }
-                        .filter { !it.readonly && !it.hidden }
-                        .map { BenchMetadataColumnCandidate(it.id, it.name, it.displayName, it.ontologyType) }
-                    val matchedCol = BenchEntityResolver.bestColumnMatch(cmd.columnQuery, colCandidates)
+                    val matchedCol = resolveBenchColumn(instanceId, cmd.columnQuery)
                     if (matchedCol == null) {
-                        reportError("No cached metadata column matched \"${cmd.columnQuery}\".", transcript)
+                        reportError("Say which column the value belongs to.", transcript)
                     } else {
                         val favCandidates = db.favouriteMetadataOptionDao().getAll()
                             .filterNot { it.pendingDeletion }
@@ -1187,9 +1266,9 @@ class BenchModeViewModel @AssistedInject constructor(
                             ontologyCandidates = ontologyCandidates
                         )
                         val mutation = PendingBenchMutation.SetMetadata(
-                            columnServerId = matchedCol.serverId,
-                            columnLabel = matchedCol.displayName ?: matchedCol.name,
+                            columnName = matchedCol.name,
                             value = resolvedVal,
+                            isNewColumn = matchedCol.isNew,
                             transcript = transcript
                         )
                         pendingConfirmation = mutation
@@ -1243,10 +1322,7 @@ class BenchModeViewModel @AssistedInject constructor(
             val instanceId = activeContext.first().instanceIdOrNull()
             val db = databaseProvider.databaseFor(instanceId)
             val storedList = db.storedReagentDao().getAll()
-            val tables = db.cachedMetadataTableDao().getAll().mapNotNull {
-                runCatching { json.decodeFromString<MetadataTableDto>(it.payloadJson) }.getOrNull()
-            }
-            val editableCols = tables.flatMap { it.columns }.filter { !it.readonly && !it.hidden }
+            val editableCols = valuesTargetColumns(instanceId)
             val activeStep = currentStep()
 
             val slmContext = BenchSLMContext(
@@ -1273,18 +1349,23 @@ class BenchModeViewModel @AssistedInject constructor(
 
             for (call in proposal.reagentActions) {
                 val match = BenchEntityResolver.bestReagentMatch(call.reagentQuery, reagentCandidates)
-                if (match != null) {
+                val stock = match?.let { BenchUnitConverter.convert(call.quantity, call.unit, it.unit) }
+                if (match != null && stock == null) {
+                    warnings.add("${match.name} is stocked in ${stockUnitLabel(match.unit)}, so ${PendingBenchMutation.formatQty(call.quantity)} ${call.unit} can't be applied.")
+                } else if (match != null && stock != null) {
                     val verb = if (call.actionType == "add") "Add" else "Reserve"
+                    val amount = PendingBenchMutation.amountLabel("${PendingBenchMutation.formatQty(call.quantity)} ${call.unit}", stock, match.unit)
                     items.add(
                         BenchSLMResolvedItem(
-                            title = "$verb ${PendingBenchMutation.formatQty(call.quantity)} ${call.unit} of ${match.name}",
-                            detail = "Inventory action (${call.actionType})",
+                            title = "$verb $amount of ${match.name}",
+                            detail = if (call.actionType == "add") "Restock inventory" else "Inventory reservation",
                             kind = BenchSLMResolvedActionKind.ReagentAction(
                                 storedReagentClientId = match.clientId,
                                 reagentName = match.name,
-                                quantity = call.quantity,
-                                unit = call.unit,
-                                actionType = call.actionType
+                                quantity = stock,
+                                unit = match.unit,
+                                actionType = call.actionType,
+                                stepClientId = activeStep?.clientId
                             )
                         )
                     )
@@ -1320,38 +1401,42 @@ class BenchModeViewModel @AssistedInject constructor(
                     warnings.add("This step has no preset timer.")
                     continue
                 }
+                val durationLabel = formatTimerLabel(presetDuration)
                 val title = when (timerCall.action) {
                     "stop" -> "Pause step timer"
                     "reset" -> "Reset step timer"
-                    else -> {
-                        val mins = presetDuration / 60
-                        val rem = presetDuration % 60
-                        val durationLabel = if (rem == 0) "${mins}m" else "${mins}m ${rem}s"
-                        "Start step timer ($durationLabel)"
-                    }
+                    else -> "Start step timer ($durationLabel)"
+                }
+                var detail = timerCall.label ?: "Preset step timer"
+                var included = true
+                val spoken = timerCall.durationSeconds
+                if (timerCall.action == "start" && spoken != null && spoken != presetDuration) {
+                    val spokenLabel = formatTimerLabel(spoken)
+                    detail = "You said $spokenLabel; this step's timer is $durationLabel. Tick to start it anyway."
+                    included = false
+                    warnings.add("You said $spokenLabel, but the step timer is $durationLabel, so it isn't started unless you tick it.")
                 }
                 items.add(
                     BenchSLMResolvedItem(
+                        isIncluded = included,
                         title = title,
-                        detail = timerCall.label ?: "Preset step timer",
+                        detail = detail,
                         kind = BenchSLMResolvedActionKind.TimerAction(
                             action = timerCall.action,
-                            label = timerCall.label
+                            label = timerCall.label,
+                            stepClientId = activeStep?.clientId
                         )
                     )
                 )
             }
 
             if (proposal.metadataUpdates.isNotEmpty()) {
-                val colCandidates = editableCols.map {
-                    BenchMetadataColumnCandidate(it.id, it.name, it.displayName, it.ontologyType)
-                }
                 val favCandidates = db.favouriteMetadataOptionDao().getAll()
                     .filterNot { it.pendingDeletion }
                     .map { BenchFavouriteCandidate(it.name, it.value.orEmpty(), it.displayValue) }
 
                 for (update in proposal.metadataUpdates) {
-                    val matchedCol = BenchEntityResolver.bestColumnMatch(update.columnQuery, colCandidates)
+                    val matchedCol = resolveBenchColumn(instanceId, update.columnQuery)
                     if (matchedCol != null) {
                         val ontologyOptions = resolveOntologyCandidates(matchedCol.name, matchedCol.ontologyType, update.valueQuery)
                         val (resolvedVal, sourceLabel) = BenchEntityResolver.resolveMetadataValue(
@@ -1360,21 +1445,19 @@ class BenchModeViewModel @AssistedInject constructor(
                             favourites = favCandidates,
                             ontologyCandidates = ontologyOptions
                         )
-                        val label = matchedCol.displayName ?: matchedCol.name
+                        val label = matchedCol.name + if (matchedCol.isNew) " (new column)" else ""
                         items.add(
                             BenchSLMResolvedItem(
                                 title = "Set $label to $resolvedVal",
-                                detail = sourceLabel,
+                                detail = "$sourceLabel · $valuesTargetLabel",
                                 kind = BenchSLMResolvedActionKind.SetMetadata(
-                                    columnServerId = matchedCol.serverId,
-                                    columnLabel = label,
+                                    columnName = matchedCol.name,
                                     value = resolvedVal,
-                                    sourceLabel = sourceLabel
+                                    sourceLabel = sourceLabel,
+                                    isNewColumn = matchedCol.isNew
                                 )
                             )
                         )
-                    } else {
-                        warnings.add("Metadata column \"${update.columnQuery}\" was not found.")
                     }
                 }
             }
@@ -1426,8 +1509,8 @@ class BenchModeViewModel @AssistedInject constructor(
             when (pending) {
                 is PendingBenchMutation.DeductReagent -> {
                     val stored = reagentRepository.getStoredReagent(instanceId, pending.storedReagentClientId)
-                    val activeStep = orderedSteps.value.getOrNull(currentStepIndex)?.step
-                    val matchedStepReagent = currentStepReagents.firstOrNull { sr ->
+                    val activeStep = stepWithClientId(pending.stepClientId)
+                    val matchedStepReagent = stepReagentsFor(instanceId, activeStep?.clientId).firstOrNull { sr ->
                         (stored?.reagentServerId != null && sr.reagentServerId == stored.reagentServerId) ||
                             sr.reagentName.equals(pending.reagentName, ignoreCase = true)
                     }
@@ -1441,15 +1524,15 @@ class BenchModeViewModel @AssistedInject constructor(
                         stepServerId = activeStep?.serverId,
                         stepReagentServerId = matchedStepReagent?.serverId
                     )
-                    val summary = "Reserved ${pending.quantity} ${pending.unit} of ${pending.reagentName}."
+                    val summary = "Reserved ${PendingBenchMutation.amountLabel(pending.spoken, pending.quantity, pending.unit)} of ${pending.reagentName}."
                     statusBanner = summary
                     audioFeedback.playEarcon(BenchEarconKind.CAPTURED, verbosity)
                     audioFeedback.speak(summary, verbosity)
                     recordAudit(pending.transcript, summary)
                 }
                 is PendingBenchMutation.SetMetadata -> {
-                    val updated = jobRepository.updateMetadataColumnValue(instanceId, pending.columnServerId, pending.value).isSuccess
-                    val summary = if (updated) "Updated ${pending.columnLabel} to ${pending.value}." else "${pending.columnLabel} is read-only in this restored copy."
+                    val summary = recordBenchValue(instanceId, pending.columnName, pending.value)
+                        ?: "${valuesTargetLabel} is read-only in this restored copy."
                     statusBanner = summary
                     audioFeedback.playEarcon(BenchEarconKind.CAPTURED, verbosity)
                     audioFeedback.speak(summary, verbosity)
@@ -1479,7 +1562,8 @@ class BenchModeViewModel @AssistedInject constructor(
                         when (val kind = item.kind) {
                             is BenchSLMResolvedActionKind.ReagentAction -> {
                                 val stored = reagentRepository.getStoredReagent(instanceId, kind.storedReagentClientId)
-                                val matchedStepReagent = currentStepReagents.firstOrNull { sr ->
+                                val boundStep = stepWithClientId(kind.stepClientId)
+                                val matchedStepReagent = stepReagentsFor(instanceId, boundStep?.clientId).firstOrNull { sr ->
                                     (stored?.reagentServerId != null && sr.reagentServerId == stored.reagentServerId) ||
                                         sr.reagentName.equals(kind.reagentName, ignoreCase = true)
                                 }
@@ -1490,7 +1574,7 @@ class BenchModeViewModel @AssistedInject constructor(
                                     quantity = kind.quantity,
                                     notes = "Bench SLM (${batch.engineLabel}): ${batch.transcript}",
                                     sessionServerId = session.value?.serverId,
-                                    stepServerId = activeStep?.serverId,
+                                    stepServerId = boundStep?.serverId,
                                     stepReagentServerId = matchedStepReagent?.serverId
                                 )
                                 val verb = if (kind.actionType == "add") "Added" else "Reserved"
@@ -1515,7 +1599,7 @@ class BenchModeViewModel @AssistedInject constructor(
                                 completedSummaries.add("Added note")
                             }
                             is BenchSLMResolvedActionKind.TimerAction -> {
-                                val step = activeStep
+                                val step = stepWithClientId(kind.stepClientId) ?: activeStep
                                 if (step != null) {
                                     when (kind.action) {
                                         "stop" -> {
@@ -1539,8 +1623,8 @@ class BenchModeViewModel @AssistedInject constructor(
                                 }
                             }
                             is BenchSLMResolvedActionKind.SetMetadata -> {
-                                if (jobRepository.updateMetadataColumnValue(instanceId, kind.columnServerId, kind.value).isSuccess) {
-                                    completedSummaries.add("Set ${kind.columnLabel}")
+                                if (recordBenchValue(instanceId, kind.columnName, kind.value) != null) {
+                                    completedSummaries.add("Set ${kind.columnName}")
                                 }
                             }
                         }
@@ -1614,6 +1698,20 @@ class BenchModeViewModel @AssistedInject constructor(
 
     private fun currentStep(): ProtocolStepEntity? =
         orderedSteps.value.getOrNull(currentStepIndex)?.step
+
+    private fun stepWithClientId(clientId: String?): ProtocolStepEntity? =
+        clientId?.let { id -> orderedSteps.value.firstOrNull { it.step.clientId == id }?.step }
+
+    private suspend fun stepReagentsFor(instanceId: String?, stepClientId: String?): List<StepReagentEntity> {
+        if (stepClientId == null) return emptyList()
+        if (stepClientId == currentStep()?.clientId) return currentStepReagents
+        return protocolRepository.observeStepReagents(instanceId, stepClientId).first()
+    }
+
+    private fun stockUnitLabel(unit: String?): String = unit?.takeIf { it.isNotBlank() } ?: "no unit"
+
+    private fun formatTimerLabel(seconds: Int): String =
+        if (seconds % 60 == 0) "${seconds / 60}m" else "${seconds / 60}m ${seconds % 60}s"
 
     private suspend fun resolveOntologyCandidates(columnName: String, explicitOntologyType: String?, query: String): List<BenchOntologyCandidate> {
         val config = ontologySuggester.resolveOntologyConfig(columnName, explicitOntologyType) ?: return emptyList()

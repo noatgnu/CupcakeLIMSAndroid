@@ -3,6 +3,7 @@ package info.proteo.cupcakelims.data.backup
 import info.proteo.cupcakelims.data.db.InstanceMetadataEntity
 import info.proteo.cupcakelims.metadata.data.CachedMetadataTableEntity
 import info.proteo.cupcakelims.metadata.data.FavouriteMetadataOptionEntity
+import info.proteo.cupcakelims.metadata.data.MetadataTableCacheStore
 import info.proteo.cupcakelims.metadata.data.MetadataTableDto
 import info.proteo.cupcakelims.protocol.data.ProtocolRatingEntity
 import java.util.UUID
@@ -23,6 +24,7 @@ internal data class PortableMetadataTableRecordV1(
     val isPublished: Boolean? = null,
     val canEdit: Boolean,
     val instrumentJobId: String? = null,
+    val sessionAnnotationId: String? = null,
     val columns: List<Column>
 ) {
     @Serializable
@@ -55,6 +57,7 @@ internal data class PortableMetadataTableRecordV1(
         require(
             PortableRecordValuesV1.isLocalId(id) &&
                 instrumentJobId?.let(PortableRecordValuesV1::isLocalId) != false &&
+                sessionAnnotationId?.let(PortableRecordValuesV1::isLocalId) != false &&
                 sourceServerId?.let(PortableRecordValuesV1::isServerId) != false
         ) { "Invalid metadata table ID" }
         require(sampleCount >= 0) { "Invalid metadata sample count" }
@@ -119,6 +122,8 @@ internal data class PortableMetadataTableRecordV1(
                 name = dto.name.orEmpty(),
                 sampleCount = dto.sampleCount,
                 canEdit = dto.canEdit,
+                sessionAnnotationId = MetadataTableCacheStore.sessionAnnotationClientId(entity.cacheKey)
+                    ?.let(PortableRecordValuesV1::canonicalId),
                 columns = cols
             ).also { it.validate() }
         }

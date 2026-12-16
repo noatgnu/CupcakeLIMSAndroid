@@ -371,7 +371,11 @@ internal object NotebookBackupRestore {
                 reagentActions.all { it.storedReagentId in storedReagentIds } &&
                 instrumentJobs.all { it.projectId == null || it.projectId in projectIds } &&
                 instrumentJobAnnotations.all { it.instrumentJobId in instrumentJobIds } &&
-                metadataTables.all { it.instrumentJobId == null || it.instrumentJobId in instrumentJobIds }
+                metadataTables.all { it.instrumentJobId == null || it.instrumentJobId in instrumentJobIds } &&
+                metadataTables.all { table ->
+                    table.sessionAnnotationId == null ||
+                        annotations.any { it.id == table.sessionAnnotationId && it.stepId == null }
+                }
         if (!linksValid) {
             throw RestoreException(Failure.DanglingReference, "Backup contains dangling cross-record references")
         }
@@ -700,7 +704,9 @@ internal object NotebookBackupRestore {
         var nextSyntheticColumnId = -10_000L
         for (table in decoded.metadataTables) {
             val tableId = table.sourceServerId?.toLongOrNull() ?: nextSyntheticTableId--
-            val cacheKey = table.cacheKey ?: MetadataTableCacheStore.tableKey(tableId)
+            val cacheKey = table.sessionAnnotationId?.let(MetadataTableCacheStore::sessionAnnotationKey)
+                ?: table.cacheKey
+                ?: MetadataTableCacheStore.tableKey(tableId)
             val cols = table.columns.map { col ->
                 val colId = col.sourceServerId?.toLongOrNull()
                     ?: col.localTempColumnId?.toLongOrNull()

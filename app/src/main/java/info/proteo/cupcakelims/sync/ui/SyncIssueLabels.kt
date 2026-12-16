@@ -24,6 +24,8 @@ internal fun operationLabel(operationType: String): String =
         OutboxOperationType.DELETE_FAVOURITE_METADATA_OPTION -> "Delete favourite metadata value"
         OutboxOperationType.UPDATE_METADATA_COLUMN_VALUE -> "Update metadata value"
         OutboxOperationType.ADD_METADATA_COLUMN -> "Add metadata column"
+        OutboxOperationType.CREATE_SESSION_TEXT_ANNOTATION -> "Add session note"
+        OutboxOperationType.SET_SESSION_ANNOTATION_METADATA_VALUE -> "Set bench value"
         null -> "Pending change"
     }
 

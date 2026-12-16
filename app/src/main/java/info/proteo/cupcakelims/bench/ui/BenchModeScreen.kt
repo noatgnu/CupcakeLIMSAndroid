@@ -117,6 +117,7 @@ fun BenchModeScreen(
     val steps by viewModel.orderedSteps.collectAsState()
     val annotationsByStep by viewModel.stepAnnotations.collectAsState()
     val timeKeepers by viewModel.timeKeepers.collectAsState()
+    val sessionNotes by viewModel.sessionNotes.collectAsState()
     val isListening by viewModel.speechController.isListening.collectAsState()
     val partialTranscript by viewModel.speechController.partialTranscript.collectAsState()
     val audioLevel by viewModel.speechController.audioLevel.collectAsState()
@@ -325,6 +326,37 @@ fun BenchModeScreen(
                                     viewModel.setBenchSlmEnabled(!benchSlmEnabled)
                                 }
                             )
+                            HorizontalDivider()
+                            DropdownMenuItem(
+                                text = { Text("Values go to: ${viewModel.valuesTargetLabel}") },
+                                enabled = false,
+                                modifier = Modifier.testTag("benchMenuValuesTargetHeader"),
+                                onClick = {}
+                            )
+                            DropdownMenuItem(
+                                text = {
+                                    val label = "Bench values note (create if needed)"
+                                    Text(if (viewModel.valuesTargetClientId == null) "• $label" else label)
+                                },
+                                modifier = Modifier.testTag("benchMenuValuesTargetAutomatic"),
+                                onClick = {
+                                    menuOpen = false
+                                    viewModel.selectValuesTarget(null)
+                                }
+                            )
+                            sessionNotes.forEach { note ->
+                                DropdownMenuItem(
+                                    text = {
+                                        val label = viewModel.noteLabel(note)
+                                        Text(if (viewModel.valuesTargetClientId == note.clientId) "• $label" else label)
+                                    },
+                                    modifier = Modifier.testTag("benchMenuValuesTarget_${note.clientId}"),
+                                    onClick = {
+                                        menuOpen = false
+                                        viewModel.selectValuesTarget(note.clientId)
+                                    }
+                                )
+                            }
                             HorizontalDivider()
                             DropdownMenuItem(
                                 text = { Text("Continuous Scan Stand") },

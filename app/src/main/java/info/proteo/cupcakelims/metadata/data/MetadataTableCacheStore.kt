@@ -31,6 +31,19 @@ class MetadataTableCacheStore @Inject constructor(
         )
     }
 
+    suspend fun replaceTable(instanceId: String?, cacheKey: String, table: MetadataTableDto) {
+        dao(instanceId).upsert(
+            CachedMetadataTableEntity(
+                cacheKey = cacheKey,
+                tableId = table.id,
+                payloadJson = json.encodeToString(table)
+            )
+        )
+    }
+
+    suspend fun allTables(instanceId: String?): List<MetadataTableDto> =
+        dao(instanceId).getAll().mapNotNull { runCatching { json.decodeFromString<MetadataTableDto>(it.payloadJson) }.getOrNull() }
+
     suspend fun loadTable(instanceId: String?, cacheKey: String): MetadataTableDto? {
         val entity = dao(instanceId).getByKey(cacheKey) ?: return null
         return runCatching { json.decodeFromString<MetadataTableDto>(entity.payloadJson) }.getOrNull()
@@ -129,9 +142,13 @@ class MetadataTableCacheStore @Inject constructor(
         const val SCOPE_TABLE = "table"
         const val SCOPE_INSTRUMENT = "instrument"
         const val SCOPE_STORED_REAGENT = "stored_reagent"
+        const val SCOPE_SESSION_ANNOTATION = "session_annotation"
 
         fun tableKey(tableId: Long): String = "$SCOPE_TABLE:$tableId"
         fun instrumentKey(instrumentServerId: Long): String = "$SCOPE_INSTRUMENT:$instrumentServerId"
         fun storedReagentKey(storedReagentServerId: Long): String = "$SCOPE_STORED_REAGENT:$storedReagentServerId"
+        fun sessionAnnotationKey(annotationClientId: String): String = "$SCOPE_SESSION_ANNOTATION:${annotationClientId.lowercase()}"
+        fun sessionAnnotationClientId(cacheKey: String): String? =
+            cacheKey.removePrefix("$SCOPE_SESSION_ANNOTATION:").takeIf { it != cacheKey && it.isNotEmpty() }
     }
 }

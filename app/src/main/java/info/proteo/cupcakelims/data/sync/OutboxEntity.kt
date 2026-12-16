@@ -42,6 +42,9 @@ interface OutboxDao {
     @Query("SELECT COUNT(*) FROM outbox WHERE status = 'rejected'")
     suspend fun countRejected(): Int
 
+    @Query("SELECT COUNT(*) FROM outbox WHERE status != 'rejected' AND relatedClientId = :relatedClientId")
+    suspend fun countPendingFor(relatedClientId: String): Int
+
     @Query("SELECT COUNT(*) FROM outbox WHERE status = 'rejected' AND relatedClientId IN (:clientIds)")
     suspend fun countRejectedFor(clientIds: List<String>): Int
 

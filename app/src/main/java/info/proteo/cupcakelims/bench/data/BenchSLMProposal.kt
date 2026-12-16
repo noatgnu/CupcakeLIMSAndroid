@@ -26,7 +26,8 @@ data class BenchSLMNoteCall(
 @Serializable
 data class BenchSLMTimerCall(
     val action: String,
-    val label: String? = null
+    val label: String? = null,
+    @SerialName("duration_seconds") val durationSeconds: Int? = null
 )
 
 @Serializable
@@ -83,7 +84,8 @@ data class BenchSLMToolProposal(
                 null
             } else {
                 val label = call.label?.trim()?.takeIf { it.isNotEmpty() }
-                BenchSLMTimerCall(action = act, label = label)
+                val duration = if (act == "start") call.durationSeconds?.takeIf { it > 0 } else null
+                BenchSLMTimerCall(action = act, label = label, durationSeconds = duration)
             }
         }
         val validMetadata = metadataUpdates.mapNotNull { call ->
@@ -119,10 +121,10 @@ object BenchSLMProposalCodec {
         """
         You are an offline laboratory notebook parser for Cupcake LIMS Bench Mode.
         Convert a scientist's spoken bench narration into a strict JSON object with these five array keys:
-        - "reagent_actions": [{"reagent_query": string, "quantity": number, "unit": string, "action_type": "reserve" | "add"}]
+        - "reagent_actions": [{"reagent_query": string, "quantity": number, "unit": string, "action_type": "reserve" | "add"}] where "reserve" means the reagent was used, added to the sample or reaction, or taken from stock, and "add" is only for explicitly restocking inventory (e.g. "restocked", "received a new bottle")
         - "variations": [{"text": string}] for deviations from protocol (e.g. "instead of", different volume/time/temp)
         - "notes": [{"text": string}] for observations and measurements (e.g. pH, temperature, appearance)
-        - "timers": [{"action": "start" | "stop" | "reset", "label": string or null}] (controls the active step's preset timer only; never create custom timer durations)
+        - "timers": [{"action": "start" | "stop" | "reset", "label": string or null, "duration_seconds": integer or null}] (controls the active step's preset timer only; never create custom timers; set duration_seconds only to a duration the scientist stated; omit any timer action the scientist said not to do)
         - "metadata_updates": [{"column_query": string, "value_query": string}]
         Return ONLY valid JSON with no prose or markdown fences. Omit nothing stated; invent nothing unstated.
         """.trimIndent()
@@ -323,6 +325,8 @@ object BenchSLMNarrationExtractor {
         ).sanitized()
     }
 
+    fun clauses(text: String): List<String> = splitClauses(text)
+
     private fun splitClauses(text: String): List<String> {
         val normalized = connectorRegex.replace(text, "\n")
         return normalized
@@ -349,6 +353,8 @@ object BenchSLMNarrationExtractor {
     }
 
     private fun extractTimer(clause: String, lower: String): BenchSLMTimerCall? {
+        if (BenchNarrationGuards.timerMention(clause)?.negated == true) return null
+        val spokenDuration = BenchNarrationGuards.durationSeconds(clause)
         if (lower.contains("pause timer") || lower.contains("stop timer") || lower.contains("pausing timer") || lower.contains("stopping timer")) {
             return BenchSLMTimerCall(action = "stop")
         }
@@ -357,11 +363,11 @@ object BenchSLMNarrationExtractor {
         }
         if (startStepTimerRegex.containsMatchIn(clause)) {
             val label = startStepTimerPrefixRegex.replace(clause, "").trim().takeIf { it.isNotEmpty() }
-            return BenchSLMTimerCall(action = "start", label = label)
+            return BenchSLMTimerCall(action = "start", label = label, durationSeconds = spokenDuration)
         }
         val match = timedIncubationRegex.find(clause) ?: return null
         val tail = timerTailPrefixRegex.replace(match.groupValues[1].trim(), "").trim()
         val label = tail.takeIf { it.isNotEmpty() } ?: clause
-        return BenchSLMTimerCall(action = "start", label = label)
+        return BenchSLMTimerCall(action = "start", label = label, durationSeconds = spokenDuration)
     }
 }

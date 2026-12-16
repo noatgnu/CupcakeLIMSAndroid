@@ -151,7 +151,7 @@ internal object NotebookBackupSnapshot {
         }
         val annotations = annotationPairs.map { it.first }
         uniqueIds(annotations.map { it.id })
-        check(annotations.all { it.sessionId in sessionIds && it.stepId in stepIds }) { "Annotation links to a missing record" }
+        check(annotations.all { it.sessionId in sessionIds && (it.stepId == null || it.stepId in stepIds) }) { "Annotation links to a missing record" }
 
         val storageEntities = database.storageLocationDao().getAll()
         val storageIdsByServerId = mutableMapOf<Long, String>()
@@ -213,6 +213,10 @@ internal object NotebookBackupSnapshot {
 
         val metadataTables = database.cachedMetadataTableDao().getAll().map(PortableMetadataTableRecordV1::from)
         uniqueIds(metadataTables.map { it.id })
+        val sessionNoteIds = annotations.filter { it.stepId == null }.map { it.id }.toSet()
+        check(metadataTables.all { it.sessionAnnotationId == null || it.sessionAnnotationId in sessionNoteIds }) {
+            "Metadata table links to a missing session note"
+        }
 
         val favouriteMetadataOptions = database.favouriteMetadataOptionDao().getAll().map { option ->
             PortableFavouriteMetadataOptionRecordV1.from(

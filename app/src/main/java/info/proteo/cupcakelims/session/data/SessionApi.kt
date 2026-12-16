@@ -1,5 +1,6 @@
 package info.proteo.cupcakelims.session.data
 
+import info.proteo.cupcakelims.metadata.data.MetadataTableDto
 import info.proteo.cupcakelims.protocol.data.PaginatedResponse
 import okhttp3.MultipartBody
 import okhttp3.RequestBody
@@ -64,6 +65,45 @@ interface SessionApi {
         @Path("id") id: Long,
         @Body body: UpdateSessionRequest
     ): SessionDto
+
+    @GET("session-annotations/")
+    suspend fun listSessionAnnotations(
+        @Header("Authorization") authorization: String,
+        @Query("session") sessionId: Long
+    ): PaginatedResponse<SessionAnnotationDto>
+
+    @GET
+    suspend fun listSessionAnnotationsPage(
+        @Url url: String,
+        @Header("Authorization") authorization: String
+    ): PaginatedResponse<SessionAnnotationDto>
+
+    @POST("session-annotations/")
+    suspend fun createSessionAnnotation(
+        @Header("Authorization") authorization: String,
+        @Body body: CreateSessionAnnotationRequest
+    ): SessionAnnotationDto
+
+    @GET("session-annotations/{id}/metadata_table/")
+    suspend fun sessionAnnotationMetadataTable(
+        @Header("Authorization") authorization: String,
+        @Path("id") id: Long
+    ): MetadataTableDto
+
+    @POST("session-annotations/{id}/add_metadata_column/")
+    suspend fun addSessionAnnotationColumn(
+        @Header("Authorization") authorization: String,
+        @Path("id") id: Long,
+        @Body body: AddSessionAnnotationColumnRequest
+    ): SessionAnnotationColumnAddedResponse
+
+    @PATCH("session-annotations/{id}/update_column_value/{columnId}/")
+    suspend fun updateSessionAnnotationColumnValue(
+        @Header("Authorization") authorization: String,
+        @Path("id") id: Long,
+        @Path("columnId") columnId: Long,
+        @Body body: SessionAnnotationColumnValueRequest
+    ): SessionAnnotationMessageResponse
 
     @GET("step-annotations/")
     suspend fun listStepAnnotationsForSession(

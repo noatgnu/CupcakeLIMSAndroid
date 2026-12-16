@@ -6,12 +6,16 @@ import info.proteo.cupcakelims.core.storage.KnownInstance
 import info.proteo.cupcakelims.data.db.CupcakeDatabase
 import info.proteo.cupcakelims.data.sync.OutboxEntity
 import info.proteo.cupcakelims.data.sync.OutboxOperationType
+import info.proteo.cupcakelims.metadata.data.CachedMetadataTableEntity
+import info.proteo.cupcakelims.metadata.data.MetadataTableCacheStore
+import info.proteo.cupcakelims.metadata.data.MetadataTableDto
 import info.proteo.cupcakelims.session.data.PendingAnnotationFileStorage
 import java.io.File
 import java.net.URI
 import kotlin.io.encoding.Base64
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.Json
 
 sealed interface ServerIdentityMatch {
     data object ExactMatch : ServerIdentityMatch
@@ -238,7 +242,8 @@ internal object NotebookReconciliation {
     fun relinkableParentType(operation: String, blockedBy: ServerParent): String? {
         val type = OutboxOperationType.entries.firstOrNull { it.wireValue == operation } ?: return null
         return when {
-            (type == OutboxOperationType.CREATE_TEXT_ANNOTATION || type == OutboxOperationType.CREATE_FILE_ANNOTATION) &&
+            (type == OutboxOperationType.CREATE_TEXT_ANNOTATION || type == OutboxOperationType.CREATE_FILE_ANNOTATION ||
+                type == OutboxOperationType.CREATE_SESSION_TEXT_ANNOTATION) &&
                 blockedBy.type == "session" -> "session"
             type == OutboxOperationType.CREATE_JOB && blockedBy.type == "project" -> "project"
             type == OutboxOperationType.CREATE_REAGENT_ACTION && blockedBy.type == "stored_reagent" -> "stored_reagent"
@@ -413,6 +418,11 @@ internal object NotebookReconciliation {
                     val row = column("SELECT sessionClientId, stepClientId FROM step_annotations WHERE clientId = ?", id)
                     add("session", serverId("sessions", row.getOrNull(0)), true)
                     add("step", serverId("protocol_steps", row.getOrNull(1)), false)
+                }
+                OutboxOperationType.CREATE_SESSION_TEXT_ANNOTATION,
+                OutboxOperationType.SET_SESSION_ANNOTATION_METADATA_VALUE -> {
+                    val row = column("SELECT sessionClientId FROM step_annotations WHERE clientId = ?", id)
+                    add("session", serverId("sessions", row.getOrNull(0)), true)
                 }
                 OutboxOperationType.CREATE_STORED_REAGENT ->
                     add("reagent", column("SELECT reagentServerId FROM stored_reagents WHERE clientId = ?", id).firstOrNull()?.toLongOrNull(), false)
@@ -730,6 +740,7 @@ internal object NotebookReconciliation {
                             fileUrl = if (keepRefs) ann.fileUrl else null
                         )
                     )
+                    if (ann.stepClientId.isEmpty()) copyLocalNoteTable(ann.clientId, restoredDb, targetDb)
                     copiedRecords++
                 }
 
@@ -971,5 +982,24 @@ internal object NotebookReconciliation {
             }
             "$scheme://$host$portPart$path"
         }.getOrDefault(trimmed.lowercase())
+    }
+
+    private val noteTableJson = Json { ignoreUnknownKeys = true; encodeDefaults = true }
+
+    private suspend fun copyLocalNoteTable(noteClientId: String, source: CupcakeDatabase, target: CupcakeDatabase) {
+        val key = MetadataTableCacheStore.sessionAnnotationKey(noteClientId)
+        val entity = source.cachedMetadataTableDao().getByKey(key) ?: return
+        val table = runCatching { noteTableJson.decodeFromString<MetadataTableDto>(entity.payloadJson) }.getOrNull() ?: return
+        val existing = target.cachedMetadataTableDao().getAll()
+            .mapNotNull { runCatching { noteTableJson.decodeFromString<MetadataTableDto>(it.payloadJson) }.getOrNull() }
+        val tableId = minOf(existing.minOfOrNull { it.id } ?: 0L, 0L) - 1L
+        var columnId = minOf(existing.flatMap { it.columns }.minOfOrNull { it.id } ?: 0L, 0L) - 1L
+        val columns = table.columns.sortedBy { it.columnPosition }.map { column ->
+            column.copy(id = columnId).also { columnId -= 1 }
+        }
+        val copy = table.copy(id = tableId, columns = columns, canEdit = true, shareToken = null)
+        target.cachedMetadataTableDao().upsert(
+            CachedMetadataTableEntity(cacheKey = key, tableId = tableId, payloadJson = noteTableJson.encodeToString(copy))
+        )
     }
 }

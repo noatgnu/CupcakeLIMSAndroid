@@ -19,6 +19,7 @@ import info.proteo.cupcakelims.labgroup.data.LabGroupEntity
 import info.proteo.cupcakelims.metadata.data.CachedMetadataTableEntity
 import info.proteo.cupcakelims.metadata.data.FavouriteMetadataOptionEntity
 import info.proteo.cupcakelims.metadata.data.MetadataColumnDto
+import info.proteo.cupcakelims.metadata.data.MetadataTableCacheStore
 import info.proteo.cupcakelims.metadata.data.MetadataTableDto
 import info.proteo.cupcakelims.project.data.ProjectEntity
 import info.proteo.cupcakelims.protocol.data.ProtocolEntity
@@ -264,6 +265,91 @@ class NotebookBackupRestoreTest {
             stagedExport?.discard()
             storage.removeContext(sourceContextKey)
             restoredContextKey?.let(storage::removeContext)
+            sourceDb.close()
+            context.deleteDatabase("cupcake-$sourceInstanceId.db")
+            restoreDbDir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun benchValuesTableStaysLinkedToItsSessionNoteThroughBackupAndRestore() = runBlocking {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val sourceInstanceId = "restore-notes-${UUID.randomUUID()}"
+        val provider = CupcakeDatabaseProvider(context)
+        val sourceDb = provider.databaseFor(sourceInstanceId)
+        val restoreDbDir = File(context.cacheDir, "restore-notes-${UUID.randomUUID()}").apply { mkdirs() }
+        var stagedExport: NotebookBackupExport.StagedExport? = null
+        try {
+            sourceDb.instanceMetadataDao().upsert(
+                InstanceMetadataEntity(
+                    id = 0,
+                    currentUserId = 42L,
+                    isStaff = false,
+                    baseUrlString = "https://lab.example.org",
+                    username = "jane.doe",
+                    email = "jane.doe@example.org",
+                    isForceOffline = true
+                )
+            )
+            val sessionId = UUID.randomUUID().toString()
+            val noteId = UUID.randomUUID().toString()
+            sourceDb.sessionDao().upsert(
+                SessionEntity(sessionId, 50L, "Bench Session", true, "active", emptyList(), emptyList(), false, 1_700_000_000_000L, emptyList())
+            )
+            sourceDb.stepAnnotationDao().upsert(
+                StepAnnotationEntity(noteId, null, sessionId, "", "Bench values", "text", null, null, null, false, 0, 1_700_000_001_000L)
+            )
+            val table = MetadataTableDto(
+                id = -1L,
+                name = "Bench values",
+                columns = listOf(MetadataColumnDto(-1L, "pH", "pH", "characteristics", 0, "7.4")),
+                canEdit = true
+            )
+            sourceDb.cachedMetadataTableDao().upsert(
+                CachedMetadataTableEntity(MetadataTableCacheStore.sessionAnnotationKey(noteId), -1L, json.encodeToString(table))
+            )
+            sourceDb.outboxDao().insert(
+                OutboxEntity(
+                    UUID.randomUUID().toString(),
+                    OutboxOperationType.SET_SESSION_ANNOTATION_METADATA_VALUE.wireValue,
+                    noteId,
+                    "{\"columnName\":\"pH\",\"value\":\"7.4\"}",
+                    "pending", 0, null, 1_700_000_002_000L, 1L
+                )
+            )
+
+            stagedExport = NotebookBackupExport.prepareVerified(
+                context = context,
+                database = sourceDb,
+                attachmentContextKey = PendingAnnotationFileStorage.contextKey(sourceInstanceId),
+                allowLegacyAttachmentFallback = false,
+                passphrase = "correct horse battery staple",
+                appVersion = "1.0.0",
+                onStage = {}
+            )
+            val restored = NotebookBackupRestore.restore(
+                context = context,
+                backupFile = stagedExport.archiveFile,
+                passphrase = "correct horse battery staple",
+                databaseDirectory = restoreDbDir
+            )
+            val pausedOp = restored.metadata.pausedPendingOperations.single()
+            assertEquals("setSessionAnnotationMetadataValue", pausedOp.operation)
+            assertEquals(noteId, pausedOp.relatedId)
+
+            val restoredDb = Room.databaseBuilder(context, CupcakeDatabase::class.java, restored.databaseFile.absolutePath).build()
+            try {
+                val note = restoredDb.stepAnnotationDao().getByClientId(noteId)!!
+                assertEquals("", note.stepClientId)
+                val restoredTable = restoredDb.cachedMetadataTableDao().getByKey(MetadataTableCacheStore.sessionAnnotationKey(noteId))!!
+                val dto = json.decodeFromString<MetadataTableDto>(restoredTable.payloadJson)
+                assertTrue(dto.id < 0)
+                assertEquals(listOf("pH" to "7.4"), dto.columns.map { it.name to it.value })
+            } finally {
+                restoredDb.close()
+            }
+        } finally {
+            stagedExport?.discard()
             sourceDb.close()
             context.deleteDatabase("cupcake-$sourceInstanceId.db")
             restoreDbDir.deleteRecursively()
