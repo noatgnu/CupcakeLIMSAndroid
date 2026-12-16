@@ -192,7 +192,10 @@ fun StorageLocationScreen(
                         Icon(Icons.Outlined.CreateNewFolder, contentDescription = "New location")
                     }
                     viewModel.parentServerId?.let { parent ->
-                        IconButton(onClick = { onCreateReagent(parent, null) }) {
+                        IconButton(
+                            onClick = { onCreateReagent(parent, null) },
+                            modifier = Modifier.tutorialAnchor("storage.addReagent")
+                        ) {
                             Icon(Icons.Outlined.Science, contentDescription = "Add reagent")
                         }
                         Box {

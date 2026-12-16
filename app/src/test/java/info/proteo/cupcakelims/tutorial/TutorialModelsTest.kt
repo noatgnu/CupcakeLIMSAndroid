@@ -19,22 +19,31 @@ class TutorialModelsTest {
     }
 
     @Test
-    fun parsesAllFourBundledTutorialJsonFiles() {
+    fun parsesAllEightBundledTutorialJsonFiles() {
         val tutorials = TutorialCatalog.decodeIndex(assetTutorialFile("index").readText()).tutorials.map { id ->
             TutorialCatalog.decode(assetTutorialFile(id).readText())
         }
         assertEquals(
-            listOf("run-a-session", "use-a-reagent", "project-and-job", "template-reagents"),
+            listOf(
+                "run-a-session",
+                "use-a-reagent",
+                "project-and-job",
+                "template-reagents",
+                "author-a-protocol",
+                "bench-mode",
+                "lab-annotations",
+                "manage-inventory"
+            ),
             tutorials.map { it.id }
         )
-        assertEquals(8, tutorials[0].steps.size)
-        assertEquals(5, tutorials[1].steps.size)
-        assertEquals(5, tutorials[2].steps.size)
-        assertEquals(6, tutorials[3].steps.size)
+        assertEquals(listOf(8, 5, 5, 6, 5, 5, 5, 6), tutorials.map { it.steps.size })
         assertEquals("tab.storage", tutorials[1].steps.first().resolvedAnchor)
         assertEquals("more.projects", tutorials[2].steps.first().resolvedAnchor)
         assertTrue(tutorials[2].steps.last().completion is TutorialCompletion.Manual)
         assertTrue(tutorials[3].steps.last().completion is TutorialCompletion.Manual)
+        assertTrue(tutorials[5].steps.last().completion is TutorialCompletion.Manual)
+        assertTrue(tutorials[6].steps.last().completion is TutorialCompletion.Manual)
+        assertTrue(tutorials[7].steps.last().completion is TutorialCompletion.Manual)
     }
 
     @Test(expected = TutorialDecodeException::class)

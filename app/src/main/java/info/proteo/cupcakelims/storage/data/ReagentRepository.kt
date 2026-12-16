@@ -1,6 +1,7 @@
 package info.proteo.cupcakelims.storage.data
 
 import info.proteo.cupcakelims.data.backup.RestoredNotebookSummary
+import info.proteo.cupcakelims.data.backup.TutorialNotebook
 import info.proteo.cupcakelims.access.data.UserDto
 import info.proteo.cupcakelims.core.network.ApiClientProvider
 import info.proteo.cupcakelims.core.network.ApiError
@@ -165,6 +166,29 @@ class ReagentRepository @Inject constructor(
     ): Result<Unit> {
         val baseUrl = resolveBaseUrl(instanceId)
         val auth = authHeader(instanceId)
+        if (TutorialNotebook.isTutorialKey(instanceId)) {
+            val localEntity = StoredReagentEntity(
+                clientId = UUID.randomUUID().toString(),
+                storageLocationServerId = locationServerId,
+                reagentServerId = null,
+                reagentName = name,
+                reagentUnit = unit,
+                quantity = quantity,
+                currentQuantity = quantity,
+                molecularWeight = molecularWeight,
+                notes = notes,
+                barcode = barcode,
+                shareable = shareable,
+                accessAll = if (shareable) accessAll else false,
+                pngBase64 = pngBase64,
+                expirationDate = expirationDate,
+                lowStockThreshold = lowStockThreshold,
+                notifyOnLowStock = notifyOnLowStock,
+                createdAt = System.currentTimeMillis()
+            )
+            storedReagentDao(instanceId).upsert(localEntity)
+            return Result.success(Unit)
+        }
         if (baseUrl == null || auth == null) return Result.failure(ApiError.Transport(IOException("Not signed in")))
 
         val reagentId = resolveReagent(baseUrl, auth, name, unit).getOrElse { return Result.failure(it) }

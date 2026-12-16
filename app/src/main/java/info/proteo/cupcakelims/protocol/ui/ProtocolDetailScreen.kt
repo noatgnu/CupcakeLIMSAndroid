@@ -82,7 +82,10 @@ fun ProtocolDetailScreen(
                     }
                 },
                 actions = {
-                    IconButton(onClick = viewModel::openAddSectionDialog) {
+                    IconButton(
+                        onClick = viewModel::openAddSectionDialog,
+                        modifier = Modifier.tutorialAnchor("protocol.addSection")
+                    ) {
                         Icon(Icons.Outlined.Add, contentDescription = "Add section")
                     }
                     val protocolLocked = !isEditableInContext(protocolWithSections?.protocol?.serverId)

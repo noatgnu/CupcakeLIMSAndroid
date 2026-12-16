@@ -151,6 +151,7 @@ object TutorialCompletionEvaluator {
                 put("currentQuantity", FieldLookup.Scalar(TutorialFieldValue.NumberValue(row.currentQuantity ?: row.quantity)))
                 put("reagentName", FieldLookup.Scalar(TutorialFieldValue.StringValue(row.reagentName)))
                 put("reagentUnit", FieldLookup.Scalar(TutorialFieldValue.StringValue(row.reagentUnit)))
+                put("storageLocationServerId", FieldLookup.Scalar(TutorialFieldValue.StringValue(row.storageLocationServerId.toString())))
             }
         }
         "projects" -> database.projectDao().all().map { row ->
@@ -173,6 +174,22 @@ object TutorialCompletionEvaluator {
                 }
             }
         }
+        "protocols" -> database.protocolDao().all().map { row ->
+            mapOf(
+                "id" to FieldLookup.Scalar(TutorialFieldValue.StringValue(row.clientId.lowercase())),
+                "title" to FieldLookup.Scalar(TutorialFieldValue.StringValue(row.protocolTitle)),
+                "isLocallyAuthored" to FieldLookup.Scalar(TutorialFieldValue.BoolValue(row.isLocallyAuthored))
+            )
+        }
+        "sections" -> database.protocolSectionDao().all().map { row ->
+            buildMap {
+                put("id", FieldLookup.Scalar(TutorialFieldValue.StringValue(row.clientId.lowercase())))
+                put("protocolId", FieldLookup.Scalar(TutorialFieldValue.StringValue(row.protocolClientId.lowercase())))
+                row.sectionDescription?.let {
+                    put("description", FieldLookup.Scalar(TutorialFieldValue.StringValue(it)))
+                }
+            }
+        }
         "step_reagents" -> database.stepReagentDao().all().map { row ->
             mapOf(
                 "id" to FieldLookup.Scalar(TutorialFieldValue.StringValue(row.clientId.lowercase())),
@@ -183,13 +200,17 @@ object TutorialCompletionEvaluator {
             )
         }
         "steps" -> database.protocolStepDao().all().map { row ->
-            mapOf(
-                "id" to FieldLookup.Scalar(TutorialFieldValue.StringValue(row.clientId.lowercase())),
-                "sectionId" to FieldLookup.Scalar(TutorialFieldValue.StringValue(row.sectionClientId.lowercase())),
-                "hasReagentToken" to FieldLookup.Scalar(
-                    TutorialFieldValue.BoolValue(reagentTokenRegex.containsMatchIn(row.stepDescription))
+            buildMap {
+                put("id", FieldLookup.Scalar(TutorialFieldValue.StringValue(row.clientId.lowercase())))
+                put("sectionId", FieldLookup.Scalar(TutorialFieldValue.StringValue(row.sectionClientId.lowercase())))
+                row.stepDuration?.takeIf { it > 0 }?.let {
+                    put("durationSeconds", FieldLookup.Scalar(TutorialFieldValue.NumberValue(it.toDouble())))
+                }
+                put(
+                    "hasReagentToken",
+                    FieldLookup.Scalar(TutorialFieldValue.BoolValue(reagentTokenRegex.containsMatchIn(row.stepDescription)))
                 )
-            )
+            }
         }
         else -> emptyList()
     }

@@ -97,6 +97,8 @@ import info.proteo.cupcakelims.storage.data.benchInterruptionDescription
 import info.proteo.cupcakelims.storage.ui.BindBarcodeDialog
 import info.proteo.cupcakelims.storage.ui.ContinuousScanStandDialog
 import info.proteo.cupcakelims.storage.ui.QRLabelExportDialog
+import info.proteo.cupcakelims.tutorial.ui.TutorialScreenEffect
+import info.proteo.cupcakelims.tutorial.ui.tutorialAnchor
 import info.proteo.cupcakelims.ui.text.StepTemplateRenderer
 import kotlinx.coroutines.launch
 import java.io.File
@@ -133,6 +135,8 @@ fun BenchModeScreen(
     val pendingBenchModeInterruption by viewModel.pendingBenchModeInterruption.collectAsState()
     val bleConnectionState by viewModel.bleController.connectionState.collectAsState()
     val bleLatestReadings by viewModel.bleController.latestReadings.collectAsState()
+
+    TutorialScreenEffect("benchMode:${sessionClientId.lowercase()}")
 
     LaunchedEffect(sessionClientId, viewModel.currentStepIndex) {
         viewModel.syncToWearWatch()
@@ -655,7 +659,10 @@ fun BenchModeScreen(
                     OutlinedTextField(
                         value = viewModel.manualCommandText,
                         onValueChange = viewModel::onManualCommandChange,
-                        modifier = Modifier.weight(1f).testTag("benchCommandField"),
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("benchCommandField")
+                            .tutorialAnchor("bench.commandField", setTestTag = false),
                         singleLine = true,
                         placeholder = { Text("Command (e.g. \"Start timer\", \"Note: ...\")") }
                     )
@@ -707,7 +714,10 @@ fun BenchModeScreen(
                         OutlinedTextField(
                             value = viewModel.manualCommandText,
                             onValueChange = viewModel::onManualCommandChange,
-                            modifier = Modifier.weight(1f).testTag("benchCommandField"),
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("benchCommandField")
+                                .tutorialAnchor("bench.commandField", setTestTag = false),
                             singleLine = true,
                             placeholder = { Text("Command (e.g. \"Start timer\", \"Note: ...\")") }
                         )
@@ -925,7 +935,11 @@ private fun BenchStepHeader(
             OutlinedButton(onClick = onPrevious, enabled = stepIndex > 0) {
                 Icon(Icons.AutoMirrored.Outlined.KeyboardArrowLeft, contentDescription = "Previous step")
             }
-            OutlinedButton(onClick = onNext, enabled = stepIndex < totalSteps - 1) {
+            OutlinedButton(
+                onClick = onNext,
+                enabled = stepIndex < totalSteps - 1,
+                modifier = Modifier.tutorialAnchor("bench.nextStep")
+            ) {
                 Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, contentDescription = "Next step")
             }
         }

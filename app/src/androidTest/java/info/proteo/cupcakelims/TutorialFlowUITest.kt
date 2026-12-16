@@ -6,6 +6,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
@@ -211,7 +212,7 @@ class TutorialFlowUITest {
         assertEquals(NotebookCounts(1, 0, 0, 0, 0, 0), beforeCounts)
 
         openTutorialsFromSettings()
-        composeRule.onNodeWithTag("tutorialStartButton_use-a-reagent").await().performClick()
+        startTutorial("use-a-reagent")
 
         awaitStepTitle("Open storage")
         composeRule.onNodeWithTag("tab.storage").await().performClick()
@@ -310,7 +311,7 @@ class TutorialFlowUITest {
         composeRule.onNodeWithText("Edit step").await().performClick()
         composeRule.onNodeWithContentDescription("insertReagentTokenButton").await().performClick()
         composeRule.onNodeWithContentDescription("reagentTokenOption_Quantity").await().performClick()
-        Espresso.closeSoftKeyboard()
+        dismissKeyboardIfOpen()
         composeRule.onNodeWithText("Save").await().performClick()
 
         awaitStepTitle("Dynamic badges across Cupcake")
@@ -321,7 +322,191 @@ class TutorialFlowUITest {
 
         assertReturnedToStandalone(beforeCounts)
         openTutorialsFromSettings()
-        composeRule.onNodeWithTag("tutorialStatus_template-reagents").await().performScrollTo().assertTextEquals("Completed")
+        assertTutorialCompleted("template-reagents")
+    }
+
+    @Test
+    fun authorAProtocolTutorialEndToEnd() {
+        val beforeCounts = captureStandaloneCounts()
+        assertEquals(NotebookCounts(1, 0, 0, 0, 0, 0), beforeCounts)
+
+        openTutorialsFromSettings()
+        startTutorial("author-a-protocol")
+
+        awaitStepTitle("Create a new protocol")
+        composeRule.onNodeWithTag("newProtocolButton").await().performClick()
+        composeRule.onNode(hasSetTextAction() and hasText("Title")).await().performTextInput("Buffer Preparation")
+        Espresso.closeSoftKeyboard()
+        composeRule.onNodeWithText("Create").await().performClick()
+
+        awaitStepTitle("Add a section")
+        composeRule.onNode(hasText("Buffer Preparation") and !hasTestTag("tutorialStepBody")).await().performClick()
+        composeRule.onNodeWithTag("protocol.addSection").await().performClick()
+        composeRule.onNode(hasSetTextAction() and hasText("Description")).await().performTextInput("Prepare buffer")
+        Espresso.closeSoftKeyboard()
+        composeRule.onNodeWithText("Add").await().performClick()
+
+        awaitStepTitle("Add a timed step")
+        composeRule.onNode(hasText("Prepare buffer") and !hasTestTag("tutorialStepBody")).await().performClick()
+        composeRule.onNodeWithTag("section.addStep").await().performClick()
+        composeRule.onNode(hasSetTextAction() and hasText("Description")).await().performTextInput("Dissolve Tris in water")
+        composeRule.onNode(hasSetTextAction() and hasText("Minutes (optional)")).await().performTextInput("15")
+        Espresso.closeSoftKeyboard()
+        composeRule.onNodeWithText("Add").await().performClick()
+
+        awaitStepTitle("Attach a reagent to the step")
+        composeRule.onNodeWithContentDescription("Step actions").await().performClick()
+        composeRule.onNodeWithText("Attach reagent").await().performClick()
+        composeRule.onNodeWithContentDescription("reagentNameField").await().performTextInput("Tris")
+        composeRule.onNode(hasSetTextAction() and hasText("Unit")).await().performTextInput("g")
+        composeRule.onNode(hasSetTextAction() and hasText("Quantity")).await().performTextInput("12")
+        Espresso.closeSoftKeyboard()
+        composeRule.onNodeWithContentDescription("attachReagentButton").await().performClick()
+
+        composeRule.onNodeWithTag("tutorialCompleteTitle").await().assertIsDisplayed()
+        composeRule.onNodeWithTag("tutorialFinishBackToNotebookButton").await().performClick()
+
+        assertReturnedToStandalone(beforeCounts)
+        openTutorialsFromSettings()
+        assertTutorialCompleted("author-a-protocol")
+    }
+
+    @Test
+    fun benchModeTutorialEndToEnd() {
+        val beforeCounts = captureStandaloneCounts()
+        assertEquals(NotebookCounts(1, 0, 0, 0, 0, 0), beforeCounts)
+
+        openTutorialsFromSettings()
+        startTutorial("bench-mode")
+
+        awaitStepTitle("Open Rab10 Prep, Batch 12")
+        composeRule.waitUntil(15_000) {
+            composeRule.onAllNodesWithTag("tutorialStartButton_run-a-session").fetchSemanticsNodes().isEmpty()
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("tab.sessions").await().performClick()
+        composeRule.onNode(hasText(SEEDED_SESSION_NAME) and !hasTestTag("tutorialStepBody")).await().performClick()
+
+        awaitStepTitle("Open Bench Mode")
+        composeRule.onNodeWithTag("session.openBenchMode").await().performClick()
+
+        awaitStepTitle("Log a note by command")
+        composeRule.onNodeWithTag("benchCommandField").await().performTextInput("note Culture looks clear")
+        Espresso.closeSoftKeyboard()
+        composeRule.onNodeWithText("Run").await().performClick()
+
+        awaitStepTitle("Advance and start the timer")
+        composeRule.onNodeWithTag("bench.nextStep").await().performClick()
+        composeRule.onNodeWithText("Resume").await().performClick()
+
+        awaitStepTitle("Sensors, OCR, and wearables")
+        composeRule.onNodeWithTag("tutorialNextButton").await().performClick()
+
+        composeRule.onNodeWithTag("tutorialCompleteTitle").await().assertIsDisplayed()
+        composeRule.onNodeWithTag("tutorialFinishBackToNotebookButton").await().performClick()
+
+        assertReturnedToStandalone(beforeCounts)
+        openTutorialsFromSettings()
+        assertTutorialCompleted("bench-mode")
+    }
+
+    @Test
+    fun labAnnotationsTutorialEndToEnd() {
+        val beforeCounts = captureStandaloneCounts()
+        assertEquals(NotebookCounts(1, 0, 0, 0, 0, 0), beforeCounts)
+
+        openTutorialsFromSettings()
+        startTutorial("lab-annotations")
+
+        awaitStepTitle("Open Rab10 Prep, Batch 12")
+        composeRule.waitUntil(15_000) {
+            composeRule.onAllNodesWithTag("tutorialStartButton_run-a-session").fetchSemanticsNodes().isEmpty()
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("tab.sessions").await().performClick()
+        composeRule.onNode(hasText(SEEDED_SESSION_NAME) and !hasTestTag("tutorialStepBody")).await().performClick()
+
+        awaitStepTitle("Save a Calculator annotation")
+        composeRule.onNodeWithTag("session.addTextNote").await().performClick()
+        composeRule.onNodeWithText("Calculator").await().performClick()
+        composeRule.onNodeWithText("3").await().performClick()
+        composeRule.onNodeWithText("×").await().performClick()
+        composeRule.onNodeWithText("2").await().performClick()
+        composeRule.onNodeWithText("=").await().performClick()
+        composeRule.onNodeWithText("Save").await().performClick()
+
+        awaitStepTitle("Save a Molarity calculation")
+        composeRule.onNodeWithTag("session.addTextNote").await().performClick()
+        composeRule.onNodeWithText("Molarity calculator").await().performClick()
+        composeRule.onNode(hasSetTextAction() and hasText("Concentration")).await().performTextInput("50")
+        composeRule.onNode(hasSetTextAction() and hasText("Volume")).await().performTextInput("100")
+        composeRule.onNode(hasSetTextAction() and hasText("Molecular Weight (g/mol)")).await().performTextInput("121.14")
+        Espresso.closeSoftKeyboard()
+        composeRule.onNodeWithText("Calculate").await().performScrollTo().performClick()
+        composeRule.onNodeWithText("Save").await().performClick()
+
+        awaitStepTitle("Scratch a note for the audit trail")
+        composeRule.onNodeWithTag("annotationActions_$SEEDED_TEXT_ANNOTATION_ID")
+            .await()
+            .performScrollTo()
+            .performClick()
+        composeRule.onNodeWithText("Scratch").await().performClick()
+
+        awaitStepTitle("Complete experimental records")
+        composeRule.onNodeWithTag("tutorialNextButton").await().performClick()
+
+        composeRule.onNodeWithTag("tutorialCompleteTitle").await().assertIsDisplayed()
+        composeRule.onNodeWithTag("tutorialFinishBackToNotebookButton").await().performClick()
+
+        assertReturnedToStandalone(beforeCounts)
+        openTutorialsFromSettings()
+        assertTutorialCompleted("lab-annotations")
+    }
+
+    @Test
+    fun manageInventoryTutorialEndToEnd() {
+        val beforeCounts = captureStandaloneCounts()
+        assertEquals(NotebookCounts(1, 0, 0, 0, 0, 0), beforeCounts)
+
+        openTutorialsFromSettings()
+        startTutorial("manage-inventory")
+
+        awaitStepTitle("Open storage")
+        composeRule.waitUntil(15_000) {
+            composeRule.onAllNodesWithTag("tutorialStartButton_run-a-session").fetchSemanticsNodes().isEmpty()
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("tab.storage").await().performClick()
+
+        awaitStepTitle("Open Cold Room Shelf A")
+        composeRule.onNodeWithTag("storage.location.900000001").await().performClick()
+
+        awaitStepTitle("Add a new stored reagent")
+        composeRule.onNodeWithTag("storage.addReagent").await().performClick()
+        composeRule.onNode(hasSetTextAction() and hasText("Reagent Name")).await().performTextInput("Imidazole")
+        composeRule.onNode(hasSetTextAction() and hasText("Quantity")).await().performTextInput("250")
+        Espresso.closeSoftKeyboard()
+        composeRule.onNodeWithText("Add").await().performScrollTo().performClick()
+
+        awaitStepTitle("Open LB Broth Medium")
+        composeRule.onNodeWithTag("storage.reagent.$LB_BROTH_REAGENT_ID").await().performClick()
+
+        awaitStepTitle("Record an Add restock action")
+        composeRule.onNodeWithTag("reagent.recordAction").await().performScrollTo().performClick()
+        composeRule.onNode(hasText("Add") and hasClickAction()).await().performClick()
+        composeRule.onNode(hasSetTextAction() and hasText("Quantity")).await().performTextInput("100")
+        Espresso.closeSoftKeyboard()
+        composeRule.onNodeWithText("Save").await().performClick()
+
+        awaitStepTitle("Barcodes, QR labels, and alerts")
+        composeRule.onNodeWithTag("tutorialNextButton").await().performClick()
+
+        composeRule.onNodeWithTag("tutorialCompleteTitle").await().assertIsDisplayed()
+        composeRule.onNodeWithTag("tutorialFinishBackToNotebookButton").await().performClick()
+
+        assertReturnedToStandalone(beforeCounts)
+        openTutorialsFromSettings()
+        assertTutorialCompleted("manage-inventory")
     }
 
     @Test
@@ -378,6 +563,25 @@ class TutorialFlowUITest {
 
         awaitStepTitle("Next steps with a server")
         composeRule.onNodeWithTag("tutorialNextButton").await().performClick()
+    }
+
+    private fun startTutorial(id: String) {
+        composeRule.onNode(hasScrollAction()).await().performScrollToNode(hasTestTag("tutorialStartButton_$id"))
+        composeRule.onNodeWithTag("tutorialStartButton_$id").await().performClick()
+        composeRule.waitUntil(15_000) {
+            composeRule.onAllNodesWithTag("tutorialStartButton_run-a-session").fetchSemanticsNodes().isEmpty()
+        }
+        composeRule.waitForIdle()
+    }
+
+    private fun dismissKeyboardIfOpen() {
+        runCatching { Espresso.closeSoftKeyboard() }
+        composeRule.waitForIdle()
+    }
+
+    private fun assertTutorialCompleted(id: String) {
+        composeRule.onNode(hasScrollAction()).await().performScrollToNode(hasTestTag("tutorialStatus_$id"))
+        composeRule.onNodeWithTag("tutorialStatus_$id").await().assertTextEquals("Completed")
     }
 
     private fun openTutorialsFromSettings() {
@@ -468,6 +672,8 @@ class TutorialFlowUITest {
         private const val TIMED_STEP_ID = "11111111-0002-4000-8000-000000010002"
         private const val SEEDED_SESSION_NAME = "Rab10 Prep, Batch 12"
         private const val KANAMYCIN_REAGENT_ID = "22222222-0001-4000-8000-000000000002"
+        private const val LB_BROTH_REAGENT_ID = "22222222-0001-4000-8000-000000000001"
+        private const val SEEDED_TEXT_ANNOTATION_ID = "33333333-0001-4000-8000-000000000001"
         private const val SEEDED_PROJECT_ID = "44444444-0000-4000-8000-000000000001"
         private const val SEEDED_PROJECT_NAME = "Rab10 Structural Studies"
         private const val PHOSPHORYLATION_SECTION_ID = "11111111-0001-4000-8000-000000000002"

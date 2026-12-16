@@ -156,7 +156,10 @@ fun SectionDetailScreen(
             }
             Button(
                 onClick = viewModel::openAddStepDialog,
-                modifier = Modifier.fillMaxWidth().padding(16.dp)
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(16.dp)
+                    .tutorialAnchor("section.addStep")
             ) {
                 Text("Add Step")
             }

@@ -147,7 +147,10 @@ fun SessionDetailScreen(
                 },
                 actions = {
                     if (protocolsWithSections.isNotEmpty()) {
-                        IconButton(onClick = onOpenBenchMode) {
+                        IconButton(
+                            onClick = onOpenBenchMode,
+                            modifier = Modifier.tutorialAnchor("session.openBenchMode")
+                        ) {
                             Icon(Icons.Outlined.Mic, contentDescription = "Bench Mode")
                         }
                     }
@@ -685,7 +688,10 @@ private fun StepAnnotationRow(
         trailingContent = {
             var menuOpen by remember { mutableStateOf(false) }
             Box {
-                IconButton(onClick = { menuOpen = true }) {
+                IconButton(
+                    onClick = { menuOpen = true },
+                    modifier = Modifier.testTag("annotationActions_${annotation.clientId.lowercase()}")
+                ) {
                     Icon(Icons.Outlined.MoreVert, contentDescription = "Annotation actions")
                 }
                 DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {

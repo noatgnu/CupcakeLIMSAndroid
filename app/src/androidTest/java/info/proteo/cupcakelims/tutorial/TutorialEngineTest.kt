@@ -22,6 +22,8 @@ import info.proteo.cupcakelims.protocol.data.StepReagentEntity
 import info.proteo.cupcakelims.session.data.PendingAnnotationFileStorage
 import info.proteo.cupcakelims.session.data.SessionEntity
 import info.proteo.cupcakelims.session.data.TimeKeeperEntity
+import info.proteo.cupcakelims.storage.data.StorageLocationEntity
+import info.proteo.cupcakelims.storage.data.StoredReagentEntity
 import info.proteo.cupcakelims.tutorial.data.TutorialCatalog
 import info.proteo.cupcakelims.tutorial.data.TutorialCompletion
 import info.proteo.cupcakelims.tutorial.data.TutorialCompletionEvaluator
@@ -96,10 +98,19 @@ class TutorialEngineTest {
     }
 
     @Test
-    fun loadsAllFourBundledTutorialsFromAssets() {
+    fun loadsAllEightBundledTutorialsFromAssets() {
         val tutorials = TutorialCatalog.loadBundled(context)
         assertEquals(
-            listOf("run-a-session", "use-a-reagent", "project-and-job", "template-reagents"),
+            listOf(
+                "run-a-session",
+                "use-a-reagent",
+                "project-and-job",
+                "template-reagents",
+                "author-a-protocol",
+                "bench-mode",
+                "lab-annotations",
+                "manage-inventory"
+            ),
             tutorials.map { it.id }
         )
     }
@@ -266,6 +277,61 @@ class TutorialEngineTest {
                 )
             )
             assertTrue(TutorialCompletionEvaluator.isComplete(tokenCompletion, emptySet(), null, db))
+
+            assertTrue(
+                TutorialCompletionEvaluator.isComplete(
+                    TutorialCompletion.RecordExists("protocols", mapOf("title" to TutorialPredicate.Equals(TutorialFieldValue.StringValue("Rab10")))),
+                    emptySet(),
+                    null,
+                    db
+                )
+            )
+            assertTrue(
+                TutorialCompletionEvaluator.isComplete(
+                    TutorialCompletion.RecordExists("sections", mapOf("protocolId" to TutorialPredicate.Equals(TutorialFieldValue.StringValue(protoId)))),
+                    emptySet(),
+                    null,
+                    db
+                )
+            )
+            val timedStepCompletion = TutorialCompletion.RecordExists(
+                "steps",
+                mapOf("durationSeconds" to TutorialPredicate.NotNull(true))
+            )
+            assertFalse(TutorialCompletionEvaluator.isComplete(timedStepCompletion, emptySet(), null, db))
+            db.protocolStepDao().upsert(
+                ProtocolStepEntity(
+                    clientId = templateStepId,
+                    sectionClientId = secId,
+                    stepDescription = "<p>Timed</p>",
+                    stepDuration = 900
+                )
+            )
+            assertTrue(TutorialCompletionEvaluator.isComplete(timedStepCompletion, emptySet(), null, db))
+
+            db.storageLocationDao().upsert(StorageLocationEntity(serverId = 900000001L, name = "Cold Room Shelf A", objectType = "shelf"))
+            db.storedReagentDao().upsert(
+                StoredReagentEntity(
+                    clientId = UUID.randomUUID().toString(),
+                    storageLocationServerId = 900000001L,
+                    reagentName = "Imidazole",
+                    reagentUnit = "g",
+                    quantity = 250.0,
+                    currentQuantity = 250.0,
+                    createdAt = 1L
+                )
+            )
+            assertTrue(
+                TutorialCompletionEvaluator.isComplete(
+                    TutorialCompletion.RecordExists(
+                        "stored_reagents",
+                        mapOf("storageLocationServerId" to TutorialPredicate.Equals(TutorialFieldValue.StringValue("900000001")))
+                    ),
+                    emptySet(),
+                    null,
+                    db
+                )
+            )
 
             assertFalse(TutorialCompletionEvaluator.isComplete(TutorialCompletion.Manual, emptySet(), null, db))
         } finally {

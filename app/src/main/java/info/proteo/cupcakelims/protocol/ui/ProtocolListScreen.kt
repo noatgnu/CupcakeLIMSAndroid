@@ -89,7 +89,12 @@ fun ProtocolListScreen(
                             onClick = { showImportMenu = false; onBrowseProtocolsIO() }
                         )
                     }
-                    IconButton(onClick = onCreateProtocol, modifier = Modifier.testTag("newProtocolButton")) {
+                    IconButton(
+                        onClick = onCreateProtocol,
+                        modifier = Modifier
+                            .testTag("newProtocolButton")
+                            .tutorialAnchor("protocols.newProtocol", setTestTag = false)
+                    ) {
                         Icon(Icons.Outlined.Add, contentDescription = "New protocol")
                     }
                     if (isSignedIn) {

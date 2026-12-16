@@ -15,6 +15,9 @@ interface ProtocolDao {
     @Query("SELECT * FROM protocols ORDER BY createdAt DESC")
     fun observeAll(): Flow<List<ProtocolEntity>>
 
+    @Query("SELECT * FROM protocols")
+    suspend fun all(): List<ProtocolEntity>
+
     @Query("SELECT * FROM protocols WHERE clientId = :clientId")
     suspend fun getByClientId(clientId: String): ProtocolEntity?
 
@@ -41,6 +44,12 @@ interface ProtocolDao {
 
 @Dao
 interface ProtocolSectionDao {
+    @Query("SELECT * FROM protocol_sections")
+    suspend fun all(): List<ProtocolSectionEntity>
+
+    @Query("SELECT * FROM protocol_sections")
+    fun observeAll(): Flow<List<ProtocolSectionEntity>>
+
     @Query("SELECT * FROM protocol_sections WHERE clientId = :clientId")
     suspend fun getByClientId(clientId: String): ProtocolSectionEntity?
 
