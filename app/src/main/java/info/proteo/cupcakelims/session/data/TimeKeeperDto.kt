@@ -10,7 +10,9 @@ data class TimeKeeperDto(
     val started: Boolean = false,
     val startTime: String? = null,
     val currentDuration: Int? = null,
-    val originalDuration: Int? = null
+    val originalDuration: Int? = null,
+    val user: Long? = null,
+    val userUsername: String? = null
 )
 
 @Serializable

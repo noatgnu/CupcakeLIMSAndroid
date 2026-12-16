@@ -1,5 +1,7 @@
 package info.proteo.cupcakelims.storage.ui
 
+import info.proteo.cupcakelims.ui.restored.isEditableInContext
+import info.proteo.cupcakelims.ui.restored.RestoredReadOnlyNotice
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -115,13 +117,15 @@ fun StoredReagentDetailScreen(
                     }
                 },
                 actions = {
-                    if (reagent != null) {
+                    if (reagent != null && isEditableInContext(reagent?.serverId)) {
                         IconButton(onClick = viewModel::openEditDialog) {
                             Icon(Icons.Outlined.Edit, contentDescription = "Edit reagent")
                         }
                         IconButton(onClick = viewModel::openAccessDialog) {
                             Icon(Icons.Outlined.Lock, contentDescription = "Manage access")
                         }
+                    }
+                    if (reagent != null) {
                         if (reagent?.serverId != null) {
                             Box {
                                 IconButton(onClick = { showMoreMenu = true }) {
@@ -181,6 +185,9 @@ fun StoredReagentDetailScreen(
                     .padding(16.dp)
                     .verticalScroll(rememberScrollState())
             ) {
+                if (current.serverId != null) {
+                    RestoredReadOnlyNotice(kind = "stored reagent", modifier = Modifier.padding(bottom = 12.dp))
+                }
                 current.pngBase64?.takeIf { it.isNotBlank() }?.let { encoded ->
                     Base64ImagePreview(
                         pngBase64 = encoded,
@@ -268,8 +275,10 @@ fun StoredReagentDetailScreen(
                                 headlineContent = { Text(doc.annotationText ?: "Document #${doc.id}") },
                                 supportingContent = { doc.folderName?.let { Text(it) } },
                                 trailingContent = {
-                                    IconButton(onClick = { viewModel.deleteDocument(doc.id) }) {
-                                        Icon(Icons.Outlined.Delete, contentDescription = "Delete document")
+                                    if (isEditableInContext(doc.id)) {
+                                        IconButton(onClick = { viewModel.deleteDocument(doc.id) }) {
+                                            Icon(Icons.Outlined.Delete, contentDescription = "Delete document")
+                                        }
                                     }
                                 }
                             )
@@ -286,6 +295,7 @@ fun StoredReagentDetailScreen(
                     ) {
                         Text("Low Stock Alerts")
                         Switch(
+                            enabled = isEditableInContext(current.serverId),
                             checked = viewModel.subscription?.notifyOnLowStock ?: false,
                             onCheckedChange = { checked ->
                                 viewModel.updateSubscription(checked, viewModel.subscription?.notifyOnExpiry ?: false)
@@ -299,6 +309,7 @@ fun StoredReagentDetailScreen(
                     ) {
                         Text("Expiry Alerts")
                         Switch(
+                            enabled = isEditableInContext(current.serverId),
                             checked = viewModel.subscription?.notifyOnExpiry ?: false,
                             onCheckedChange = { checked ->
                                 viewModel.updateSubscription(viewModel.subscription?.notifyOnLowStock ?: false, checked)

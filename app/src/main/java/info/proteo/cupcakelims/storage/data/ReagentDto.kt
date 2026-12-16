@@ -69,7 +69,9 @@ data class ReagentActionDto(
     val notes: String? = null,
     val session: Long? = null,
     val step: Long? = null,
-    val stepReagent: Long? = null
+    val stepReagent: Long? = null,
+    val user: Long? = null,
+    val userUsername: String? = null
 )
 
 @Serializable

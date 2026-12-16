@@ -13,7 +13,9 @@ internal data class PortableTimeKeeperRecordV1(
     val started: Boolean,
     val startTimeIso: String? = null,
     val currentDurationSeconds: Int,
-    val originalDurationSeconds: Int
+    val originalDurationSeconds: Int,
+    val createdByServerId: String? = null,
+    val createdByUsername: String? = null
 ) {
     private fun validate() {
         require(
@@ -23,6 +25,7 @@ internal data class PortableTimeKeeperRecordV1(
                 sourceServerId?.let(PortableRecordValuesV1::isServerId) != false
         ) { "Invalid time keeper ID" }
         require(currentDurationSeconds >= 0 && originalDurationSeconds >= 0) { "Invalid time keeper duration" }
+        require(createdByServerId?.let(PortableRecordValuesV1::isServerId) != false) { "Invalid author ID" }
     }
 
     companion object {

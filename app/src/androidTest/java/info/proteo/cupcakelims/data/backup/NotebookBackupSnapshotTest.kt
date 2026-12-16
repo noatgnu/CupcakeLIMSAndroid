@@ -70,7 +70,7 @@ class NotebookBackupSnapshotTest {
             NotebookBackupEnvelope.decrypt(encrypted, decoded, "test passphrase", 32_768)
             val manifest = NotebookBackupPayload.extract(decoded, extracted, 16_384)
             assertEquals(listOf(syncedId), manifest.metadata.excludedAttachments)
-            assertEquals("26", manifest.metadata.schemaVersion)
+            assertEquals("27", manifest.metadata.schemaVersion)
 
             val session = PortableSessionRecordV1.decode(extracted.resolve("records/sessions.ndjson").readText())
             assertEquals(listOf(protocolId), session.protocolIds)

@@ -1,5 +1,6 @@
 package info.proteo.cupcakelims.storage.data
 
+import info.proteo.cupcakelims.data.backup.RestoredNotebookSummary
 import info.proteo.cupcakelims.access.data.UserDto
 import info.proteo.cupcakelims.core.network.ApiClientProvider
 import info.proteo.cupcakelims.core.network.ApiError
@@ -242,6 +243,9 @@ class ReagentRepository @Inject constructor(
     ): Result<Unit> {
         val dao = storedReagentDao(instanceId)
         val existing = dao.getByClientId(clientId) ?: return Result.failure(IllegalStateException("Reagent not found"))
+        if (existing.serverId != null && RestoredNotebookSummary.isRestoredKey(instanceId)) {
+            return Result.failure(IllegalStateException("This reagent came from the server, so it is read-only in this restored copy."))
+        }
         val effectiveAccessAll = if (shareable) accessAll else false
         val effectiveUsers = if (shareable && !effectiveAccessAll) accessUsers else emptyList()
         val effectiveGroups = if (shareable && !effectiveAccessAll) accessLabGroups else emptyList()

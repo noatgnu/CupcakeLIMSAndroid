@@ -1,5 +1,7 @@
 package info.proteo.cupcakelims.session.ui
 
+import info.proteo.cupcakelims.data.db.RecordAuthorKind
+import info.proteo.cupcakelims.data.db.authorKind
 import info.proteo.cupcakelims.data.backup.DeletedResourceQuery
 import info.proteo.cupcakelims.data.backup.DeletedResourceDto
 import info.proteo.cupcakelims.data.backup.BackupReplayRepository
@@ -137,6 +139,19 @@ class SessionDetailViewModel @AssistedInject constructor(
         .flatMapLatest { ctx -> sessionRepository.observeStepAnnotations(ctx.instanceIdOrNull(), clientId) }
         .map { list -> list.groupBy { it.stepClientId } }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())
+
+    val annotationAuthors: StateFlow<Map<String, String>> = activeContext
+        .flatMapLatest { ctx ->
+            val dao = databaseProvider.databaseFor(ctx.instanceIdOrNull()).recordAuthorDao()
+            combine(
+                dao.observeKind(RecordAuthorKind.StepAnnotation.raw),
+                dao.observeKind(RecordAuthorKind.SessionAnnotation.raw)
+            ) { step, session -> (step + session).mapNotNull { author -> author.displayName?.let { "${author.kind}:${author.recordServerId}" to it } }.toMap() }
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())
+
+    fun addedBy(annotation: StepAnnotationEntity, authors: Map<String, String>): String? =
+        annotation.serverId?.let { authors["${annotation.authorKind.raw}:$it"] }
 
     val stepReagents: StateFlow<Map<String, List<StepReagentEntity>>> = activeContext
         .flatMapLatest { ctx -> databaseProvider.databaseFor(ctx.instanceIdOrNull()).stepReagentDao().observeAll() }

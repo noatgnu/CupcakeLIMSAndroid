@@ -1,5 +1,7 @@
 package info.proteo.cupcakelims.data.backup
 
+import info.proteo.cupcakelims.data.db.RecordAuthorKind
+import info.proteo.cupcakelims.data.db.record
 import androidx.room.Room
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -162,6 +164,9 @@ class NotebookBackupRestoreTest {
             sourceDb.timeKeeperDao().upsert(
                 TimeKeeperEntity(UUID.randomUUID().toString(), 700L, sessionId, stepId, true, "2026-12-13T10:05:00Z", 120, 180)
             )
+            sourceDb.recordAuthorDao().record(RecordAuthorKind.Session, 50L, 3L, "jane.doe")
+            sourceDb.recordAuthorDao().record(RecordAuthorKind.StepAnnotation, 500L, 4L, "john.doe")
+            sourceDb.recordAuthorDao().record(RecordAuthorKind.TimeKeeper, 700L, 3L, "jane.doe")
             sourceDb.outboxDao().insert(
                 OutboxEntity(UUID.randomUUID().toString(), OutboxOperationType.CREATE_FILE_ANNOTATION.wireValue, photoId, null, "pending", 0, null, 1_700_000_004_000L, 1L)
             )
@@ -228,6 +233,16 @@ class NotebookBackupRestoreTest {
                 assertEquals(2, restoredDb.stepAnnotationDao().all().size)
                 assertEquals(1, restoredDb.timeKeeperDao().all().size)
                 assertEquals(1, restoredDb.favouriteMetadataOptionDao().getAll().size)
+                val restoredAuthors = restoredDb.recordAuthorDao()
+                assertEquals("jane.doe", restoredAuthors.get(RecordAuthorKind.Session.raw, 50L)?.authorUsername)
+                assertEquals(3L, restoredAuthors.get(RecordAuthorKind.Session.raw, 50L)?.authorServerId)
+                assertEquals("john.doe", restoredAuthors.get(RecordAuthorKind.StepAnnotation.raw, 500L)?.authorUsername)
+                assertEquals(4L, restoredAuthors.get(RecordAuthorKind.StepAnnotation.raw, 500L)?.authorServerId)
+                assertEquals("jane.doe", restoredAuthors.get(RecordAuthorKind.TimeKeeper.raw, 700L)?.authorUsername)
+                assertEquals(null, restoredAuthors.get(RecordAuthorKind.Protocol.raw, 12L))
+                assertEquals(3, restoredAuthors.allOfKind(RecordAuthorKind.Session.raw).size +
+                    restoredAuthors.allOfKind(RecordAuthorKind.StepAnnotation.raw).size +
+                    restoredAuthors.allOfKind(RecordAuthorKind.TimeKeeper.raw).size)
 
                 val restoredTable = restoredDb.cachedMetadataTableDao().getAll().single()
                 val restoredDto = json.decodeFromString<MetadataTableDto>(restoredTable.payloadJson)

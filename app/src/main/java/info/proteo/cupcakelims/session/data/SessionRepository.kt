@@ -1,5 +1,7 @@
 package info.proteo.cupcakelims.session.data
 
+import info.proteo.cupcakelims.data.db.RecordAuthorKind
+import info.proteo.cupcakelims.data.db.record
 import info.proteo.cupcakelims.core.network.ApiClientProvider
 import info.proteo.cupcakelims.core.network.ApiError
 import info.proteo.cupcakelims.core.network.AuthHeaders
@@ -47,6 +49,7 @@ class SessionRepository @Inject constructor(
     private fun sessionDao(instanceId: String?) = databaseProvider.databaseFor(instanceId).sessionDao()
     private fun protocolDao(instanceId: String?) = databaseProvider.databaseFor(instanceId).protocolDao()
     private fun stepAnnotationDao(instanceId: String?) = databaseProvider.databaseFor(instanceId).stepAnnotationDao()
+    private fun recordAuthorDao(instanceId: String?) = databaseProvider.databaseFor(instanceId).recordAuthorDao()
 
     fun observeSessions(instanceId: String?): Flow<List<SessionEntity>> = sessionDao(instanceId).observeAll()
 
@@ -152,8 +155,10 @@ class SessionRepository @Inject constructor(
 
         val dao = sessionDao(instanceId)
         val seenServerIds = mutableSetOf<Long>()
+        val authors = recordAuthorDao(instanceId)
         for (dto in allSessions) {
             seenServerIds += dto.id
+            authors.record(RecordAuthorKind.Session, dto.id, dto.owner, dto.ownerUsername)
             val existing = dao.getByServerId(dto.id)
             val resolvedClientIds = dto.protocols.mapNotNull { protocolDao.getByServerId(it)?.clientId }
             dao.upsert(
@@ -370,10 +375,12 @@ class SessionRepository @Inject constructor(
         }
 
         val dao = stepAnnotationDao(instanceId)
+        val authors = recordAuthorDao(instanceId)
         val seenServerIds = mutableSetOf<Long>()
         for (dto in allAnnotations) {
             val stepClientId = protocolRepository.getStepByServerId(instanceId, dto.step)?.clientId ?: continue
             seenServerIds += dto.id
+            authors.record(RecordAuthorKind.StepAnnotation, dto.id, dto.annotationOwner, dto.annotationOwnerUsername)
             val existing = dao.getByServerId(dto.id)
             dao.upsert(
                 StepAnnotationEntity(
@@ -516,6 +523,7 @@ class SessionRepository @Inject constructor(
                 }
             }
             for (dto in page.results) {
+                recordAuthorDao(instanceId).record(RecordAuthorKind.TimeKeeper, dto.id, dto.user, dto.userUsername)
                 val stepClientId = dto.step?.let { protocolRepository.getStepByServerId(instanceId, it)?.clientId }
                 val matched = existing.firstOrNull { it.serverId == dto.id }
                     ?: existing.firstOrNull { it.serverId == null && it.stepClientId == stepClientId }
@@ -554,6 +562,7 @@ class SessionRepository @Inject constructor(
     ): Result<Unit> {
         val dao = timeKeeperDao(instanceId)
         val existing = dao.getForSession(sessionClientId).firstOrNull { it.stepClientId == stepClientId }
+        if (isLockedTimer(instanceId, existing)) return Result.success(Unit)
         val nowIso = java.time.Instant.now().toString()
         val updated = if (existing != null) {
             val remaining = if (existing.currentDuration > 0) existing.currentDuration else durationSeconds
@@ -585,6 +594,7 @@ class SessionRepository @Inject constructor(
     ): Result<Unit> {
         val dao = timeKeeperDao(instanceId)
         val existing = dao.getByClientId(timeKeeperClientId) ?: return Result.success(Unit)
+        if (isLockedTimer(instanceId, existing)) return Result.success(Unit)
         val nowMillis = System.currentTimeMillis()
         val remaining = if (existing.started && existing.startTime != null) {
             val startMillis = runCatching { java.time.Instant.parse(existing.startTime).toEpochMilli() }.getOrNull()
@@ -610,12 +620,16 @@ class SessionRepository @Inject constructor(
     ): Result<Unit> {
         val dao = timeKeeperDao(instanceId)
         val existing = dao.getByClientId(timeKeeperClientId) ?: return Result.success(Unit)
+        if (isLockedTimer(instanceId, existing)) return Result.success(Unit)
         dao.upsert(existing.copy(started = false, startTime = null, currentDuration = existing.originalDuration))
         if (!TutorialNotebook.isTutorialKey(instanceId)) {
             timerAlertScheduler.cancel(timeKeeperClientId)
         }
         return trySyncOrEnqueueTimeKeeperAction(instanceId, timeKeeperClientId, "reset")
     }
+
+    private fun isLockedTimer(instanceId: String?, timer: TimeKeeperEntity?): Boolean =
+        RestoredNotebookSummary.isRestoredKey(instanceId) && timer?.serverId != null
 
     private suspend fun trySyncOrEnqueueTimeKeeperAction(
         instanceId: String?,

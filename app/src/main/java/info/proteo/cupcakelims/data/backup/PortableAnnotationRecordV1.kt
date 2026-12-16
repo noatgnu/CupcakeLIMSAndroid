@@ -22,7 +22,9 @@ internal data class PortableAnnotationRecordV1(
     val language: String? = null,
     val translation: String? = null,
     val sourceInstrumentUsageId: String? = null,
-    val attachment: Attachment? = null
+    val attachment: Attachment? = null,
+    val createdByServerId: String? = null,
+    val createdByUsername: String? = null
 ) {
     @Serializable
     data class Attachment(val id: String, val origin: Origin, val fileExtension: String? = null) {
@@ -48,6 +50,7 @@ internal data class PortableAnnotationRecordV1(
             listOfNotNull(sourceServerId, sourceInstrumentUsageId).all(PortableRecordValuesV1::isServerId)
         ) { "Invalid annotation ID" }
         require(createdAtUnixMs in PortableRecordValuesV1.timestampRange) { "Invalid annotation timestamp" }
+        require(createdByServerId?.let(PortableRecordValuesV1::isServerId) != false) { "Invalid author ID" }
         if (attachment != null) {
             require(attachment.id == id && attachment.fileExtension?.let(extension::matches) != false &&
                 (attachment.origin != Attachment.Origin.Server || sourceServerId != null)) {

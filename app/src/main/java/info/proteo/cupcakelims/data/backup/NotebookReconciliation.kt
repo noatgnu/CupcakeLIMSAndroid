@@ -70,7 +70,8 @@ data class ReconciliationApplySummary(
     val discardedOperationCount: Int,
     val remainingPausedCount: Int,
     val relinkedOperationCount: Int = 0,
-    val recreatedSessionCount: Int = 0
+    val recreatedSessionCount: Int = 0,
+    val enqueuedOperationIds: List<String> = emptyList()
 )
 
 internal object NotebookReconciliation {
@@ -433,6 +434,15 @@ internal object NotebookReconciliation {
     fun operationsNeedingAccountApproval(plan: ReconciliationPlanSummary): List<ReconciliationCandidateRow> =
         plan.candidates.filter { it.disposition == ReconciliationDisposition.BlockedAccountApproval }
 
+    data class ApprovalCoverage(val uncovered: List<ReconciliationCandidateRow>, val replacement: List<ReconciliationCandidateRow>)
+
+    fun approvalCoverage(plan: ReconciliationPlanSummary, requestedOperationIds: Collection<String>): ApprovalCoverage {
+        val requested = requestedOperationIds.toSet()
+        val uncovered = operationsNeedingAccountApproval(plan).filter { it.id !in requested }
+        val uncoveredIds = uncovered.map { it.id }.toSet()
+        return ApprovalCoverage(uncovered, plan.candidates.filter { it.id in requested || it.id in uncoveredIds })
+    }
+
     internal fun classifyOperation(
         op: PortablePendingOperationV1,
         serverMatch: ServerIdentityMatch,
@@ -586,6 +596,7 @@ internal object NotebookReconciliation {
         var skippedRecords = 0
         var copiedAttachments = 0
         var enqueuedCount = 0
+        val enqueuedOperationIds = mutableListOf<String>()
         val enqueuedRelinks = relinks.filterKeys { id -> toEnqueue.any { it.id == id } }
         val overrides = parentOverrides(enqueuedRelinks, toEnqueue)
         fun overridden(id: String) = overrides[PortableRecordValuesV1.canonicalId(id)]
@@ -773,6 +784,7 @@ internal object NotebookReconciliation {
                         )
                     )
                     enqueuedCount++
+                    enqueuedOperationIds += recreation.operationId
                     recreatedCount++
                 }
 
@@ -793,6 +805,7 @@ internal object NotebookReconciliation {
                         )
                     )
                     enqueuedCount++
+                    enqueuedOperationIds += op.id
                 }
             }
         }
@@ -825,7 +838,8 @@ internal object NotebookReconciliation {
             discardedOperationCount = actualDiscarded,
             remainingPausedCount = remainingOps.size,
             relinkedOperationCount = enqueuedRelinks.size,
-            recreatedSessionCount = recreatedCount
+            recreatedSessionCount = recreatedCount,
+            enqueuedOperationIds = enqueuedOperationIds
         )
     }
 

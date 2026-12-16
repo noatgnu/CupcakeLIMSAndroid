@@ -1,5 +1,7 @@
 package info.proteo.cupcakelims.protocol.data
 
+import info.proteo.cupcakelims.data.db.RecordAuthorKind
+import info.proteo.cupcakelims.data.db.record
 import info.proteo.cupcakelims.core.network.ApiClientProvider
 import info.proteo.cupcakelims.core.network.ApiError
 import info.proteo.cupcakelims.core.network.AuthHeaders
@@ -489,9 +491,11 @@ class ProtocolRepository @Inject constructor(
         val sections = sectionDao(instanceId)
         val steps = stepDao(instanceId)
 
+        val authors = databaseProvider.databaseFor(instanceId).recordAuthorDao()
         val seenProtocolServerIds = mutableSetOf<Long>()
         for (protocolDto in allProtocols) {
             seenProtocolServerIds += protocolDto.id
+            authors.record(RecordAuthorKind.Protocol, protocolDto.id, protocolDto.owner, protocolDto.ownerUsername)
             upsertProtocolGraph(protocolDto, protocols, sections, steps)
         }
         val staleProtocols = protocols.allSynced().filter { it.serverId !in seenProtocolServerIds }

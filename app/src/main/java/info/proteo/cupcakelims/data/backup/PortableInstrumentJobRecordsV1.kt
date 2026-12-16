@@ -75,7 +75,9 @@ internal data class PortableInstrumentUsageRecordV1(
     val description: String,
     val approved: Boolean,
     val maintenance: Boolean,
-    val createdAtUnixMs: Long? = null
+    val createdAtUnixMs: Long? = null,
+    val createdByServerId: String? = null,
+    val createdByUsername: String? = null
 ) {
     private fun validate() {
         val localIds = listOf(id) + listOfNotNull(instrumentId)
@@ -86,6 +88,7 @@ internal data class PortableInstrumentUsageRecordV1(
         require(
             listOfNotNull(timeStartedUnixMs, timeEndedUnixMs, createdAtUnixMs).all { it in PortableRecordValuesV1.timestampRange }
         ) { "Invalid instrument usage timestamp" }
+        require(createdByServerId?.let(PortableRecordValuesV1::isServerId) != false) { "Invalid author ID" }
     }
 
     companion object {

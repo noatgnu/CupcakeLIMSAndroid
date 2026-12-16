@@ -1,5 +1,6 @@
 package info.proteo.cupcakelims.data.backup
 
+import info.proteo.cupcakelims.data.db.RecordAuthorEntity
 import info.proteo.cupcakelims.session.data.StepAnnotationEntity
 import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
@@ -29,6 +30,26 @@ class PortableAnnotationRecordV1Test {
         val encoded = Json.encodeToString(record)
         assertFalse(encoded.contains("$id.JPG"))
         assertEquals(record, PortableAnnotationRecordV1.decode(encoded))
+    }
+
+    @Test
+    fun authorshipRoundTripsAndAnUnknownAuthorStaysOutOfTheRecord() {
+        val entity = StepAnnotationEntity(
+            clientId = id, serverId = 9, sessionClientId = session, stepClientId = step,
+            annotationText = "Spun", annotationType = "text", createdAt = 1_234
+        )
+        val plain = PortableAnnotationRecordV1.from(entity)
+        assertFalse(Json.encodeToString(plain).contains("createdBy"))
+        assertEquals(plain, plain.withAuthor(null))
+
+        val authored = plain.withAuthor(RecordAuthorEntity("step_annotation", 9, 4, "john.doe"))
+        assertEquals("4", authored.createdByServerId)
+        assertEquals("john.doe", authored.createdByUsername)
+        assertEquals(authored, PortableAnnotationRecordV1.decode(Json.encodeToString(authored)))
+
+        assertThrows(IllegalArgumentException::class.java) {
+            PortableAnnotationRecordV1.decode(Json.encodeToString(authored.copy(createdByServerId = "0")))
+        }
     }
 
     @Test

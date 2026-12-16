@@ -1,5 +1,7 @@
 package info.proteo.cupcakelims.data.backup
 
+import info.proteo.cupcakelims.data.db.RecordAuthorKind
+import info.proteo.cupcakelims.data.db.record
 import android.content.Context
 import androidx.room.Room
 import androidx.room.RoomDatabase
@@ -594,8 +596,10 @@ internal object NotebookBackupRestore {
             insertedStoredReagentIds.add(stored.id)
         }
 
+        val authors = db.recordAuthorDao()
         for (action in decoded.reagentActions) {
             if (action.storedReagentId !in insertedStoredReagentIds) continue
+            authors.record(RecordAuthorKind.ReagentAction, action.sourceServerId?.toLongOrNull(), action.createdByServerId?.toLongOrNull(), action.createdByUsername)
             db.reagentActionDao().upsert(
                 ReagentActionEntity(
                     clientId = action.id,
@@ -751,6 +755,7 @@ internal object NotebookBackupRestore {
         }
 
         for (proto in decoded.protocols) {
+            authors.record(RecordAuthorKind.Protocol, proto.source.serverId?.toLongOrNull(), proto.source.ownerServerId?.toLongOrNull(), proto.source.ownerUsername)
             db.protocolDao().upsert(
                 ProtocolEntity(
                     clientId = proto.id,
@@ -823,6 +828,7 @@ internal object NotebookBackupRestore {
         }
 
         for (session in decoded.sessions) {
+            authors.record(RecordAuthorKind.Session, session.source.serverId?.toLongOrNull(), session.source.ownerServerId?.toLongOrNull(), session.source.ownerUsername)
             db.sessionDao().upsert(
                 SessionEntity(
                     clientId = session.id,
@@ -840,6 +846,12 @@ internal object NotebookBackupRestore {
         }
 
         for (annotation in decoded.annotations) {
+            authors.record(
+                if (annotation.stepId == null) RecordAuthorKind.SessionAnnotation else RecordAuthorKind.StepAnnotation,
+                annotation.sourceServerId?.toLongOrNull(),
+                annotation.createdByServerId?.toLongOrNull(),
+                annotation.createdByUsername
+            )
             val pendingFileName = annotation.attachment?.let { pendingFileMap[it.id] }
             db.stepAnnotationDao().upsert(
                 StepAnnotationEntity(
@@ -860,6 +872,7 @@ internal object NotebookBackupRestore {
         }
 
         for (timer in decoded.timeKeepers) {
+            authors.record(RecordAuthorKind.TimeKeeper, timer.sourceServerId?.toLongOrNull(), timer.createdByServerId?.toLongOrNull(), timer.createdByUsername)
             db.timeKeeperDao().upsert(
                 TimeKeeperEntity(
                     clientId = timer.id,

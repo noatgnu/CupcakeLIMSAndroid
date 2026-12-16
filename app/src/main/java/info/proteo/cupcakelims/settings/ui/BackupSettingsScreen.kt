@@ -1,5 +1,6 @@
 package info.proteo.cupcakelims.settings.ui
 
+import info.proteo.cupcakelims.data.sync.OutboxOutcome
 import androidx.compose.foundation.layout.Box
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.DropdownMenu
@@ -454,6 +455,10 @@ fun BackupSettingsScreen(
             onCheckApproval = viewModel::checkAccountApproval,
             onRequestApprovalAgain = viewModel::requestAccountApprovalAgain,
             onApply = viewModel::applyReconciliation,
+            replaySend = viewModel.replaySend.collectAsState().value,
+            onSendNow = viewModel::sendReplayedChanges,
+            onRetryReplayed = viewModel::retryReplayedChange,
+            onDiscardReplayed = viewModel::discardReplayedChange,
             onSwitchAndSync = { target ->
                 showReconcileDialog = false
                 viewModel.switchToReconciledInstance(target, onSwitchToRestored)
@@ -766,6 +771,10 @@ private fun ReconcileRestoredNotebookDialog(
     onCheckApproval: (KnownInstance) -> Unit,
     onRequestApprovalAgain: (KnownInstance) -> Unit,
     onApply: (KnownInstance, Set<String>, Set<String>) -> Unit,
+    replaySend: ReplaySendUiState,
+    onSendNow: (KnownInstance) -> Unit,
+    onRetryReplayed: (KnownInstance, String) -> Unit,
+    onDiscardReplayed: (KnownInstance, String) -> Unit,
     onSwitchAndSync: (KnownInstance) -> Unit,
     onDismiss: () -> Unit
 ) {
@@ -818,6 +827,15 @@ private fun ReconcileRestoredNotebookDialog(
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
+                    if (result.enqueuedOperationIds.isNotEmpty()) {
+                        ReplaySendBlock(
+                            targetLabel = selectedTarget!!.label,
+                            state = replaySend,
+                            onSendNow = { onSendNow(selectedTarget!!) },
+                            onRetry = { id -> onRetryReplayed(selectedTarget!!, id) },
+                            onDiscard = { id -> onDiscardReplayed(selectedTarget!!, id) }
+                        )
+                    }
                 } else {
                     if (instances.size > 1) {
                         Text("Target Server", style = MaterialTheme.typography.labelLarge)
@@ -854,6 +872,10 @@ private fun ReconcileRestoredNotebookDialog(
                             AccountApprovalBlock(
                                 state = accountApproval,
                                 needingCount = NotebookReconciliation.operationsNeedingAccountApproval(plan).size,
+                                uncoveredCount = NotebookReconciliation.approvalCoverage(
+                                    plan,
+                                    (accountApproval as? AccountApprovalUiState.Request)?.request?.operationIds.orEmpty()
+                                ).uncovered.size,
                                 isWorking = isWorking,
                                 onRequest = { reason -> onRequestApproval(target, reason) },
                                 onCheck = { onCheckApproval(target) },
@@ -978,6 +1000,7 @@ private fun ReconcileRestoredNotebookDialog(
 private fun AccountApprovalBlock(
     state: AccountApprovalUiState,
     needingCount: Int,
+    uncoveredCount: Int,
     isWorking: Boolean,
     onRequest: (String) -> Unit,
     onCheck: () -> Unit,
@@ -1052,6 +1075,17 @@ private fun AccountApprovalBlock(
                 }
                 if (request.decisionNote.isNotBlank()) {
                     Text(request.decisionNote, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                if ((request.status == "pending" || request.status == "approved") && uncoveredCount > 0) {
+                    Text(
+                        "$uncoveredCount more change${if (uncoveredCount == 1) " needs" else "s need"} approval that this request does not cover, such as a session chosen for recreation after it was sent.",
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                    TextButton(
+                        onClick = { onRequest(reason) },
+                        enabled = !isWorking,
+                        modifier = Modifier.testTag("requestReplayApprovalForAllButton")
+                    ) { Text("Request Approval for All Changes") }
                 }
             }
         }
@@ -1138,6 +1172,90 @@ private fun RelinkControl(
                     expanded = false
                     onChoose(option)
                 })
+            }
+        }
+    }
+}
+
+@Composable
+private fun ReplaySendBlock(
+    targetLabel: String,
+    state: ReplaySendUiState,
+    onSendNow: () -> Unit,
+    onRetry: (String) -> Unit,
+    onDiscard: (String) -> Unit
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text("Send to $targetLabel", style = MaterialTheme.typography.labelLarge)
+        Text(
+            "Sends the queued changes now and shows what the server accepted. Anything not sent stays queued in $targetLabel.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        when (state) {
+            ReplaySendUiState.Idle -> OutlinedButton(
+                onClick = onSendNow,
+                modifier = Modifier.fillMaxWidth().testTag("sendReplayedChangesButton")
+            ) { Text("Send Now") }
+            ReplaySendUiState.Sending -> Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                Text("Sending…", style = MaterialTheme.typography.bodySmall)
+            }
+            is ReplaySendUiState.Failed -> {
+                Text(state.message, style = MaterialTheme.typography.bodySmall)
+                OutlinedButton(
+                    onClick = onSendNow,
+                    modifier = Modifier.fillMaxWidth().testTag("sendReplayedChangesButton")
+                ) { Text("Try Again") }
+            }
+            is ReplaySendUiState.Done -> {
+                Text(
+                    "Sent: ${state.rows.count { it.outcome == OutboxOutcome.Sent }}",
+                    style = MaterialTheme.typography.bodySmall,
+                    modifier = Modifier.testTag("replayedSentCount")
+                )
+                state.rows.filter { it.outcome != OutboxOutcome.Sent }.forEach { row ->
+                    Column(modifier = Modifier.fillMaxWidth().testTag("replayedChangeRow_${row.id}")) {
+                        when (val outcome = row.outcome) {
+                            is OutboxOutcome.Rejected -> {
+                                Text("Refused: ${row.label}", style = MaterialTheme.typography.bodyMedium)
+                                Text(
+                                    row.detail ?: outcome.reason,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.error
+                                )
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    TextButton(
+                                        onClick = { onRetry(row.id) },
+                                        modifier = Modifier.testTag("retryReplayedChange_${row.id}")
+                                    ) { Text("Retry") }
+                                    TextButton(
+                                        onClick = { onDiscard(row.id) },
+                                        modifier = Modifier.testTag("discardReplayedChange_${row.id}")
+                                    ) { Text("Discard", color = MaterialTheme.colorScheme.error) }
+                                }
+                            }
+                            is OutboxOutcome.Waiting -> {
+                                Text("Not sent yet: ${row.label}", style = MaterialTheme.typography.bodyMedium)
+                                Text(
+                                    outcome.reason ?: "It stays queued and is sent the next time $targetLabel syncs.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            OutboxOutcome.Sent -> Unit
+                        }
+                    }
+                }
+                if (state.rows.any { it.outcome is OutboxOutcome.Waiting }) {
+                    OutlinedButton(
+                        onClick = onSendNow,
+                        modifier = Modifier.fillMaxWidth().testTag("sendReplayedChangesButton")
+                    ) { Text("Send Again") }
+                }
             }
         }
     }

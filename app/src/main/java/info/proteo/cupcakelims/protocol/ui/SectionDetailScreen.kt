@@ -1,5 +1,6 @@
 package info.proteo.cupcakelims.protocol.ui
 
+import info.proteo.cupcakelims.ui.restored.isEditableInContext
 import info.proteo.cupcakelims.data.backup.DeletedResourceDto
 import info.proteo.cupcakelims.ui.components.MissingResourceBadge
 import androidx.compose.foundation.layout.Arrangement
@@ -124,18 +125,20 @@ fun SectionDetailScreen(
                                 Icon(Icons.Outlined.Science, contentDescription = null)
                             },
                             trailingContent = {
-                                IconButton(onClick = { viewModel.detachReagent(reagent.clientId) }) {
-                                    Icon(
-                                        Icons.Outlined.Close,
-                                        contentDescription = "Remove reagent",
-                                        tint = MaterialTheme.colorScheme.error
-                                    )
+                                if (isEditableInContext(reagent.serverId)) {
+                                    IconButton(onClick = { viewModel.detachReagent(reagent.clientId) }) {
+                                        Icon(
+                                            Icons.Outlined.Close,
+                                            contentDescription = "Remove reagent",
+                                            tint = MaterialTheme.colorScheme.error
+                                        )
+                                    }
                                 }
                             },
                             modifier = Modifier
                                 .padding(start = 24.dp)
                                 .tutorialAnchor("step.reagent.${reagent.clientId.lowercase()}")
-                                .clickable { viewModel.openEditReagentDialog(reagent) }
+                                .clickable(enabled = isEditableInContext(reagent.serverId)) { viewModel.openEditReagentDialog(reagent) }
                                 .semantics { contentDescription = "stepReagent_${reagent.reagentName}" }
                         )
                     }
@@ -500,12 +503,14 @@ private fun StepRow(
                             leadingIcon = { Icon(Icons.Outlined.Science, contentDescription = null) },
                             onClick = { menuOpen = false; onAttachReagent() }
                         )
+                        val stepEditable = isEditableInContext(step.serverId)
                         DropdownMenuItem(
                             text = { Text("Edit step") },
                             leadingIcon = { Icon(Icons.Outlined.Edit, contentDescription = null) },
+                            enabled = stepEditable,
                             onClick = { menuOpen = false; onEdit() }
                         )
-                        DropdownMenuItem(
+                        if (stepEditable) DropdownMenuItem(
                             text = { Text("Delete step", color = MaterialTheme.colorScheme.error) },
                             leadingIcon = {
                                 Icon(

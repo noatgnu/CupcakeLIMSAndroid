@@ -94,13 +94,27 @@ class OutboxRepository @Inject constructor(
             } catch (e: IOException) {
                 dao.recordRetry(entry.id, e.message)
             } catch (e: ApiError.Http) {
-                if (e.status in PERMANENT_HTTP_STATUSES) {
+                if (e.status in UNAVAILABLE_HTTP_STATUSES) {
+                    dao.markRejected(entry.id, UNAVAILABLE_REASON)
+                } else if (e.status in PERMANENT_HTTP_STATUSES) {
                     dao.markRejected(entry.id, e.userFacingMessage)
                 } else {
-                    dao.markFailed(entry.id, e.message)
+                    dao.markFailed(entry.id, e.userFacingMessage)
                 }
             } catch (e: Exception) {
                 dao.markFailed(entry.id, e.message)
+            }
+        }
+    }
+
+    suspend fun outcomes(instanceId: String?, ids: List<String>): Map<String, OutboxOutcome> {
+        val entries = daoFor(instanceId).fetchByIds(ids).associateBy { it.id }
+        return ids.associateWith { id ->
+            val entry = entries[id]
+            when {
+                entry == null -> OutboxOutcome.Sent
+                entry.status == "rejected" -> OutboxOutcome.Rejected(entry.lastError.orEmpty())
+                else -> OutboxOutcome.Waiting(entry.lastError)
             }
         }
     }
@@ -141,6 +155,14 @@ class OutboxRepository @Inject constructor(
 
     companion object {
         const val PARENT_REJECTED_REASON = "Parent change was rejected"
+        const val UNAVAILABLE_REASON = "What this change belongs to is no longer available to you. It may have been deleted, or you may no longer have access to it."
+        val UNAVAILABLE_HTTP_STATUSES = setOf(403, 404, 410)
         val PERMANENT_HTTP_STATUSES = setOf(400, 403, 404, 410, 422)
     }
+}
+
+sealed interface OutboxOutcome {
+    data object Sent : OutboxOutcome
+    data class Waiting(val reason: String?) : OutboxOutcome
+    data class Rejected(val reason: String) : OutboxOutcome
 }

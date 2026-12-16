@@ -1,5 +1,8 @@
 package info.proteo.cupcakelims.data.backup
 
+import info.proteo.cupcakelims.data.db.RecordAuthorKind
+import info.proteo.cupcakelims.data.db.authorKind
+import info.proteo.cupcakelims.data.db.authorsByServerId
 import android.content.Context
 import androidx.room.withTransaction
 import info.proteo.cupcakelims.data.db.CupcakeDatabase
@@ -109,8 +112,12 @@ internal object NotebookBackupSnapshot {
             "Lab group links to a missing parent"
         }
 
+        val authors = database.recordAuthorDao()
+        val protocolAuthors = authors.authorsByServerId(RecordAuthorKind.Protocol)
         val graphs = database.protocolDao().allWithSectionsAndSteps()
-        val protocols = graphs.map(PortableProtocolRecordV1::from)
+        val protocols = graphs.map { graph ->
+            PortableProtocolRecordV1.from(graph).withOwner(graph.protocol.serverId?.let(protocolAuthors::get))
+        }
         val protocolIds = uniqueIds(protocols.map { it.id })
         val stepIds = uniqueIds(protocols.flatMap { protocol -> protocol.sections.flatMap { section -> section.steps.map { it.id } } })
         val protocolsByServerId = mutableMapOf<Long, String>()
@@ -119,8 +126,10 @@ internal object NotebookBackupSnapshot {
             check(protocolsByServerId.put(id, graph.protocol.clientId) == null) { "Duplicate protocol source ID" }
         }
 
+        val sessionAuthors = authors.authorsByServerId(RecordAuthorKind.Session)
         val sessions = database.sessionDao().all().map { session ->
             PortableSessionRecordV1.from(session, session.protocolServerIds.mapNotNull(protocolsByServerId::get))
+                .withOwner(session.serverId?.let(sessionAuthors::get))
         }
         val sessionIds = uniqueIds(sessions.map { it.id })
         check(sessions.all { it.protocolIds.all(protocolIds::contains) }) { "Session links to a missing protocol" }
@@ -132,8 +141,13 @@ internal object NotebookBackupSnapshot {
         uniqueIds(links.map { it.id })
         check(links.all { it.stepId in stepIds && it.reagentId in reagentIds }) { "Step reagent links to a missing record" }
 
+        val annotationAuthors = mapOf(
+            RecordAuthorKind.StepAnnotation to authors.authorsByServerId(RecordAuthorKind.StepAnnotation),
+            RecordAuthorKind.SessionAnnotation to authors.authorsByServerId(RecordAuthorKind.SessionAnnotation)
+        )
         val annotationPairs = database.stepAnnotationDao().all().map {
-            PortableAnnotationRecordV1.from(it) to it.pendingFileName
+            val author = it.serverId?.let { serverId -> annotationAuthors[it.authorKind]?.get(serverId) }
+            PortableAnnotationRecordV1.from(it).withAuthor(author) to it.pendingFileName
         }
         val annotations = annotationPairs.map { it.first }
         uniqueIds(annotations.map { it.id })
@@ -161,7 +175,10 @@ internal object NotebookBackupSnapshot {
             "Stored reagent links to a missing storage object"
         }
 
-        val reagentActions = database.reagentActionDao().all().map(PortableReagentActionRecordV1::from)
+        val reagentActionAuthors = authors.authorsByServerId(RecordAuthorKind.ReagentAction)
+        val reagentActions = database.reagentActionDao().all().map {
+            PortableReagentActionRecordV1.from(it).withAuthor(it.serverId?.let(reagentActionAuthors::get))
+        }
         uniqueIds(reagentActions.map { it.id })
         check(reagentActions.all { it.storedReagentId in storedReagentIds }) {
             "Reagent action links to a missing stored reagent"
@@ -213,7 +230,10 @@ internal object NotebookBackupSnapshot {
         }
         uniqueIds(protocolRatings.map { it.id })
 
-        val timeKeepers = database.timeKeeperDao().all().map(PortableTimeKeeperRecordV1::from)
+        val timeKeeperAuthors = authors.authorsByServerId(RecordAuthorKind.TimeKeeper)
+        val timeKeepers = database.timeKeeperDao().all().map {
+            PortableTimeKeeperRecordV1.from(it).withAuthor(it.serverId?.let(timeKeeperAuthors::get))
+        }
         uniqueIds(timeKeepers.map { it.id })
         check(timeKeepers.all { it.sessionId in sessionIds && (it.stepId == null || it.stepId in stepIds) }) {
             "Time keeper links to a missing session or step"

@@ -1,5 +1,8 @@
 package info.proteo.cupcakelims.session.ui
 
+import info.proteo.cupcakelims.ui.restored.LocalLocksServerRecords
+import info.proteo.cupcakelims.ui.restored.isEditableInContext
+import info.proteo.cupcakelims.ui.restored.RestoredReadOnlyNotice
 import info.proteo.cupcakelims.ui.components.MissingResourceBadge
 import android.content.Intent
 import android.net.Uri
@@ -115,6 +118,7 @@ fun SessionDetailScreen(
     val protocolsWithSections by viewModel.protocolsWithSections.collectAsState()
     val missingProtocolCount by viewModel.missingProtocolCount.collectAsState()
     val stepAnnotations by viewModel.stepAnnotations.collectAsState()
+    val annotationAuthors by viewModel.annotationAuthors.collectAsState()
     val stepReagents by viewModel.stepReagents.collectAsState()
     val keepScreenOnEnabled by viewModel.keepScreenOnEnabled.collectAsState()
     val spokenLanguage by viewModel.spokenLanguage.collectAsState()
@@ -150,8 +154,10 @@ fun SessionDetailScreen(
                     IconButton(onClick = onOpenFolders) {
                         Icon(Icons.Outlined.Folder, contentDescription = "Folders")
                     }
-                    IconButton(onClick = onEdit) {
-                        Icon(Icons.Outlined.Edit, contentDescription = "Edit session")
+                    if (isEditableInContext(session?.serverId)) {
+                        IconButton(onClick = onEdit) {
+                            Icon(Icons.Outlined.Edit, contentDescription = "Edit session")
+                        }
                     }
                     var overflowOpen by remember { mutableStateOf(false) }
                     Box {
@@ -179,7 +185,8 @@ fun SessionDetailScreen(
                                 onClick = { overflowOpen = false; viewModel.toggleHideScratched() }
                             )
                             val sessionServerId = session?.serverId
-                            if (sessionServerId != null) {
+                            val sessionLocked = !isEditableInContext(sessionServerId)
+                            if (sessionServerId != null && !sessionLocked) {
                                 DropdownMenuItem(
                                     text = { Text("Manage access") },
                                     leadingIcon = {
@@ -195,7 +202,7 @@ fun SessionDetailScreen(
                                     onClick = { overflowOpen = false; onExportToProtocolsIO(sessionServerId) }
                                 )
                             }
-                            DropdownMenuItem(
+                            if (!sessionLocked) DropdownMenuItem(
                                 text = { Text("Delete session", color = MaterialTheme.colorScheme.error) },
                                 leadingIcon = {
                                     Icon(
@@ -213,6 +220,11 @@ fun SessionDetailScreen(
         }
     ) { padding ->
         LazyColumn(modifier = Modifier.fillMaxSize().padding(padding)) {
+            if (session?.serverId != null) {
+                item {
+                    RestoredReadOnlyNotice(kind = "session", modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp))
+                }
+            }
             item {
                 Text(
                     "Status: ${session?.status ?: "draft"}",
@@ -299,7 +311,8 @@ fun SessionDetailScreen(
                                     onRetranscribe = { viewModel.retranscribe(annotation) },
                                     isRetranscribing = viewModel.retranscribingClientId == annotation.clientId,
                                     isServerTranscribing = annotation.serverId != null &&
-                                        transcribingServerIds.contains(annotation.serverId)
+                                        transcribingServerIds.contains(annotation.serverId),
+                                    addedBy = viewModel.addedBy(annotation, annotationAuthors)
                                 )
                             }
                             var addSheetStep by remember { mutableStateOf<String?>(null) }
@@ -517,7 +530,8 @@ private fun StepAnnotationRow(
     onEditCaptions: (StepAnnotationEntity) -> Unit,
     onRetranscribe: (StepAnnotationEntity) -> Unit,
     isRetranscribing: Boolean,
-    isServerTranscribing: Boolean = false
+    isServerTranscribing: Boolean = false,
+    addedBy: String? = null
 ) {
     val context = LocalContext.current
     val presentation = presentationFor(annotation)
@@ -658,6 +672,14 @@ private fun StepAnnotationRow(
                         }
                     }
                 }
+                if (addedBy != null && LocalLocksServerRecords.current) {
+                    Text(
+                        "Added by $addedBy",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(top = 4.dp).testTag("recordAuthorLine")
+                    )
+                }
             }
         },
         trailingContent = {
@@ -682,12 +704,14 @@ private fun StepAnnotationRow(
                             onClick = { menuOpen = false; onRetranscribe(annotation) }
                         )
                     }
+                    val annotationEditable = isEditableInContext(annotation.serverId)
                     DropdownMenuItem(
                         text = { Text(if (annotation.scratched) "Unscratch" else "Scratch") },
                         leadingIcon = { Icon(Icons.Outlined.StrikethroughS, contentDescription = null) },
+                        enabled = annotationEditable,
                         onClick = { menuOpen = false; onToggleScratch() }
                     )
-                    DropdownMenuItem(
+                    if (annotationEditable) DropdownMenuItem(
                         text = { Text("Delete", color = MaterialTheme.colorScheme.error) },
                         leadingIcon = {
                             Icon(

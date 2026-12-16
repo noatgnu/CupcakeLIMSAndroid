@@ -1,5 +1,7 @@
 package info.proteo.cupcakelims.job.ui
 
+import info.proteo.cupcakelims.ui.restored.isEditableInContext
+import info.proteo.cupcakelims.ui.restored.RestoredReadOnlyNotice
 import androidx.compose.ui.platform.testTag
 import info.proteo.cupcakelims.ui.components.MissingResourceBadge
 import androidx.compose.foundation.clickable
@@ -103,7 +105,8 @@ fun JobDetailScreen(
                             }
                         }
                     }
-                    val canCancel = job?.let { it.serverId != null && it.status !in listOf("completed", "cancelled") } == true
+                    val canCancel = job?.let { it.serverId != null && it.status !in listOf("completed", "cancelled") } == true &&
+                        isEditableInContext(job?.serverId)
                     if (job != null) {
                         var overflowOpen by remember { mutableStateOf(false) }
                         Box {
@@ -131,6 +134,7 @@ fun JobDetailScreen(
         }
     ) { padding ->
         val current = job ?: return@Scaffold
+        val jobEditable = isEditableInContext(current.serverId)
         Box(
             modifier = Modifier.fillMaxSize().padding(padding),
             contentAlignment = Alignment.TopCenter
@@ -142,6 +146,9 @@ fun JobDetailScreen(
                 .padding(16.dp)
                 .verticalScroll(rememberScrollState())
         ) {
+            if (current.serverId != null) {
+                RestoredReadOnlyNotice(kind = "job", modifier = Modifier.padding(bottom = 8.dp))
+            }
             Text("Type: ${current.jobType.replaceFirstChar { it.uppercase() }}", modifier = Modifier.padding(bottom = 4.dp))
             Text(
                 "Status: ${current.status.replace('_', ' ').replaceFirstChar { it.uppercase() }}",
@@ -225,7 +232,8 @@ fun JobDetailScreen(
                         Text(message, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(bottom = 8.dp))
                     }
                     OutlinedButton(
-                        onClick = viewModel::openStaffPicker
+                        onClick = viewModel::openStaffPicker,
+                        enabled = jobEditable
                     ) {
                         Text("Assign Staff")
                     }
@@ -245,7 +253,7 @@ fun JobDetailScreen(
                                 style = MaterialTheme.typography.titleMedium,
                                 modifier = Modifier.weight(1f)
                             )
-                            if (viewModel.canEditMetadata) {
+                            if (viewModel.canEditMetadata && jobEditable) {
                                 IconButton(
                                     onClick = viewModel::openRemoveSamplesDialog,
                                     modifier = Modifier.semantics { contentDescription = "removeSamplesButton" }
@@ -263,7 +271,7 @@ fun JobDetailScreen(
                         MetadataFieldsSection(
                             metadataTableId = current.metadataTableId,
                             columns = viewModel.metadataColumns,
-                            canEdit = viewModel.canEditMetadata,
+                            canEdit = viewModel.canEditMetadata && jobEditable,
                             isLoading = viewModel.isLoadingMetadata,
                             errorMessage = viewModel.metadataErrorMessage,
                             onAddField = viewModel::openAddFieldDialog,
@@ -276,7 +284,7 @@ fun JobDetailScreen(
                         SamplePoolsSection(
                             sampleCount = viewModel.metadataTableSampleCount,
                             pools = viewModel.samplePools,
-                            canEdit = viewModel.canEditMetadata,
+                            canEdit = viewModel.canEditMetadata && jobEditable,
                             isLoading = viewModel.isLoadingSamplePools,
                             errorMessage = viewModel.samplePoolsErrorMessage,
                             onAddPool = viewModel::openAddPoolDialog,
@@ -292,7 +300,7 @@ fun JobDetailScreen(
 
             Button(
                 onClick = viewModel::submitJob,
-                enabled = canSubmit && !viewModel.isSubmitting,
+                enabled = canSubmit && !viewModel.isSubmitting && jobEditable,
                 modifier = Modifier.fillMaxWidth().padding(top = 8.dp)
             ) {
                 Text("Submit")

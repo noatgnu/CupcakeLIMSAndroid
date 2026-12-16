@@ -269,6 +269,7 @@ class NotebookReconciliationParentsTest {
                 relinks = mapOf(noteOp.id to relink)
             )
             assertEquals(1, result.recreatedSessionCount)
+            assertEquals(listOf(recreation.operationId, noteOp.id), result.enqueuedOperationIds)
             assertEquals(1, result.relinkedOperationCount)
             assertEquals(2, result.enqueuedOperationCount)
             val session = db.sessionDao().all().single { it.clientId == recreation.newSessionClientId }

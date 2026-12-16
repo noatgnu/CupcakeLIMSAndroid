@@ -1,5 +1,6 @@
 package info.proteo.cupcakelims.data.sync
 
+import org.junit.Assert.assertEquals
 import info.proteo.cupcakelims.core.network.ApiError
 import info.proteo.cupcakelims.data.db.CupcakeDatabase
 import info.proteo.cupcakelims.data.db.CupcakeDatabaseProvider
@@ -83,9 +84,33 @@ class OutboxRepositoryTest {
 
         repository.replayPending(instanceId = null) { throw ApiError.Http(404, "{\"detail\": \"Not found.\"}") }
 
-        coVerify { dao.markRejected(entry.id, any()) }
+        coVerify { dao.markRejected(entry.id, OutboxRepository.UNAVAILABLE_REASON) }
         coVerify(exactly = 0) { dao.markFailed(any(), any()) }
         coVerify(exactly = 0) { dao.recordRetry(any(), any()) }
+    }
+
+    @Test
+    fun validationErrorRejectsWithTheServerMessage() = runTest {
+        val entry = pendingEntry()
+        coEvery { dao.fetchPending() } returns listOf(entry)
+
+        repository.replayPending(instanceId = null) { throw ApiError.Http(400, "{\"detail\": \"Name is required.\"}") }
+
+        coVerify { dao.markRejected(entry.id, "Name is required.") }
+    }
+
+    @Test
+    fun outcomesReportSentWaitingAndRejectedEntries() = runTest {
+        coEvery { dao.fetchByIds(any()) } returns listOf(
+            pendingEntry("waiting").copy(lastError = "Waiting for its parent to sync first"),
+            pendingEntry("refused").copy(status = "rejected", lastError = OutboxRepository.UNAVAILABLE_REASON)
+        )
+
+        val outcomes = repository.outcomes(instanceId = null, ids = listOf("sent", "waiting", "refused"))
+
+        assertEquals(OutboxOutcome.Sent, outcomes["sent"])
+        assertEquals(OutboxOutcome.Waiting("Waiting for its parent to sync first"), outcomes["waiting"])
+        assertEquals(OutboxOutcome.Rejected(OutboxRepository.UNAVAILABLE_REASON), outcomes["refused"])
     }
 
     @Test

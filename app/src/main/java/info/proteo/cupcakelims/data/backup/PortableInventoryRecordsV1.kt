@@ -159,7 +159,9 @@ internal data class PortableReagentActionRecordV1(
     val sessionServerId: String? = null,
     val stepServerId: String? = null,
     val stepReagentServerId: String? = null,
-    val createdAtUnixMs: Long
+    val createdAtUnixMs: Long,
+    val createdByServerId: String? = null,
+    val createdByUsername: String? = null
 ) {
     private fun validate() {
         val serverIds = listOfNotNull(sourceServerId, sessionServerId, stepServerId, stepReagentServerId)
@@ -169,6 +171,7 @@ internal data class PortableReagentActionRecordV1(
         ) { "Invalid reagent action ID" }
         require(quantity.isFinite()) { "Invalid reagent action quantity" }
         require(createdAtUnixMs in PortableRecordValuesV1.timestampRange) { "Invalid reagent action timestamp" }
+        require(createdByServerId?.let(PortableRecordValuesV1::isServerId) != false) { "Invalid author ID" }
     }
 
     companion object {
@@ -203,7 +206,9 @@ internal data class PortableStoredReagentAnnotationRecordV1(
     val folderName: String,
     val text: String,
     val type: String,
-    val scratched: Boolean
+    val scratched: Boolean,
+    val createdByServerId: String? = null,
+    val createdByUsername: String? = null
 ) {
     private fun validate() {
         require(
@@ -211,6 +216,7 @@ internal data class PortableStoredReagentAnnotationRecordV1(
                 storedReagentId?.let(PortableRecordValuesV1::isLocalId) != false &&
                 listOf(sourceServerId, storedReagentServerId, folderServerId).all(PortableRecordValuesV1::isServerId)
         ) { "Invalid stored reagent annotation ID" }
+        require(createdByServerId?.let(PortableRecordValuesV1::isServerId) != false) { "Invalid author ID" }
     }
 
     companion object {

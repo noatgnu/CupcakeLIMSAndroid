@@ -64,9 +64,10 @@ import info.proteo.cupcakelims.storage.data.StoredReagentEntity
         StepReagentEntity::class,
         ProtocolRatingEntity::class,
         FavouriteMetadataOptionEntity::class,
-        CachedMetadataTableEntity::class
+        CachedMetadataTableEntity::class,
+        RecordAuthorEntity::class
     ],
-    version = 26,
+    version = 27,
     exportSchema = true,
     autoMigrations = [
         AutoMigration(from = 1, to = 2),
@@ -114,4 +115,5 @@ abstract class CupcakeDatabase : RoomDatabase() {
     abstract fun stepAnnotationDao(): StepAnnotationDao
     abstract fun favouriteMetadataOptionDao(): FavouriteMetadataOptionDao
     abstract fun cachedMetadataTableDao(): CachedMetadataTableDao
+    abstract fun recordAuthorDao(): RecordAuthorDao
 }

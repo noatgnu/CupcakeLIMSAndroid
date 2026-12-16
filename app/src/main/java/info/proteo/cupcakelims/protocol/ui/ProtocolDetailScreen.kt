@@ -1,5 +1,7 @@
 package info.proteo.cupcakelims.protocol.ui
 
+import info.proteo.cupcakelims.ui.restored.isEditableInContext
+import info.proteo.cupcakelims.ui.restored.RestoredReadOnlyNotice
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -83,8 +85,11 @@ fun ProtocolDetailScreen(
                     IconButton(onClick = viewModel::openAddSectionDialog) {
                         Icon(Icons.Outlined.Add, contentDescription = "Add section")
                     }
-                    IconButton(onClick = onEdit) {
-                        Icon(Icons.Outlined.Edit, contentDescription = "Edit protocol")
+                    val protocolLocked = !isEditableInContext(protocolWithSections?.protocol?.serverId)
+                    if (!protocolLocked) {
+                        IconButton(onClick = onEdit) {
+                            Icon(Icons.Outlined.Edit, contentDescription = "Edit protocol")
+                        }
                     }
                     var overflowOpen by remember { mutableStateOf(false) }
                     Box {
@@ -93,7 +98,7 @@ fun ProtocolDetailScreen(
                         }
                         DropdownMenu(expanded = overflowOpen, onDismissRequest = { overflowOpen = false }) {
                             val protocolServerId = protocolWithSections?.protocol?.serverId
-                            if (protocolServerId != null) {
+                            if (protocolServerId != null && !protocolLocked) {
                                 DropdownMenuItem(
                                     text = { Text("Rate protocol") },
                                     leadingIcon = {
@@ -116,7 +121,7 @@ fun ProtocolDetailScreen(
                                     onClick = { overflowOpen = false; viewModel.openProtocolsIOExportDialog() }
                                 )
                             }
-                            DropdownMenuItem(
+                            if (!protocolLocked) DropdownMenuItem(
                                 text = { Text("Delete protocol", color = MaterialTheme.colorScheme.error) },
                                 leadingIcon = {
                                     Icon(
@@ -148,6 +153,9 @@ fun ProtocolDetailScreen(
             ) {
                 Icon(Icons.Outlined.PlayArrow, contentDescription = null)
                 Text("Start Session", modifier = Modifier.padding(start = 8.dp))
+            }
+            if (protocolWithSections?.protocol?.serverId != null) {
+                RestoredReadOnlyNotice(kind = "protocol", modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
             }
             LazyColumn(modifier = Modifier.fillMaxWidth().weight(1f, fill = true)) {
                 val sections = protocolWithSections?.sections.orEmpty().sortedBy { it.order }
@@ -340,13 +348,15 @@ private fun SectionRow(
                 IconButton(onClick = { menuOpen = true }) {
                     Icon(Icons.Outlined.MoreVert, contentDescription = "Section actions")
                 }
+                val sectionEditable = isEditableInContext(section.serverId)
                 DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
                     DropdownMenuItem(
                         text = { Text("Edit section") },
                         leadingIcon = { Icon(Icons.Outlined.Edit, contentDescription = null) },
+                        enabled = sectionEditable,
                         onClick = { menuOpen = false; onEdit() }
                     )
-                    DropdownMenuItem(
+                    if (sectionEditable) DropdownMenuItem(
                         text = { Text("Delete section", color = MaterialTheme.colorScheme.error) },
                         leadingIcon = {
                             Icon(

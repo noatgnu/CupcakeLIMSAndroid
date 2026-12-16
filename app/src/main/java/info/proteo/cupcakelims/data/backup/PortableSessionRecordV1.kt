@@ -24,7 +24,8 @@ internal data class PortableSessionRecordV1(
         val projectServerIds: List<String>? = null,
         val ownerServerId: String? = null,
         val editorServerIds: List<String>? = null,
-        val viewerServerIds: List<String>? = null
+        val viewerServerIds: List<String>? = null,
+        val ownerUsername: String? = null
     )
 
     private fun validate() {

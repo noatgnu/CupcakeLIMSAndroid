@@ -11,7 +11,9 @@ data class SessionDto(
     val status: String = "draft",
     val createdAt: String? = null,
     val updatedAt: String? = null,
-    val projects: List<Long>? = null
+    val projects: List<Long>? = null,
+    val owner: Long? = null,
+    val ownerUsername: String? = null
 )
 
 @Serializable
@@ -39,7 +41,9 @@ data class StepAnnotationDto(
     val fileUrl: String? = null,
     val transcription: String? = null,
     val scratched: Boolean = false,
-    val order: Int = 0
+    val order: Int = 0,
+    val annotationOwner: Long? = null,
+    val annotationOwnerUsername: String? = null
 )
 
 @Serializable

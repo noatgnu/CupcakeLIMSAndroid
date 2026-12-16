@@ -1,5 +1,6 @@
 package info.proteo.cupcakelims.job.data
 
+import info.proteo.cupcakelims.data.backup.RestoredNotebookSummary
 import info.proteo.cupcakelims.core.network.ApiClientProvider
 import info.proteo.cupcakelims.core.network.ApiError
 import info.proteo.cupcakelims.core.network.AuthHeaders
@@ -528,6 +529,9 @@ class JobRepository @Inject constructor(
     }
 
     suspend fun updateMetadataColumnValue(instanceId: String?, columnId: Long, value: String): Result<Unit> {
+        if (columnId > 0 && RestoredNotebookSummary.isRestoredKey(instanceId)) {
+            return Result.failure(IllegalStateException("This metadata field came from the server, so it is read-only in this restored copy."))
+        }
         metadataTableCacheStore.applyLocalColumnValueUpdate(instanceId, cacheKey = null, columnId = columnId, value = value)
         val baseUrl = resolveBaseUrl(instanceId)
         val auth = authHeader(instanceId)

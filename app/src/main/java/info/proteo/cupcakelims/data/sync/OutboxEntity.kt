@@ -33,6 +33,9 @@ interface OutboxDao {
     @Query("SELECT * FROM outbox ORDER BY sequence ASC")
     suspend fun fetchAll(): List<OutboxEntity>
 
+    @Query("SELECT * FROM outbox WHERE id IN (:ids)")
+    suspend fun fetchByIds(ids: List<String>): List<OutboxEntity>
+
     @Query("SELECT * FROM outbox WHERE status = 'rejected' ORDER BY sequence ASC")
     suspend fun fetchRejected(): List<OutboxEntity>
 

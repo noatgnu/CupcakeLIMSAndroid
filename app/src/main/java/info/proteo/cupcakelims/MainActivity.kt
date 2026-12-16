@@ -9,6 +9,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -20,6 +21,9 @@ import info.proteo.cupcakelims.storage.data.CupcakeNFCController
 import info.proteo.cupcakelims.storage.data.CupcakeScanPayloadParser
 import info.proteo.cupcakelims.storage.data.NfcWriteState
 import info.proteo.cupcakelims.ui.keyboard.SuppressInitialKeyboard
+import info.proteo.cupcakelims.ui.restored.LocalLocksServerRecords
+import info.proteo.cupcakelims.ui.restored.RecordLockViewModel
+import info.proteo.cupcakelims.ui.restored.locksServerRecords
 import info.proteo.cupcakelims.ui.theme.AppThemeViewModel
 import info.proteo.cupcakelims.ui.theme.CupcakeLIMSTheme
 import javax.inject.Inject
@@ -53,7 +57,11 @@ class MainActivity : ComponentActivity() {
             }
             CupcakeLIMSTheme(darkTheme = darkTheme) {
                 SuppressInitialKeyboard {
-                    CupcakeNavHost()
+                    val recordLock: RecordLockViewModel = hiltViewModel()
+                    val lockContext by recordLock.activeContext.collectAsState()
+                    CompositionLocalProvider(LocalLocksServerRecords provides lockContext.locksServerRecords) {
+                        CupcakeNavHost()
+                    }
                 }
             }
         }

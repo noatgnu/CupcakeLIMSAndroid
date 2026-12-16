@@ -1,5 +1,6 @@
 package info.proteo.cupcakelims.metadata.ui
 
+import info.proteo.cupcakelims.ui.restored.isEditableInContext
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -162,7 +163,7 @@ private fun FavouriteGroup(
                         Text(subtitle)
                     },
                     trailingContent = {
-                        IconButton(
+                        if (isEditableInContext(favourite.id)) IconButton(
                             onClick = { onDelete(favourite) },
                             modifier = Modifier.semantics { contentDescription = "deleteFavourite_${favourite.id}" }
                         ) {

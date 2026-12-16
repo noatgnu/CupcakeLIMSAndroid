@@ -69,7 +69,9 @@ data class ProtocolDto(
     val enabled: Boolean = false,
     val createdAt: String? = null,
     val updatedAt: String? = null,
-    val sections: List<SectionDto> = emptyList()
+    val sections: List<SectionDto> = emptyList(),
+    val owner: Long? = null,
+    val ownerUsername: String? = null
 )
 
 @Serializable

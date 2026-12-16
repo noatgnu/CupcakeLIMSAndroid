@@ -1,5 +1,6 @@
 package info.proteo.cupcakelims.bench.ui
 
+import info.proteo.cupcakelims.ui.restored.locksServerRecords
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -1160,6 +1161,10 @@ class BenchModeViewModel @AssistedInject constructor(
                 }
                 is BenchCommand.SetMetadata -> {
                     val instanceId = activeContext.first().instanceIdOrNull()
+                    if (activeContext.value.locksServerRecords) {
+                        reportError("Metadata from the backup is read-only in this restored copy.", transcript)
+                        return@launch
+                    }
                     val db = databaseProvider.databaseFor(instanceId)
                     val tables = db.cachedMetadataTableDao().getAll().mapNotNull {
                         runCatching { json.decodeFromString<MetadataTableDto>(it.payloadJson) }.getOrNull()
@@ -1443,8 +1448,8 @@ class BenchModeViewModel @AssistedInject constructor(
                     recordAudit(pending.transcript, summary)
                 }
                 is PendingBenchMutation.SetMetadata -> {
-                    jobRepository.updateMetadataColumnValue(instanceId, pending.columnServerId, pending.value)
-                    val summary = "Updated ${pending.columnLabel} to ${pending.value}."
+                    val updated = jobRepository.updateMetadataColumnValue(instanceId, pending.columnServerId, pending.value).isSuccess
+                    val summary = if (updated) "Updated ${pending.columnLabel} to ${pending.value}." else "${pending.columnLabel} is read-only in this restored copy."
                     statusBanner = summary
                     audioFeedback.playEarcon(BenchEarconKind.CAPTURED, verbosity)
                     audioFeedback.speak(summary, verbosity)
@@ -1534,8 +1539,9 @@ class BenchModeViewModel @AssistedInject constructor(
                                 }
                             }
                             is BenchSLMResolvedActionKind.SetMetadata -> {
-                                jobRepository.updateMetadataColumnValue(instanceId, kind.columnServerId, kind.value)
-                                completedSummaries.add("Set ${kind.columnLabel}")
+                                if (jobRepository.updateMetadataColumnValue(instanceId, kind.columnServerId, kind.value).isSuccess) {
+                                    completedSummaries.add("Set ${kind.columnLabel}")
+                                }
                             }
                         }
                     }

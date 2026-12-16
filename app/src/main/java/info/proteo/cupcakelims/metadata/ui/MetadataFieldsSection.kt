@@ -1,5 +1,6 @@
 package info.proteo.cupcakelims.metadata.ui
 
+import info.proteo.cupcakelims.ui.restored.isEditableInContext
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -71,6 +72,7 @@ fun MetadataFieldsSection(
     canEditStaffOnly: Boolean = true,
     findReplaceViewModel: FindReplaceViewModel = hiltViewModel()
 ) {
+    val editable = canEdit && isEditableInContext(metadataTableId)
     Column(modifier = Modifier.fillMaxWidth()) {
         Text("Metadata", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(bottom = 8.dp))
 
@@ -109,7 +111,7 @@ fun MetadataFieldsSection(
             visibleColumns.forEach { column ->
                 MetadataColumnRow(
                     column,
-                    canEdit = canEditMetadataColumn(canEdit, column.readonly, column.staffOnly, canEditStaffOnly),
+                    canEdit = canEditMetadataColumn(editable, column.readonly, column.staffOnly, canEditStaffOnly),
                     onClick = { onEditField(column) },
                     onDelete = { onDeleteField(column) },
                     onFindReplace = { findReplaceViewModel.open(column) }
@@ -117,7 +119,7 @@ fun MetadataFieldsSection(
                 HorizontalDivider()
             }
 
-            if (canEdit) {
+            if (editable) {
                 Button(
                     onClick = onAddField,
                     modifier = Modifier.fillMaxWidth().padding(top = 8.dp)

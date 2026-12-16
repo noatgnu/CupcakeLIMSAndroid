@@ -1,5 +1,8 @@
 package info.proteo.cupcakelims.session.ui
 
+import androidx.compose.ui.platform.testTag
+import androidx.compose.material.icons.outlined.Lock
+import info.proteo.cupcakelims.ui.restored.isEditableInContext
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -67,14 +70,20 @@ fun StepTimerRow(
             "  ${formatTimer(display)}",
             style = MaterialTheme.typography.bodyMedium
         )
-        if (timeKeeper?.started == true) {
+        if (!isEditableInContext(timeKeeper?.serverId)) {
+            Icon(
+                Icons.Outlined.Lock,
+                contentDescription = "Timer from backup",
+                modifier = Modifier.padding(start = 8.dp).testTag("stepTimerLocked")
+            )
+        } else if (timeKeeper?.started == true) {
             TextButton(onClick = { onStop(timeKeeper.clientId) }) { Text("Stop") }
         } else {
             TextButton(onClick = onStart) {
                 Text(if (timeKeeper == null) "Start Timer" else "Resume")
             }
         }
-        if (timeKeeper != null) {
+        if (timeKeeper != null && isEditableInContext(timeKeeper.serverId)) {
             TextButton(onClick = { onReset(timeKeeper.clientId) }) { Text("Reset") }
         }
     }

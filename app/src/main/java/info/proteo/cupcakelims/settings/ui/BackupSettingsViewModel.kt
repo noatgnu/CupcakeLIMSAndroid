@@ -1,5 +1,10 @@
 package info.proteo.cupcakelims.settings.ui
 
+import info.proteo.cupcakelims.data.backup.ReconciliationCandidateRow
+import info.proteo.cupcakelims.sync.ui.operationLabel
+import info.proteo.cupcakelims.data.sync.OutboxOutcome
+import info.proteo.cupcakelims.data.sync.OutboxRepository
+import info.proteo.cupcakelims.data.sync.SyncCoordinator
 import info.proteo.cupcakelims.data.backup.sharesServer
 import info.proteo.cupcakelims.data.backup.DeletedResourceQuery
 import info.proteo.cupcakelims.core.network.ApiError
@@ -109,7 +114,9 @@ class BackupSettingsViewModel @Inject constructor(
     private val sessionRepository: SessionRepository,
     private val forceOfflineController: ForceOfflineController,
     private val syncTrigger: SyncTrigger,
-    private val backupReplayRepository: BackupReplayRepository
+    private val backupReplayRepository: BackupReplayRepository,
+    private val syncCoordinator: SyncCoordinator,
+    private val outboxRepository: OutboxRepository
 ) : ViewModel() {
 
     val activeContext: StateFlow<ActiveContext> = instanceRepository.activeContext
@@ -190,6 +197,11 @@ class BackupSettingsViewModel @Inject constructor(
 
     private val _reconciliationResult = MutableStateFlow<ReconciliationApplySummary?>(null)
     val reconciliationResult: StateFlow<ReconciliationApplySummary?> = _reconciliationResult.asStateFlow()
+
+    private val _replaySend = MutableStateFlow<ReplaySendUiState>(ReplaySendUiState.Idle)
+    val replaySend: StateFlow<ReplaySendUiState> = _replaySend.asStateFlow()
+    private var appliedCandidates: Map<String, ReconciliationCandidateRow> = emptyMap()
+    private var appliedRelinkIds: Set<String> = emptySet()
 
     private val _reconciliationError = MutableStateFlow<String?>(null)
     val reconciliationError: StateFlow<String?> = _reconciliationError.asStateFlow()
@@ -456,6 +468,7 @@ class BackupSettingsViewModel @Inject constructor(
         _reconciliationResult.value = null
         _reconciliationError.value = null
         _isReconciling.value = false
+        _replaySend.value = ReplaySendUiState.Idle
         _accountApproval.value = AccountApprovalUiState.Idle
         _parentCheck.value = ParentCheckUiState.Idle
         parentBlocks = emptyMap()
@@ -551,12 +564,19 @@ class BackupSettingsViewModel @Inject constructor(
     fun requestAccountApproval(targetInstance: KnownInstance, reason: String) {
         val restored = (activeContext.value as? ActiveContext.Restored)?.notebook ?: return
         val plan = _reconciliationPlan.value ?: return
-        val needing = NotebookReconciliation.operationsNeedingAccountApproval(plan)
-        if (needing.isEmpty()) return
+        val previous = (_accountApproval.value as? AccountApprovalUiState.Request)?.request
+        val requested = previous?.operationIds.orEmpty().toSet()
+        val coverage = NotebookReconciliation.approvalCoverage(plan, requested)
+        if (coverage.uncovered.isEmpty()) return
+        val covered = coverage.replacement
         _isReconciling.value = true
         viewModelScope.launch {
             val sourceUser = (plan.serverMatch as? ServerIdentityMatch.SameServerDifferentAccount)?.sourceUser.orEmpty()
-            backupReplayRepository.createRequest(restored.storageKey, targetInstance, sourceUser, needing, reason.trim())
+            val fullReason = listOfNotNull(
+                previous?.let { "Replaces request #${it.id}, adding changes chosen after it was sent." },
+                reason.trim().takeIf(String::isNotEmpty)
+            ).joinToString(" ")
+            backupReplayRepository.createRequest(restored.storageKey, targetInstance, sourceUser, covered, fullReason)
                 .onSuccess { _accountApproval.value = AccountApprovalUiState.Request(it) }
                 .onFailure { error ->
                     if (error is ApiError.Http && error.status == 403) {
@@ -655,6 +675,9 @@ class BackupSettingsViewModel @Inject constructor(
                     }
                     accountApproved = approved.operationIds.toSet()
                 }
+                appliedCandidates = _reconciliationPlan.value?.candidates.orEmpty().associateBy { it.id }
+                appliedRelinkIds = _relinks.value.keys
+                _replaySend.value = ReplaySendUiState.Idle
                 val restoredDbFile = databaseProvider.databaseFile(restored.storageKey)
                 val meta = withContext(Dispatchers.IO) { RestoredNotebookMetadata.load(restoredDbFile) }
                     ?: throw IllegalStateException("Restored notebook metadata sidecar was not found.")
@@ -685,6 +708,68 @@ class BackupSettingsViewModel @Inject constructor(
                 _isReconciling.value = false
             }
         }
+    }
+
+    fun sendReplayedChanges(targetInstance: KnownInstance) {
+        val applied = _reconciliationResult.value ?: return
+        viewModelScope.launch {
+            _replaySend.value = ReplaySendUiState.Sending
+            val sent = runCatching {
+                withContext(Dispatchers.IO) { syncCoordinator.syncAll(targetInstance.id, pullAll = false) }
+            }
+            if (sent.isFailure) {
+                _replaySend.value = ReplaySendUiState.Failed(
+                    "Could not send these changes now. They stay queued in ${targetInstance.label} and are sent the next time it syncs."
+                )
+                return@launch
+            }
+            refreshReplaySend(targetInstance, applied)
+        }
+    }
+
+    fun retryReplayedChange(targetInstance: KnownInstance, operationId: String) {
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) { outboxRepository.retryRejected(targetInstance.id, operationId) }
+            sendReplayedChanges(targetInstance)
+        }
+    }
+
+    fun discardReplayedChange(targetInstance: KnownInstance, operationId: String) {
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) { outboxRepository.discard(targetInstance.id, operationId) }
+            val current = _replaySend.value as? ReplaySendUiState.Done ?: return@launch
+            _replaySend.value = current.copy(rows = current.rows.filterNot { it.id == operationId })
+        }
+    }
+
+    private suspend fun refreshReplaySend(targetInstance: KnownInstance, applied: ReconciliationApplySummary) {
+        val ids = applied.enqueuedOperationIds
+        val outcomes = withContext(Dispatchers.IO) { outboxRepository.outcomes(targetInstance.id, ids) }
+        var rows = ids.map { id ->
+            ReplaySendRow(
+                id = id,
+                label = appliedCandidates[id]?.operation?.let(::operationLabel) ?: "Change",
+                outcome = outcomes[id] ?: OutboxOutcome.Sent
+            )
+        }
+        val unavailable = rows
+            .filter { it.outcome == OutboxOutcome.Rejected(OutboxRepository.UNAVAILABLE_REASON) && it.id !in appliedRelinkIds }
+            .mapNotNull { appliedCandidates[it.id] }
+        val restored = (activeContext.value as? ActiveContext.Restored)?.notebook
+        if (unavailable.isNotEmpty() && restored != null) {
+            val parents = runCatching {
+                val restoredDb = withContext(Dispatchers.IO) { databaseProvider.databaseFor(restored.storageKey) }
+                NotebookReconciliation.serverParents(restoredDb, unavailable)
+            }.getOrNull()
+            if (parents != null) {
+                val items = parents.values.flatten().map { DeletedResourceQuery(it.type, it.id) }
+                backupReplayRepository.checkAvailability(targetInstance, items).onSuccess { availability ->
+                    val blocks = NotebookReconciliation.parentBlocks(parents, availability)
+                    rows = rows.map { it.copy(detail = blocks[it.id]?.reason) }
+                }
+            }
+        }
+        _replaySend.value = ReplaySendUiState.Done(rows)
     }
 
     fun switchToReconciledInstance(targetInstance: KnownInstance, onSwitched: () -> Unit) {
@@ -798,6 +883,20 @@ sealed interface AccountApprovalUiState {
     data class Request(val request: BackupReplayRequestDto) : AccountApprovalUiState
     data class Unavailable(val message: String) : AccountApprovalUiState
 }
+
+sealed interface ReplaySendUiState {
+    data object Idle : ReplaySendUiState
+    data object Sending : ReplaySendUiState
+    data class Done(val rows: List<ReplaySendRow>) : ReplaySendUiState
+    data class Failed(val message: String) : ReplaySendUiState
+}
+
+data class ReplaySendRow(
+    val id: String,
+    val label: String,
+    val outcome: OutboxOutcome,
+    val detail: String? = null
+)
 
 sealed interface ParentCheckUiState {
     data object Idle : ParentCheckUiState

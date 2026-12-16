@@ -170,6 +170,32 @@ class NotebookReconciliationPolicyTest {
     }
 
     @Test
+    fun aReplacementApprovalRequestCoversEarlierChangesAndNewOnes() {
+        fun row(id: String, disposition: ReconciliationDisposition) =
+            ReconciliationCandidateRow(id, "createSession", "local", "rel-$id", "pending", disposition, "")
+        val approvedNoteOnly = ReconciliationPlanSummary(
+            serverMatch = ServerIdentityMatch.SameServerDifferentAccount("jane.doe", "john.doe"),
+            candidates = listOf(
+                row("recreate", ReconciliationDisposition.BlockedAccountApproval),
+                row("note", ReconciliationDisposition.Ready),
+                row("missing", ReconciliationDisposition.BlockedMissingAttachment)
+            ),
+            newLocalRecordCount = 0
+        )
+        val coverage = NotebookReconciliation.approvalCoverage(approvedNoteOnly, listOf("note"))
+        assertEquals(listOf("recreate"), coverage.uncovered.map { it.id })
+        assertEquals(listOf("recreate", "note"), coverage.replacement.map { it.id })
+
+        val pending = approvedNoteOnly.copy(
+            candidates = approvedNoteOnly.candidates.map {
+                if (it.id == "note") it.copy(disposition = ReconciliationDisposition.BlockedAccountApproval) else it
+            }
+        )
+        assertEquals(listOf("recreate"), NotebookReconciliation.approvalCoverage(pending, listOf("note")).uncovered.map { it.id })
+        assertEquals(emptyList<String>(), NotebookReconciliation.approvalCoverage(pending, listOf("note", "recreate")).uncovered.map { it.id })
+    }
+
+    @Test
     fun blocksChangesWhoseServerParentIsGoneHiddenOrReadOnly() {
         val parents = mapOf(
             "note" to listOf(NotebookReconciliation.ServerParent("session", 501, needsChange = true)),
