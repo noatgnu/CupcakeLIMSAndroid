@@ -172,7 +172,12 @@ fun HomeScreen(
                     onClick = onOpenProjects
                 )
                 SettingsRow(Icons.Outlined.Group, "Lab Groups", onClick = onOpenLabGroups)
-                SettingsRow(Icons.Outlined.Biotech, "Instruments", onClick = onOpenInstruments)
+                SettingsRow(
+                    Icons.Outlined.Biotech,
+                    "Instruments",
+                    modifier = Modifier.tutorialAnchor("more.instruments"),
+                    onClick = onOpenInstruments
+                )
                 SettingsRow(Icons.Outlined.Star, "My Favourites", onClick = onOpenFavouritesManagement)
             }
 

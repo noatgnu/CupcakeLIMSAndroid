@@ -22,7 +22,9 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.printToLog
+import androidx.compose.ui.test.swipeRight
 import androidx.hilt.work.HiltWorkerFactory
 import androidx.test.espresso.Espresso
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -510,6 +512,166 @@ class TutorialFlowUITest {
     }
 
     @Test
+    fun benchModeCommandsTutorialEndToEnd() {
+        val beforeCounts = captureStandaloneCounts()
+        assertEquals(NotebookCounts(1, 0, 0, 0, 0, 0), beforeCounts)
+
+        openTutorialsFromSettings()
+        startTutorial("bench-mode-commands")
+
+        awaitStepTitle("Open Rab10 Prep, Batch 12")
+        composeRule.onNodeWithTag("tab.sessions").await().performClick()
+        composeRule.onNode(hasText(SEEDED_SESSION_NAME) and !hasTestTag("tutorialStepBody") and !hasTestTag("tutorialStepTitle"))
+            .await()
+            .performClick()
+
+        awaitStepTitle("Open Bench Mode")
+        composeRule.onNodeWithTag("session.openBenchMode").await().performClick()
+
+        awaitStepTitle("Log a measurement to Bench Values")
+        runBenchCommandAndConfirm("set pH to 7.4")
+
+        awaitStepTitle("Reserve reagent stock by command")
+        runBenchCommandAndConfirm("reserve 10 mL LB Broth")
+
+        awaitStepTitle("Log a protocol variation")
+        runBenchCommandAndConfirm("variation Incubated at 30 C")
+
+        awaitStepTitle("Undo, wake word, and narration")
+        composeRule.onNodeWithTag("tutorialNextButton").await().performClick()
+
+        composeRule.onNodeWithTag("tutorialCompleteTitle").await().assertIsDisplayed()
+        composeRule.onNodeWithTag("tutorialFinishBackToNotebookButton").await().performClick()
+
+        assertReturnedToStandalone(beforeCounts)
+        openTutorialsFromSettings()
+        assertTutorialCompleted("bench-mode-commands")
+    }
+
+    @Test
+    fun exploreInstrumentsTutorialEndToEnd() {
+        val beforeCounts = captureStandaloneCounts()
+        assertEquals(NotebookCounts(1, 0, 0, 0, 0, 0), beforeCounts)
+
+        openTutorialsFromSettings()
+        startTutorial("explore-instruments")
+
+        awaitStepTitle("Open Instruments")
+        composeRule.onNodeWithTag("tab.more").await().performClick()
+        composeRule.onNodeWithTag("more.instruments").await().performScrollTo().performClick()
+
+        awaitStepTitle("Inspect Probe Sonicator (Cell Disruptor)")
+        composeRule.onNodeWithTag("instrument.row.900000101").await().performClick()
+
+        awaitStepTitle("Inspect Beckman Avanti Centrifuge")
+        composeRule.onNodeWithContentDescription("Back").await().performClick()
+        composeRule.onNodeWithTag("instrument.row.900000102").await().performClick()
+
+        awaitStepTitle("Bookings, maintenance, and labels")
+        composeRule.onNodeWithTag("tutorialNextButton").await().performClick()
+
+        composeRule.onNodeWithTag("tutorialCompleteTitle").await().assertIsDisplayed()
+        composeRule.onNodeWithTag("tutorialFinishBackToNotebookButton").await().performClick()
+
+        assertReturnedToStandalone(beforeCounts)
+        openTutorialsFromSettings()
+        assertTutorialCompleted("explore-instruments")
+    }
+
+    @Test
+    fun richMediaNotesTutorialEndToEnd() {
+        val beforeCounts = captureStandaloneCounts()
+        assertEquals(NotebookCounts(1, 0, 0, 0, 0, 0), beforeCounts)
+
+        openTutorialsFromSettings()
+        startTutorial("rich-media-notes")
+
+        awaitStepTitle("Open Rab10 Prep, Batch 12")
+        composeRule.onNodeWithTag("tab.sessions").await().performClick()
+        composeRule.onNode(hasText(SEEDED_SESSION_NAME) and !hasTestTag("tutorialStepBody") and !hasTestTag("tutorialStepTitle"))
+            .await()
+            .performClick()
+
+        awaitStepTitle("Review the photo and audio transcript")
+        composeRule.onNodeWithTag("tutorialNextButton").await().performClick()
+
+        awaitStepTitle("Draw and save a Sketch")
+        composeRule.onNodeWithTag("session.addTextNote").await().performClick()
+        composeRule.onNodeWithText("Sketch").await().performClick()
+        composeRule.onNodeWithTag("sketchCanvas").await().performTouchInput { swipeRight() }
+        composeRule.onNodeWithText("Save").await().performClick()
+
+        awaitStepTitle("Log an observation on step 2")
+        composeRule.onNode(hasScrollAction()).performScrollToNode(hasTestTag("addAnnotation_$TIMED_STEP_ID"))
+        composeRule.onNodeWithTag("addAnnotation_$TIMED_STEP_ID").await().performClick()
+        composeRule.onNodeWithText("Text note").await().performClick()
+        composeRule.onNode(hasSetTextAction()).await().performTextInput("Shaker speed verified at 200 rpm")
+        dismissKeyboardIfOpen()
+        composeRule.onNodeWithText("Save").await().performClick()
+
+        awaitStepTitle("Audio, video, and offline transcription")
+        composeRule.onNodeWithTag("tutorialNextButton").await().performClick()
+
+        composeRule.onNodeWithTag("tutorialCompleteTitle").await().assertIsDisplayed()
+        composeRule.onNodeWithTag("tutorialFinishBackToNotebookButton").await().performClick()
+
+        assertReturnedToStandalone(beforeCounts)
+        openTutorialsFromSettings()
+        assertTutorialCompleted("rich-media-notes")
+    }
+
+    @Test
+    fun activeTimersTutorialEndToEnd() {
+        val beforeCounts = captureStandaloneCounts()
+        assertEquals(NotebookCounts(1, 0, 0, 0, 0, 0), beforeCounts)
+
+        openTutorialsFromSettings()
+        startTutorial("active-timers")
+
+        awaitStepTitle("Open Rab10 Prep, Batch 12")
+        composeRule.onNodeWithTag("tab.sessions").await().performClick()
+        composeRule.onNode(hasText(SEEDED_SESSION_NAME) and !hasTestTag("tutorialStepBody") and !hasTestTag("tutorialStepTitle"))
+            .await()
+            .performClick()
+
+        awaitStepTitle("Resume the paused incubation timer")
+        composeRule.onNode(hasScrollAction()).performScrollToNode(hasTestTag("session.stepTimer.$TIMED_STEP_ID"))
+        composeRule.onNode(
+            hasText("Resume") and hasAnyAncestor(hasTestTag("session.stepTimer.$TIMED_STEP_ID"))
+        ).await().performClick()
+
+        awaitStepTitle("Start a second timer concurrently")
+        composeRule.onNode(hasScrollAction()).performScrollToNode(hasTestTag("session.stepTimer.$PHOSPHORYLATION_STEP1_ID"))
+        composeRule.onNode(
+            hasText("Start Timer") and hasAnyAncestor(hasTestTag("session.stepTimer.$PHOSPHORYLATION_STEP1_ID"))
+        ).await().performClick()
+
+        awaitStepTitle("Reset the Overnight culture timer")
+        composeRule.onNode(hasScrollAction()).performScrollToNode(hasTestTag("session.stepTimer.$TIMED_STEP_ID"))
+        composeRule.onNode(
+            hasText("Reset") and hasAnyAncestor(hasTestTag("session.stepTimer.$TIMED_STEP_ID"))
+        ).await().performClick()
+
+        awaitStepTitle("Alerts and live timer sync")
+        composeRule.onNodeWithTag("tutorialNextButton").await().performClick()
+
+        composeRule.onNodeWithTag("tutorialCompleteTitle").await().assertIsDisplayed()
+        composeRule.onNodeWithTag("tutorialFinishBackToNotebookButton").await().performClick()
+
+        assertReturnedToStandalone(beforeCounts)
+        openTutorialsFromSettings()
+        assertTutorialCompleted("active-timers")
+    }
+
+    private fun runBenchCommandAndConfirm(command: String) {
+        composeRule.onNodeWithTag("benchCommandField").await().performTextInput(command)
+        dismissKeyboardIfOpen()
+        composeRule.onNodeWithText("Run").await().performClick()
+        composeRule.onNode(hasScrollAction()).performScrollToNode(hasTestTag("benchConfirmButton"))
+        composeRule.onNodeWithTag("benchConfirmButton").await().performClick()
+    }
+
+    @Test
     fun keepExploringKeepsTutorialBannerVisible() {
         val beforeCounts = captureStandaloneCounts()
         assertEquals(NotebookCounts(1, 0, 0, 0, 0, 0), beforeCounts)
@@ -677,6 +839,7 @@ class TutorialFlowUITest {
         private const val SEEDED_PROJECT_ID = "44444444-0000-4000-8000-000000000001"
         private const val SEEDED_PROJECT_NAME = "Rab10 Structural Studies"
         private const val PHOSPHORYLATION_SECTION_ID = "11111111-0001-4000-8000-000000000002"
+        private const val PHOSPHORYLATION_STEP1_ID = "11111111-0002-4000-8000-000000020001"
         private const val QUALITY_CONTROL_SECTION_ID = "11111111-0001-4000-8000-000000000004"
         private const val QUALITY_CONTROL_STEP1_ID = "11111111-0002-4000-8000-000000040001"
         private const val HIS_MST3_STEP_REAGENT_ID = "22222222-0002-4000-8000-000000000005"

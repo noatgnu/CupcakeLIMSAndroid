@@ -325,7 +325,7 @@ fun SessionDetailScreen(
                                     .tutorialAnchor("session.addTextNote")
                                     .tutorialAnchor("session.attachPhoto", setTestTag = false)
                             } else {
-                                Modifier
+                                Modifier.testTag("addAnnotation_${step.clientId.lowercase()}")
                             }
                             TextButton(
                                 onClick = { addSheetStep = step.clientId },

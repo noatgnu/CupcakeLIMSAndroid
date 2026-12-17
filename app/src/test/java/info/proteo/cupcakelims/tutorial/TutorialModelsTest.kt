@@ -19,7 +19,7 @@ class TutorialModelsTest {
     }
 
     @Test
-    fun parsesAllEightBundledTutorialJsonFiles() {
+    fun parsesAllTwelveBundledTutorialJsonFiles() {
         val tutorials = TutorialCatalog.decodeIndex(assetTutorialFile("index").readText()).tutorials.map { id ->
             TutorialCatalog.decode(assetTutorialFile(id).readText())
         }
@@ -32,18 +32,27 @@ class TutorialModelsTest {
                 "author-a-protocol",
                 "bench-mode",
                 "lab-annotations",
-                "manage-inventory"
+                "manage-inventory",
+                "bench-mode-commands",
+                "explore-instruments",
+                "rich-media-notes",
+                "active-timers"
             ),
             tutorials.map { it.id }
         )
-        assertEquals(listOf(8, 5, 5, 6, 5, 5, 5, 6), tutorials.map { it.steps.size })
+        assertEquals(listOf(8, 5, 5, 6, 5, 5, 5, 6, 6, 4, 5, 5), tutorials.map { it.steps.size })
         assertEquals("tab.storage", tutorials[1].steps.first().resolvedAnchor)
         assertEquals("more.projects", tutorials[2].steps.first().resolvedAnchor)
+        assertEquals("more.instruments", tutorials[9].steps.first().resolvedAnchor)
         assertTrue(tutorials[2].steps.last().completion is TutorialCompletion.Manual)
         assertTrue(tutorials[3].steps.last().completion is TutorialCompletion.Manual)
         assertTrue(tutorials[5].steps.last().completion is TutorialCompletion.Manual)
         assertTrue(tutorials[6].steps.last().completion is TutorialCompletion.Manual)
         assertTrue(tutorials[7].steps.last().completion is TutorialCompletion.Manual)
+        assertTrue(tutorials[8].steps.last().completion is TutorialCompletion.Manual)
+        assertTrue(tutorials[9].steps.last().completion is TutorialCompletion.Manual)
+        assertTrue(tutorials[10].steps.last().completion is TutorialCompletion.Manual)
+        assertTrue(tutorials[11].steps.last().completion is TutorialCompletion.Manual)
     }
 
     @Test(expected = TutorialDecodeException::class)

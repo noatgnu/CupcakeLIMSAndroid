@@ -1124,7 +1124,7 @@ private fun BenchConfirmationCard(
                 Button(
                     onClick = onConfirm,
                     enabled = confirmEnabled,
-                    modifier = Modifier.weight(1f)
+                    modifier = Modifier.weight(1f).testTag("benchConfirmButton")
                 ) {
                     Icon(Icons.Outlined.Check, contentDescription = null)
                     Spacer(Modifier.width(6.dp))

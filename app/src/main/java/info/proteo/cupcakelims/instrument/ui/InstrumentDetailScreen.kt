@@ -61,6 +61,7 @@ import info.proteo.cupcakelims.storage.data.CupcakeNDEFCodec
 import info.proteo.cupcakelims.storage.data.CupcakeQRLabelSpec
 import info.proteo.cupcakelims.storage.ui.BindNFCTagDialog
 import info.proteo.cupcakelims.storage.ui.QRLabelExportDialog
+import info.proteo.cupcakelims.tutorial.ui.TutorialScreenEffect
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Locale
@@ -88,6 +89,8 @@ fun InstrumentDetailScreen(
     val isoParseFormat = remember {
         SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", Locale.US).apply { timeZone = TimeZone.getTimeZone("UTC") }
     }
+
+    TutorialScreenEffect("instrumentDetail:$serverId")
 
     Scaffold(
         snackbarHost = { SnackbarHost(snackbarHostState) },

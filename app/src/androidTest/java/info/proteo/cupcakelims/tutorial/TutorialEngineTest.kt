@@ -21,6 +21,7 @@ import info.proteo.cupcakelims.protocol.data.ProtocolStepEntity
 import info.proteo.cupcakelims.protocol.data.StepReagentEntity
 import info.proteo.cupcakelims.session.data.PendingAnnotationFileStorage
 import info.proteo.cupcakelims.session.data.SessionEntity
+import info.proteo.cupcakelims.session.data.StepAnnotationEntity
 import info.proteo.cupcakelims.session.data.TimeKeeperEntity
 import info.proteo.cupcakelims.storage.data.StorageLocationEntity
 import info.proteo.cupcakelims.storage.data.StoredReagentEntity
@@ -98,7 +99,7 @@ class TutorialEngineTest {
     }
 
     @Test
-    fun loadsAllEightBundledTutorialsFromAssets() {
+    fun loadsAllTwelveBundledTutorialsFromAssets() {
         val tutorials = TutorialCatalog.loadBundled(context)
         assertEquals(
             listOf(
@@ -109,7 +110,11 @@ class TutorialEngineTest {
                 "author-a-protocol",
                 "bench-mode",
                 "lab-annotations",
-                "manage-inventory"
+                "manage-inventory",
+                "bench-mode-commands",
+                "explore-instruments",
+                "rich-media-notes",
+                "active-timers"
             ),
             tutorials.map { it.id }
         )
@@ -326,6 +331,52 @@ class TutorialEngineTest {
                     TutorialCompletion.RecordExists(
                         "stored_reagents",
                         mapOf("storageLocationServerId" to TutorialPredicate.Equals(TutorialFieldValue.StringValue("900000001")))
+                    ),
+                    emptySet(),
+                    null,
+                    db
+                )
+            )
+
+            db.stepAnnotationDao().upsert(
+                StepAnnotationEntity(
+                    clientId = UUID.randomUUID().toString(),
+                    sessionClientId = sessionId,
+                    stepClientId = templateStepId,
+                    annotationText = "Variation: Incubated at 30 C",
+                    annotationType = "text",
+                    createdAt = 1L
+                )
+            )
+            db.stepAnnotationDao().upsert(
+                StepAnnotationEntity(
+                    clientId = UUID.randomUUID().toString(),
+                    sessionClientId = sessionId,
+                    stepClientId = "",
+                    annotationText = "Bench Values",
+                    annotationType = "text",
+                    createdAt = 2L
+                )
+            )
+            assertTrue(
+                TutorialCompletionEvaluator.isComplete(
+                    TutorialCompletion.RecordExists(
+                        "annotations",
+                        mapOf("isVariation" to TutorialPredicate.Equals(TutorialFieldValue.BoolValue(true)))
+                    ),
+                    emptySet(),
+                    null,
+                    db
+                )
+            )
+            assertTrue(
+                TutorialCompletionEvaluator.isComplete(
+                    TutorialCompletion.RecordExists(
+                        "session_annotations",
+                        mapOf(
+                            "sessionId" to TutorialPredicate.Equals(TutorialFieldValue.StringValue(sessionId)),
+                            "annotationType" to TutorialPredicate.Equals(TutorialFieldValue.StringValue("text"))
+                        )
                     ),
                     emptySet(),
                     null,

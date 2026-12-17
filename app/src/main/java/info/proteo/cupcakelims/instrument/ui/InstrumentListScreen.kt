@@ -34,6 +34,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import info.proteo.cupcakelims.instrument.data.InstrumentEntity
+import info.proteo.cupcakelims.tutorial.ui.TutorialScreenEffect
+import info.proteo.cupcakelims.tutorial.ui.tutorialAnchor
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -46,6 +48,8 @@ fun InstrumentListScreen(
     val instruments by viewModel.instruments.collectAsState()
     var searchQuery by rememberSaveable { mutableStateOf("") }
     val visibleInstruments = filterBySearch(instruments, searchQuery) { listOf(it.name, it.description, it.ownerUsername) }
+
+    TutorialScreenEffect("instrumentList")
 
     Scaffold(
         topBar = {
@@ -96,6 +100,9 @@ private fun InstrumentRow(instrument: InstrumentEntity, onClick: () -> Unit) {
         headlineContent = { Text(instrument.name) },
         leadingContent = { Icon(Icons.Outlined.Biotech, contentDescription = null) },
         supportingContent = { Text(subtitle, color = MaterialTheme.colorScheme.secondary) },
-        modifier = Modifier.fillMaxWidth().clickable(onClick = onClick)
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .tutorialAnchor("instrument.row.${instrument.serverId}")
     )
 }

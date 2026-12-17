@@ -26,6 +26,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
@@ -122,6 +123,7 @@ fun SketchCanvasDialog(onSave: (ByteArray) -> Unit, onDismiss: () -> Unit) {
                         .padding(8.dp)
                         .background(Color.White)
                         .border(1.dp, Color.Gray)
+                        .testTag("sketchCanvas")
                         .pointerInput(selectedColor, isEraser, strokeWidth) {
                             detectDragGestures(
                                 onDragStart = { offset -> currentPoints = listOf(SketchPoint(offset.x.toDouble(), offset.y.toDouble())) },

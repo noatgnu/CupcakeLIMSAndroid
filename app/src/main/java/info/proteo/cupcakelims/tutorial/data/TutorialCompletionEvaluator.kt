@@ -120,6 +120,16 @@ object TutorialCompletionEvaluator {
                 "stepId" to FieldLookup.Scalar(TutorialFieldValue.StringValue(row.stepClientId.lowercase())),
                 "annotationType" to FieldLookup.Scalar(TutorialFieldValue.StringValue(row.annotationType)),
                 "text" to FieldLookup.Scalar(TutorialFieldValue.StringValue(row.annotationText)),
+                "scratched" to FieldLookup.Scalar(TutorialFieldValue.BoolValue(row.scratched)),
+                "isVariation" to FieldLookup.Scalar(TutorialFieldValue.BoolValue(row.annotationText.startsWith("Variation:")))
+            )
+        }
+        "session_annotations" -> database.stepAnnotationDao().all().filter { it.stepClientId.isEmpty() }.map { row ->
+            mapOf(
+                "id" to FieldLookup.Scalar(TutorialFieldValue.StringValue(row.clientId.lowercase())),
+                "sessionId" to FieldLookup.Scalar(TutorialFieldValue.StringValue(row.sessionClientId.lowercase())),
+                "annotationType" to FieldLookup.Scalar(TutorialFieldValue.StringValue(row.annotationType)),
+                "text" to FieldLookup.Scalar(TutorialFieldValue.StringValue(row.annotationText)),
                 "scratched" to FieldLookup.Scalar(TutorialFieldValue.BoolValue(row.scratched))
             )
         }
