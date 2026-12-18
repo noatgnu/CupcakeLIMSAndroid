@@ -15,8 +15,8 @@ android {
     defaultConfig {
         applicationId = "info.proteo.cupcakelims"
         minSdk = 30
-        targetSdk = 34
-        versionCode = 1
+        targetSdk = 36
+        versionCode = 20001
         versionName = "1.0"
     }
 
