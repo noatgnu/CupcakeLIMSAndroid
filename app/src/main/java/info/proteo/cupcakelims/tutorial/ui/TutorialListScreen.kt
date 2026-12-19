@@ -14,6 +14,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.HelpOutline
 import androidx.compose.material.icons.outlined.MenuBook
 import androidx.compose.material3.AlertDialog
@@ -310,7 +311,8 @@ fun TutorialListScreen(
 @Composable
 fun HelpSettingsScreen(
     onBack: () -> Unit,
-    onOpenTutorials: () -> Unit
+    onOpenTutorials: () -> Unit,
+    onOpenLicenses: () -> Unit = {}
 ) {
     val context = LocalContext.current
     Scaffold(
@@ -349,6 +351,14 @@ fun HelpSettingsScreen(
                         Uri.parse("https://noatgnu.github.io/cupcake-manual/cupcake-android/latest/index.html")
                     )
                 }
+            )
+            HorizontalDivider()
+            SectionHeader("Acknowledgements")
+            SettingsRow(
+                icon = Icons.Outlined.Description,
+                title = "Open Source Licenses",
+                modifier = Modifier.testTag("openSourceLicensesRow"),
+                onClick = onOpenLicenses
             )
         }
     }

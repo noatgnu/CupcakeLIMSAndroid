@@ -156,4 +156,7 @@ data class StoredReagentDetailRoute(val clientId: String)
 data object HelpSettingsRoute
 
 @Serializable
+data object OpenSourceLicensesRoute
+
+@Serializable
 data object TutorialsRoute

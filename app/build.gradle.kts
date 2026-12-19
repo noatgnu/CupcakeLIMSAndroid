@@ -4,6 +4,7 @@ plugins {
     alias(libs.plugins.kotlin.serialization)
     alias(libs.plugins.ksp)
     alias(libs.plugins.hilt.android)
+    alias(libs.plugins.aboutlibraries.android)
 }
 
 android {
@@ -158,4 +159,9 @@ dependencies {
 
     debugImplementation(libs.androidx.compose.ui.test.manifest)
     debugImplementation(libs.androidx.compose.ui.tooling)
+}
+aboutLibraries {
+    collect {
+        configPath = rootProject.file("config/aboutlibraries")
+    }
 }

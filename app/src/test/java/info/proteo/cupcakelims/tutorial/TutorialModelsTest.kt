@@ -33,6 +33,7 @@ class TutorialModelsTest {
                 "rich-media-notes",
                 "author-a-protocol",
                 "template-reagents",
+                "edit-a-protocol",
                 "use-a-reagent",
                 "manage-inventory",
                 "bench-mode",
@@ -43,11 +44,11 @@ class TutorialModelsTest {
             ),
             tutorials.map { it.id }
         )
-        assertEquals(listOf(6, 8, 5, 5, 5, 5, 6, 5, 6, 5, 6, 4, 5, 4), tutorials.map { it.steps.size })
-        assertEquals("tab.storage", tutorials[7].steps.first().resolvedAnchor)
-        assertEquals("Open the Storage tab to browse your lab's storage locations.", tutorials[7].steps.first().resolvedBody)
-        assertEquals("more.projects", tutorials[12].steps.first().resolvedAnchor)
-        assertEquals("more.instruments", tutorials[11].steps.first().resolvedAnchor)
+        assertEquals(listOf(6, 8, 5, 5, 5, 5, 6, 5, 5, 6, 5, 6, 4, 5, 4), tutorials.map { it.steps.size })
+        assertEquals("tab.storage", tutorials[8].steps.first().resolvedAnchor)
+        assertEquals("Open the Storage tab to browse your lab's storage locations.", tutorials[8].steps.first().resolvedBody)
+        assertEquals("more.projects", tutorials[13].steps.first().resolvedAnchor)
+        assertEquals("more.instruments", tutorials[12].steps.first().resolvedAnchor)
         val endsWithOverview = setOf(
             "project-and-job",
             "template-reagents",

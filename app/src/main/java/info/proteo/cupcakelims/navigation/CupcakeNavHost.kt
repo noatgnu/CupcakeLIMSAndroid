@@ -43,6 +43,7 @@ import info.proteo.cupcakelims.access.data.AccessTarget
 import info.proteo.cupcakelims.access.ui.AccessManagementScreen
 import info.proteo.cupcakelims.protocol.ui.ImportProtocolScreen
 import info.proteo.cupcakelims.settings.ui.MetadataSettingsScreen
+import info.proteo.cupcakelims.settings.ui.OpenSourceLicensesScreen
 import info.proteo.cupcakelims.metadata.ui.FavouritesManagementScreen
 import info.proteo.cupcakelims.ontology.ui.OfflineOntologyDataScreen
 import info.proteo.cupcakelims.ontology.ui.OfflineOntologyDataViewModel
@@ -554,8 +555,13 @@ fun CupcakeNavHost(
         composable<HelpSettingsRoute> {
             HelpSettingsScreen(
                 onBack = { navController.popBackStack() },
-                onOpenTutorials = { navController.navigate(TutorialsRoute) }
+                onOpenTutorials = { navController.navigate(TutorialsRoute) },
+                onOpenLicenses = { navController.navigate(OpenSourceLicensesRoute) }
             )
+        }
+
+        composable<OpenSourceLicensesRoute> {
+            OpenSourceLicensesScreen(onBack = { navController.popBackStack() })
         }
 
         composable<TutorialsRoute> {

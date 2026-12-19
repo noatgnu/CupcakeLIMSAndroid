@@ -110,6 +110,7 @@ class TutorialEngineTest {
                 "rich-media-notes",
                 "author-a-protocol",
                 "template-reagents",
+                "edit-a-protocol",
                 "use-a-reagent",
                 "manage-inventory",
                 "bench-mode",

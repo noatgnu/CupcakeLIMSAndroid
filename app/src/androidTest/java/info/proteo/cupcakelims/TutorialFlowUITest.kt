@@ -7,6 +7,7 @@ import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasTestTag
@@ -26,6 +27,8 @@ import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.printToLog
 import androidx.compose.ui.test.swipeRight
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.hilt.work.HiltWorkerFactory
 import androidx.test.espresso.Espresso
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -196,7 +199,7 @@ class TutorialFlowUITest {
 
         awaitStepTitle("Inspect an in-progress session")
         navigateBackToMainTabs()
-        composeRule.onNodeWithTag("tab.sessions").await().performClick()
+        clickTab("tab.sessions")
         composeRule.onNode(hasText(SEEDED_SESSION_NAME) and !hasTestTag("tutorialStepBody"))
             .await()
             .performClick()
@@ -219,7 +222,7 @@ class TutorialFlowUITest {
 
         awaitStepTitle("Open storage")
         dismissKeyboardIfOpen()
-        composeRule.onNodeWithTag("tab.storage").await().performClick()
+        clickTab("tab.storage")
 
         awaitStepTitle("Open -20°C Freezer")
         composeRule.onNodeWithTag("storage.location.900000002").await().performClick()
@@ -236,7 +239,7 @@ class TutorialFlowUITest {
 
         awaitStepTitle("See where it is used in the protocol")
         navigateBackToMainTabs()
-        composeRule.onNodeWithTag("tab.protocols").await().performClick()
+        clickTab("tab.protocols")
         composeRule.onNodeWithTag("protocolListItem_$RAB10_PROTOCOL_ID").await().performClick()
         composeRule.onNode(hasText("Overnight culture") and !hasTestTag("tutorialStepBody"))
             .await()
@@ -388,7 +391,7 @@ class TutorialFlowUITest {
             composeRule.onAllNodesWithTag("tutorialStartButton_run-a-session").fetchSemanticsNodes().isEmpty()
         }
         composeRule.waitForIdle()
-        composeRule.onNodeWithTag("tab.sessions").await().performClick()
+        clickTab("tab.sessions")
         composeRule.onNode(hasText(SEEDED_SESSION_NAME) and !hasTestTag("tutorialStepBody")).await().performClick()
 
         awaitStepTitle("Open Bench Mode")
@@ -427,7 +430,7 @@ class TutorialFlowUITest {
             composeRule.onAllNodesWithTag("tutorialStartButton_run-a-session").fetchSemanticsNodes().isEmpty()
         }
         composeRule.waitForIdle()
-        composeRule.onNodeWithTag("tab.sessions").await().performClick()
+        clickTab("tab.sessions")
         composeRule.onNode(hasText(SEEDED_SESSION_NAME) and !hasTestTag("tutorialStepBody")).await().performClick()
 
         awaitStepTitle("Save a Calculator annotation")
@@ -480,7 +483,7 @@ class TutorialFlowUITest {
             composeRule.onAllNodesWithTag("tutorialStartButton_run-a-session").fetchSemanticsNodes().isEmpty()
         }
         composeRule.waitForIdle()
-        composeRule.onNodeWithTag("tab.storage").await().performClick()
+        clickTab("tab.storage")
 
         awaitStepTitle("Open Cold Room Shelf A")
         composeRule.onNodeWithTag("storage.location.900000001").await().performClick()
@@ -522,7 +525,7 @@ class TutorialFlowUITest {
         startTutorial("bench-mode-commands")
 
         awaitStepTitle("Open Rab10 Prep, Batch 12")
-        composeRule.onNodeWithTag("tab.sessions").await().performClick()
+        clickTab("tab.sessions")
         composeRule.onNode(hasText(SEEDED_SESSION_NAME) and !hasTestTag("tutorialStepBody") and !hasTestTag("tutorialStepTitle"))
             .await()
             .performClick()
@@ -563,16 +566,16 @@ class TutorialFlowUITest {
 
         awaitStepTitle("Open Sessions")
         dismissKeyboardIfOpen()
-        composeRule.onNodeWithTag("tab.sessions").await().performClick()
+        clickTab("tab.sessions")
 
         awaitStepTitle("Open storage")
-        composeRule.onNodeWithTag("tab.storage").await().performClick()
+        clickTab("tab.storage")
 
         awaitStepTitle("Open Jobs")
-        composeRule.onNodeWithTag("tab.jobs").await().performClick()
+        clickTab("tab.jobs")
 
         awaitStepTitle("Back to Protocols")
-        composeRule.onNodeWithTag("tab.protocols").await().performClick()
+        clickTab("tab.protocols")
 
         awaitStepTitle("Settings and Help")
         composeRule.onNodeWithTag("tutorialNextButton").await().performClick()
@@ -586,6 +589,79 @@ class TutorialFlowUITest {
     }
 
     @Test
+    fun openSourceLicensesListedInHelp() {
+        composeRule.onNodeWithTag("tab.more").await()
+        Espresso.closeSoftKeyboard()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("tab.more").performClick()
+        composeRule.onNodeWithText("Help").await().performScrollTo().performClick()
+        composeRule.onNodeWithTag("openSourceLicensesRow").await().performClick()
+        composeRule.onNodeWithTag("openSourceLicenseList").await()
+        composeRule.captureManualScreenshot(
+            lineup = "steps-help",
+            name = "open-source-licenses",
+            caption = "Open Source Licenses lists every library Cupcake is built with and its license."
+        )
+
+        composeRule.onNodeWithTag("openSourceLicenseSearchField").await().performTextInput("sherpa")
+        dismissKeyboardIfOpen()
+        composeRule.onNodeWithTag("openSourceLicenseRow_com.k2fsa.sherpa.onnx:sherpa-onnx").await().performClick()
+        composeRule.onNodeWithTag("openSourceLicenseDetail").await()
+        composeRule.onNode(hasText("Apache License 2.0")).await().assertIsDisplayed()
+        composeRule.onNode(hasText("TERMS AND CONDITIONS", substring = true)).await()
+        composeRule.captureManualScreenshot(
+            lineup = "steps-help",
+            name = "open-source-license-detail",
+            caption = "Each library shows its version, authors, and the full license text."
+        )
+    }
+
+    @Test
+    fun editAProtocolTutorialEndToEnd() {
+        val beforeCounts = captureStandaloneCounts()
+        assertEquals(NotebookCounts(1, 0, 0, 0, 0, 0), beforeCounts)
+
+        openTutorialsFromSettings()
+        startTutorial("edit-a-protocol")
+
+        awaitStepTitle("Open the Rab10 protocol")
+        composeRule.onNodeWithTag("protocolListItem_$RAB10_PROTOCOL_ID").await().performClick()
+
+        awaitStepTitle("Rename a section")
+        val sectionRow = hasTestTag("protocol.section.$SIZE_EXCLUSION_SECTION_ID")
+        composeRule.onNode(hasScrollAction() and hasAnyDescendant(sectionRow)).await().performScrollToNode(sectionRow)
+        composeRule.onNode(hasContentDescription("Section actions") and hasAnyAncestor(sectionRow)).await().performClick()
+        composeRule.onNodeWithText("Edit section").await().performClick()
+        val sectionField = hasSetTextAction() and hasText("Description")
+        composeRule.onNode(sectionField).await().performTextClearance()
+        composeRule.onNode(sectionField).performTextInput("Monomer isolation")
+        dismissKeyboardIfOpen()
+        composeRule.onNodeWithText("Save").await().performClick()
+
+        awaitStepTitle("Open Monomer isolation")
+        composeRule.onNodeWithTag("protocol.section.$SIZE_EXCLUSION_SECTION_ID").await().performClick()
+
+        awaitStepTitle("Time the column run")
+        composeRule.onNodeWithTag("step.actions.$SIZE_EXCLUSION_STEP_2_ID").await().performScrollTo().performClick()
+        composeRule.onNodeWithText("Edit step").await().performClick()
+        val minutesField = hasSetTextAction() and hasText("Minutes (optional)")
+        composeRule.onNode(minutesField).await().performTextClearance()
+        composeRule.onNode(minutesField).performTextInput("90")
+        dismissKeyboardIfOpen()
+        composeRule.onNodeWithText("Save").await().performClick()
+
+        awaitStepTitle("How edits are saved")
+        composeRule.onNodeWithTag("tutorialNextButton").await().performClick()
+
+        composeRule.onNodeWithTag("tutorialCompleteTitle").await().assertIsDisplayed()
+        composeRule.onNodeWithTag("tutorialFinishBackToNotebookButton").await().performClick()
+
+        assertReturnedToStandalone(beforeCounts)
+        openTutorialsFromSettings()
+        assertTutorialCompleted("edit-a-protocol")
+    }
+
+    @Test
     fun describeJobSamplesTutorialEndToEnd() {
         val beforeCounts = captureStandaloneCounts()
         assertEquals(NotebookCounts(1, 0, 0, 0, 0, 0), beforeCounts)
@@ -595,7 +671,7 @@ class TutorialFlowUITest {
 
         awaitStepTitle("Open Jobs")
         dismissKeyboardIfOpen()
-        composeRule.onNodeWithTag("tab.jobs").await().performClick()
+        clickTab("tab.jobs")
 
         awaitStepTitle("Open QC Metadata Review")
         composeRule.onNodeWithTag("job.row.$SEEDED_JOB_ID").await().performClick()
@@ -628,7 +704,7 @@ class TutorialFlowUITest {
         startTutorial("explore-instruments")
 
         awaitStepTitle("Open Instruments")
-        composeRule.onNodeWithTag("tab.more").await().performClick()
+        clickTab("tab.more")
         composeRule.onNodeWithTag("more.instruments").await().performScrollTo().performClick()
 
         awaitStepTitle("Inspect Probe Sonicator (Cell Disruptor)")
@@ -658,7 +734,7 @@ class TutorialFlowUITest {
         startTutorial("rich-media-notes")
 
         awaitStepTitle("Open Rab10 Prep, Batch 12")
-        composeRule.onNodeWithTag("tab.sessions").await().performClick()
+        clickTab("tab.sessions")
         composeRule.onNode(hasText(SEEDED_SESSION_NAME) and !hasTestTag("tutorialStepBody") and !hasTestTag("tutorialStepTitle"))
             .await()
             .performClick()
@@ -700,7 +776,7 @@ class TutorialFlowUITest {
         startTutorial("active-timers")
 
         awaitStepTitle("Open Rab10 Prep, Batch 12")
-        composeRule.onNodeWithTag("tab.sessions").await().performClick()
+        clickTab("tab.sessions")
         composeRule.onNode(hasText(SEEDED_SESSION_NAME) and !hasTestTag("tutorialStepBody") and !hasTestTag("tutorialStepTitle"))
             .await()
             .performClick()
@@ -809,7 +885,7 @@ class TutorialFlowUITest {
 
         awaitStepTitle("Open Jobs")
         navigateBackToMainTabs()
-        composeRule.onNodeWithTag("tab.jobs").await().performClick()
+        clickTab("tab.jobs")
 
         awaitStepTitle("Create a draft instrument job")
         composeRule.onNodeWithTag("jobs.newJob").await().performClick()
@@ -833,6 +909,17 @@ class TutorialFlowUITest {
             composeRule.onAllNodesWithTag("tutorialStartButton_run-a-session").fetchSemanticsNodes().isEmpty()
         }
         composeRule.waitForIdle()
+    }
+
+    private fun clickTab(tag: String) {
+        composeRule.onNodeWithTag(tag).await()
+        runCatching { Espresso.closeSoftKeyboard() }
+        composeRule.waitUntil(5_000) {
+            val insets = ViewCompat.getRootWindowInsets(composeRule.activity.window.decorView)
+            insets?.isVisible(WindowInsetsCompat.Type.ime()) != true
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag(tag).performClick()
     }
 
     private fun dismissKeyboardIfOpen() {
@@ -870,7 +957,7 @@ class TutorialFlowUITest {
         composeRule.waitUntil(15_000) {
             composeRule.onAllNodesWithTag("tutorialNotebookBanner").fetchSemanticsNodes().isEmpty()
         }
-        composeRule.onNodeWithTag("tab.protocols").await().performClick()
+        clickTab("tab.protocols")
         composeRule.onNodeWithText(USER_PROTOCOL_TITLE).await().assertIsDisplayed()
         assertEquals(
             0,
@@ -937,6 +1024,8 @@ class TutorialFlowUITest {
         private const val SEEDED_TEXT_ANNOTATION_ID = "33333333-0001-4000-8000-000000000001"
         private const val SEEDED_PROJECT_ID = "44444444-0000-4000-8000-000000000001"
         private const val SEEDED_JOB_ID = "55555555-0000-4000-8000-000000000001"
+        private const val SIZE_EXCLUSION_SECTION_ID = "11111111-0001-4000-8000-000000000007"
+        private const val SIZE_EXCLUSION_STEP_2_ID = "11111111-0002-4000-8000-000000070002"
         private const val ORGANISM_COLUMN = "characteristics[organism]"
         private const val SEEDED_PROJECT_NAME = "Rab10 Structural Studies"
         private const val PHOSPHORYLATION_SECTION_ID = "11111111-0001-4000-8000-000000000002"

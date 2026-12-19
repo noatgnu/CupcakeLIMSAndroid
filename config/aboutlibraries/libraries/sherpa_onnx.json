@@ -1,0 +1,9 @@
+{
+  "uniqueId": "com.k2fsa.sherpa.onnx:sherpa-onnx",
+  "artifactVersion": "2.0.3",
+  "name": "sherpa-onnx",
+  "description": "Offline speech recognition and keyword spotting with Next-gen Kaldi.",
+  "website": "https://github.com/k2-fsa/sherpa-onnx",
+  "developers": [{ "name": "Xiaomi Corporation and the Next-gen Kaldi contributors" }],
+  "licenses": ["Apache-2.0"]
+}

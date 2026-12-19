@@ -1,0 +1,8 @@
+{
+  "uniqueId": "com.microsoft.onnxruntime:onnxruntime",
+  "name": "ONNX Runtime",
+  "description": "Cross-platform inference engine for machine learning models, statically linked into sherpa-onnx.",
+  "website": "https://github.com/microsoft/onnxruntime",
+  "developers": [{ "name": "Microsoft Corporation" }],
+  "licenses": ["MIT"]
+}

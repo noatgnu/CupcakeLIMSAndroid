@@ -3,8 +3,8 @@ package info.proteo.cupcakelims.session.ui
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -13,7 +13,11 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
@@ -25,8 +29,12 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
@@ -43,8 +51,14 @@ import info.proteo.cupcakelims.session.data.decodeSketchData
 import info.proteo.cupcakelims.session.data.encodeSketchData
 
 private val sketchColors = listOf(
-    "#000000", "#ff0000", "#00aa00", "#0000ff",
-    "#ffaa00", "#aa00ff", "#00aaaa", "#888888"
+    "#000000" to "Black",
+    "#ff0000" to "Red",
+    "#00aa00" to "Green",
+    "#0000ff" to "Blue",
+    "#ffaa00" to "Orange",
+    "#aa00ff" to "Purple",
+    "#00aaaa" to "Teal",
+    "#888888" to "Gray"
 )
 private val sketchWidths = listOf(1.0, 2.0, 4.0, 8.0, 12.0)
 
@@ -58,7 +72,7 @@ private fun parseHexColor(hex: String): Color = when (hex) {
 fun SketchCanvasDialog(onSave: (ByteArray) -> Unit, onDismiss: () -> Unit) {
     val strokes = remember { mutableStateListOf<SketchStroke>() }
     var currentPoints by remember { mutableStateOf<List<SketchPoint>>(emptyList()) }
-    var selectedColor by remember { mutableStateOf(sketchColors.first()) }
+    var selectedColor by remember { mutableStateOf(sketchColors.first().first) }
     var isEraser by remember { mutableStateOf(false) }
     var strokeWidth by remember { mutableStateOf(4.0) }
     var canvasSize by remember { mutableStateOf(Size.Zero) }
@@ -92,28 +106,79 @@ fun SketchCanvasDialog(onSave: (ByteArray) -> Unit, onDismiss: () -> Unit) {
             }
         ) { padding ->
             Column(modifier = Modifier.fillMaxSize().padding(padding)) {
-                Row(modifier = Modifier.fillMaxWidth().padding(8.dp)) {
-                    sketchColors.forEach { hex ->
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState())
+                        .padding(horizontal = 4.dp, vertical = 4.dp)
+                ) {
+                    sketchColors.forEach { (hex, name) ->
+                        val isSelected = !isEraser && selectedColor == hex
                         Box(
+                            contentAlignment = Alignment.Center,
                             modifier = Modifier
-                                .size(32.dp)
-                                .padding(2.dp)
-                                .background(parseHexColor(hex))
-                                .border(
-                                    width = if (!isEraser && selectedColor == hex) 3.dp else 1.dp,
-                                    color = if (!isEraser && selectedColor == hex) Color.Blue else Color.Gray
+                                .size(48.dp)
+                                .selectable(
+                                    selected = isSelected,
+                                    role = Role.RadioButton,
+                                    onClick = { selectedColor = hex; isEraser = false }
                                 )
-                                .clickable { selectedColor = hex; isEraser = false }
-                        )
-                    }
-                }
-                Row(modifier = Modifier.fillMaxWidth().padding(8.dp)) {
-                    sketchWidths.forEach { w ->
-                        TextButton(onClick = { strokeWidth = w }) {
-                            Text(if (strokeWidth == w) "[${w.toInt()}]" else "${w.toInt()}")
+                                .semantics { contentDescription = "$name pen color" }
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(30.dp)
+                                    .background(parseHexColor(hex))
+                                    .border(
+                                        width = if (isSelected) 3.dp else 1.dp,
+                                        color = if (isSelected) MaterialTheme.colorScheme.primary else Color.Gray
+                                    )
+                            )
                         }
                     }
-                    TextButton(onClick = { isEraser = !isEraser }) { Text(if (isEraser) "[Eraser]" else "Eraser") }
+                }
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState())
+                        .padding(horizontal = 8.dp, vertical = 4.dp)
+                ) {
+                    sketchWidths.forEach { w ->
+                        val isSelected = strokeWidth == w
+                        val widthLabel = "${w.toInt()}"
+                        val buttonModifier = Modifier
+                            .padding(end = 4.dp)
+                            .selectable(
+                                selected = isSelected,
+                                role = Role.RadioButton,
+                                onClick = { strokeWidth = w }
+                            )
+                            .semantics { contentDescription = "Stroke width ${w.toInt()}" }
+                        if (isSelected) {
+                            FilledTonalButton(onClick = { strokeWidth = w }, modifier = buttonModifier) {
+                                Text(widthLabel)
+                            }
+                        } else {
+                            TextButton(onClick = { strokeWidth = w }, modifier = buttonModifier) {
+                                Text(widthLabel)
+                            }
+                        }
+                    }
+                    val eraserModifier = Modifier
+                        .toggleable(
+                            value = isEraser,
+                            role = Role.Switch,
+                            onValueChange = { isEraser = it }
+                        )
+                    if (isEraser) {
+                        FilledTonalButton(onClick = { isEraser = !isEraser }, modifier = eraserModifier) {
+                            Text("Eraser")
+                        }
+                    } else {
+                        TextButton(onClick = { isEraser = !isEraser }, modifier = eraserModifier) {
+                            Text("Eraser")
+                        }
+                    }
                 }
 
                 Canvas(
@@ -124,6 +189,7 @@ fun SketchCanvasDialog(onSave: (ByteArray) -> Unit, onDismiss: () -> Unit) {
                         .background(Color.White)
                         .border(1.dp, Color.Gray)
                         .testTag("sketchCanvas")
+                        .semantics { contentDescription = "Sketch drawing canvas, ${strokes.size} strokes" }
                         .pointerInput(selectedColor, isEraser, strokeWidth) {
                             detectDragGestures(
                                 onDragStart = { offset -> currentPoints = listOf(SketchPoint(offset.x.toDouble(), offset.y.toDouble())) },
@@ -200,6 +266,7 @@ fun SketchPreviewDialog(sketchJson: String?, errorMessage: String?, onDismiss: (
                             .padding(8.dp)
                             .background(parseHexColor(data.backgroundColor))
                             .border(1.dp, Color.Gray)
+                            .semantics { contentDescription = "Sketch preview, ${data.strokes.size} strokes" }
                     ) {
                         val scaleX = if (data.width > 0) size.width / data.width.toFloat() else 1f
                         val scaleY = if (data.height > 0) size.height / data.height.toFloat() else 1f
