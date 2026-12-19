@@ -165,6 +165,9 @@ object TutorialCompletionEvaluator {
                 put("reagentName", FieldLookup.Scalar(TutorialFieldValue.StringValue(row.reagentName)))
                 put("reagentUnit", FieldLookup.Scalar(TutorialFieldValue.StringValue(row.reagentUnit)))
                 put("storageLocationServerId", FieldLookup.Scalar(TutorialFieldValue.StringValue(row.storageLocationServerId.toString())))
+                row.barcode?.takeIf { it.isNotBlank() }?.let {
+                    put("barcode", FieldLookup.Scalar(TutorialFieldValue.StringValue(it)))
+                }
             }
         }
         "projects" -> database.projectDao().all().map { row ->

@@ -3,6 +3,7 @@ package info.proteo.cupcakelims
 import android.util.Base64
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasAnyDescendant
@@ -468,6 +469,86 @@ class TutorialFlowUITest {
         assertReturnedToStandalone(beforeCounts)
         openTutorialsFromSettings()
         assertTutorialCompleted("lab-annotations")
+    }
+
+    @Test
+    fun scanAReagentTutorialEndToEnd() {
+        val beforeCounts = captureStandaloneCounts()
+        assertEquals(NotebookCounts(1, 0, 0, 0, 0, 0), beforeCounts)
+
+        openTutorialsFromSettings()
+        startTutorial("scan-a-reagent")
+
+        awaitStepTitle("Open storage")
+        clickTab("tab.storage")
+
+        awaitStepTitle("Scan a labelled bottle")
+        scanSimulatedLabel("CUP-KAN-0001")
+
+        awaitStepTitle("Search by barcode")
+        composeRule.onNodeWithTag("tutorialNextButton").await().performClick()
+
+        awaitStepTitle("Link a new label")
+        composeRule.onNodeWithContentDescription("Back").await().performClick()
+        scanSimulatedLabel("CUP-NEW-0001")
+        composeRule.onNodeWithText("Bind Existing").await().performClick()
+        val bindSearch = hasSetTextAction() and hasText("Search stored reagents")
+        composeRule.onNode(bindSearch).await().performTextInput("SOC")
+        dismissKeyboardIfOpen()
+        composeRule.onNode(hasText("SOC Medium") and hasClickAction()).await().performClick()
+
+        awaitStepTitle("Scanning many bottles")
+        composeRule.onNodeWithTag("tutorialNextButton").await().performClick()
+
+        composeRule.onNodeWithTag("tutorialCompleteTitle").await().assertIsDisplayed()
+        composeRule.onNodeWithTag("tutorialFinishBackToNotebookButton").await().performClick()
+
+        assertReturnedToStandalone(beforeCounts)
+        openTutorialsFromSettings()
+        assertTutorialCompleted("scan-a-reagent")
+    }
+
+    @Test
+    fun backUpYourNotebookTutorialEndToEnd() {
+        val beforeCounts = captureStandaloneCounts()
+        assertEquals(NotebookCounts(1, 0, 0, 0, 0, 0), beforeCounts)
+
+        openTutorialsFromSettings()
+        startTutorial("back-up-your-notebook")
+
+        awaitStepTitle("Where backups live")
+        clickTab("tab.more")
+        composeRule.onNodeWithText("Backup & Restore").await().performScrollTo().performClick()
+
+        awaitStepTitle("Export an encrypted backup")
+        composeRule.onNodeWithTag("backup.export").await().performScrollTo().assertIsEnabled().performClick()
+        composeRule.onNodeWithTag("exportPassphraseField").await().performTextInput("tutorial-pass")
+        composeRule.onNodeWithTag("exportConfirmPassphraseField").await().performTextInput("tutorial-pass")
+        dismissKeyboardIfOpen()
+        composeRule.onNodeWithTag("beginExportBackupButton").await().performClick()
+        composeRule.onNodeWithTag("exportBackupDoneButton").await()
+        composeRule.onNodeWithText("encrypted with your passphrase and verified", substring = true).assertIsDisplayed()
+        composeRule.onNodeWithTag("exportBackupDoneButton").performClick()
+
+        awaitStepTitle("Keep the passphrase safe")
+        composeRule.onNodeWithTag("tutorialNextButton").await().performClick()
+
+        awaitStepTitle("Restoring a backup")
+        composeRule.onNodeWithContentDescription("Back").await().performClick()
+        composeRule.onNodeWithTag("tutorialNextButton").await().performClick()
+
+        composeRule.onNodeWithTag("tutorialCompleteTitle").await().assertIsDisplayed()
+        composeRule.onNodeWithTag("tutorialFinishBackToNotebookButton").await().performClick()
+
+        assertReturnedToStandalone(beforeCounts)
+        openTutorialsFromSettings()
+        assertTutorialCompleted("back-up-your-notebook")
+    }
+
+    private fun scanSimulatedLabel(barcode: String) {
+        composeRule.onNodeWithTag("storage.scanBarcode").await().performClick()
+        composeRule.onNodeWithText("Scan Single Barcode").await().performClick()
+        composeRule.onNodeWithTag("tutorialSimulatedLabel_$barcode").await().performClick()
     }
 
     @Test

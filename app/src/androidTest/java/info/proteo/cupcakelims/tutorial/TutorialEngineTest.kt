@@ -104,6 +104,7 @@ class TutorialEngineTest {
         assertEquals(
             listOf(
                 "find-your-way-around",
+                "back-up-your-notebook",
                 "run-a-session",
                 "active-timers",
                 "lab-annotations",
@@ -113,6 +114,7 @@ class TutorialEngineTest {
                 "edit-a-protocol",
                 "use-a-reagent",
                 "manage-inventory",
+                "scan-a-reagent",
                 "bench-mode",
                 "bench-mode-commands",
                 "explore-instruments",

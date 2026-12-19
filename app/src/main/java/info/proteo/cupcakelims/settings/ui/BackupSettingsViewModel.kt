@@ -44,6 +44,7 @@ import info.proteo.cupcakelims.data.backup.PortablePendingOperationV1
 import info.proteo.cupcakelims.data.backup.RestoredNotebookMetadata
 import info.proteo.cupcakelims.data.backup.RestoredNotebookSummary
 import info.proteo.cupcakelims.data.backup.SyncedServerAttachmentCandidate
+import info.proteo.cupcakelims.data.backup.TutorialNotebook
 import info.proteo.cupcakelims.data.db.CupcakeDatabaseProvider
 import info.proteo.cupcakelims.data.db.NotebookRecoveryImport
 import info.proteo.cupcakelims.data.sync.SyncTrigger
@@ -55,6 +56,7 @@ import javax.inject.Inject
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -263,7 +265,14 @@ class BackupSettingsViewModel @Inject constructor(
         discardStagedExport()
         val ctx = activeContext.value
         if (ctx is ActiveContext.Tutorial) {
-            _exportState.value = BackupExportUiState.Failed("Backup export is disabled in the tutorial notebook.")
+            exportJob = viewModelScope.launch {
+                _exportState.value = BackupExportUiState.InProgress("Encrypting and verifying")
+                delay(600)
+                TutorialNotebook.reportSimulatedAction("exported an encrypted backup")
+                _exportState.value = BackupExportUiState.Completed(
+                    "Simulated in tutorial: the notebook was encrypted with your passphrase and verified. In your own notebook, Cupcake now asks where to save the .cupcakebackup file."
+                )
+            }
             return
         }
         val instanceId = ctx.instanceIdOrNull()

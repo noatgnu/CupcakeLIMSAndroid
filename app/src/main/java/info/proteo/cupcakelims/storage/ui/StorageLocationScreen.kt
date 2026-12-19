@@ -57,11 +57,14 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
+import info.proteo.cupcakelims.data.backup.TutorialNotebook
 import info.proteo.cupcakelims.storage.data.CupcakeNDEFCodec
 import info.proteo.cupcakelims.storage.data.CupcakeQRLabelSpec
 import info.proteo.cupcakelims.storage.data.StorageLocationEntity
 import info.proteo.cupcakelims.storage.data.StoredReagentEntity
 import info.proteo.cupcakelims.tutorial.ui.TutorialScreenEffect
+import info.proteo.cupcakelims.tutorial.ui.TutorialSimulatedLabel
+import info.proteo.cupcakelims.tutorial.ui.TutorialSimulatedScannerDialog
 import info.proteo.cupcakelims.tutorial.ui.tutorialAnchor
 import info.proteo.cupcakelims.ui.search.ListSearchField
 import info.proteo.cupcakelims.ui.search.filterBySearch
@@ -103,6 +106,7 @@ fun StorageLocationScreen(
     var includeSubStorage by rememberSaveable { mutableStateOf(false) }
     var showScanMenu by remember { mutableStateOf(false) }
     var showBarcodeScanner by remember { mutableStateOf(false) }
+    var showSimulatedScanner by remember { mutableStateOf(false) }
     var showScanStand by remember { mutableStateOf(false) }
     var scanStandStatus by remember { mutableStateOf<String?>(null) }
     var scanStandUnmatched by remember { mutableStateOf<String?>(null) }
@@ -166,7 +170,10 @@ fun StorageLocationScreen(
                 },
                 actions = {
                     Box {
-                        IconButton(onClick = { showScanMenu = true }) {
+                        IconButton(
+                            onClick = { showScanMenu = true },
+                            modifier = Modifier.tutorialAnchor("storage.scanBarcode")
+                        ) {
                             Icon(Icons.Outlined.QrCodeScanner, contentDescription = "Scan barcode")
                         }
                         DropdownMenu(expanded = showScanMenu, onDismissRequest = { showScanMenu = false }) {
@@ -174,7 +181,11 @@ fun StorageLocationScreen(
                                 text = { Text("Scan Single Barcode") },
                                 onClick = {
                                     showScanMenu = false
-                                    showBarcodeScanner = true
+                                    if (viewModel.isTutorialNotebook) {
+                                        showSimulatedScanner = true
+                                    } else {
+                                        showBarcodeScanner = true
+                                    }
                                 }
                             )
                             DropdownMenuItem(
@@ -327,26 +338,40 @@ fun StorageLocationScreen(
         }
     }
 
+    val handleSingleScan: (String) -> Unit = { raw ->
+        viewModel.resolveScannedPayload(raw) { result ->
+            when (result) {
+                is StorageScanResult.OpenReagent -> onOpenReagent(result.clientId)
+                is StorageScanResult.OpenLocation -> onOpenLocation(result.serverId)
+                is StorageScanResult.OpenInstrument -> onOpenInstrument?.invoke(result.serverId)
+                is StorageScanResult.FilterByBarcode -> {
+                    searchQuery = result.barcode
+                    includeSubStorage = true
+                    if (result.unmatched) {
+                        unmatchedBarcode = result.barcode
+                    }
+                }
+            }
+        }
+    }
+
     if (showBarcodeScanner) {
         BarcodeScannerDialog(
             title = "Scan Barcode or QR Label",
-            onDetected = { raw ->
-                viewModel.resolveScannedPayload(raw) { result ->
-                    when (result) {
-                        is StorageScanResult.OpenReagent -> onOpenReagent(result.clientId)
-                        is StorageScanResult.OpenLocation -> onOpenLocation(result.serverId)
-                        is StorageScanResult.OpenInstrument -> onOpenInstrument?.invoke(result.serverId)
-                        is StorageScanResult.FilterByBarcode -> {
-                            searchQuery = result.barcode
-                            includeSubStorage = true
-                            if (result.unmatched) {
-                                unmatchedBarcode = result.barcode
-                            }
-                        }
-                    }
-                }
-            },
+            onDetected = handleSingleScan,
             onDismiss = { showBarcodeScanner = false }
+        )
+    }
+
+    if (showSimulatedScanner) {
+        TutorialSimulatedScannerDialog(
+            labels = TutorialSimulatedLabel.labelsFor(allReagents),
+            onScan = { code ->
+                showSimulatedScanner = false
+                TutorialNotebook.reportSimulatedAction("scanned barcode $code")
+                handleSingleScan(code)
+            },
+            onDismiss = { showSimulatedScanner = false }
         )
     }
 

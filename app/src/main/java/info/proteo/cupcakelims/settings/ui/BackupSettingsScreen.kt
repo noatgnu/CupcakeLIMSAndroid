@@ -68,6 +68,8 @@ import info.proteo.cupcakelims.data.backup.ReconciliationApplySummary
 import info.proteo.cupcakelims.data.backup.ReconciliationPlanSummary
 import info.proteo.cupcakelims.data.backup.RestoredNotebookSummary
 import info.proteo.cupcakelims.data.backup.ServerIdentityMatch
+import info.proteo.cupcakelims.tutorial.ui.TutorialScreenEffect
+import info.proteo.cupcakelims.tutorial.ui.tutorialAnchor
 import java.text.DateFormat
 import java.util.Date
 
@@ -98,6 +100,7 @@ fun BackupSettingsScreen(
     val isReconciling by viewModel.isReconciling.collectAsState()
 
     var showExportDialog by remember { mutableStateOf(false) }
+    TutorialScreenEffect("backupSettings")
     var showRestoreDialog by remember { mutableStateOf(false) }
     var showReconcileDialog by remember { mutableStateOf(false) }
     var notebookPendingDelete by remember { mutableStateOf<RestoredNotebookSummary?>(null) }
@@ -298,8 +301,8 @@ fun BackupSettingsScreen(
                             viewModel.refreshSyncedAttachmentCandidates()
                             showExportDialog = true
                         },
-                        enabled = activeContext != ActiveContext.None && activeContext !is ActiveContext.Tutorial,
-                        modifier = Modifier.fillMaxWidth()
+                        enabled = activeContext != ActiveContext.None,
+                        modifier = Modifier.fillMaxWidth().tutorialAnchor("backup.export")
                     ) {
                         Icon(Icons.Outlined.UploadFile, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.size(8.dp))
@@ -307,7 +310,7 @@ fun BackupSettingsScreen(
                     }
                     if (activeContext is ActiveContext.Tutorial) {
                         Text(
-                            "Backup export and reconciliation are disabled in the tutorial notebook.",
+                            "Export is simulated in the tutorial notebook, so no file is saved. Reconciliation is disabled.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -519,6 +522,7 @@ private fun ExportBackupDialog(
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 when (state) {
                     is BackupExportUiState.Completed -> {
+                        TutorialScreenEffect("backupExported")
                         Text(state.message)
                     }
                     else -> {
@@ -542,7 +546,7 @@ private fun ExportBackupDialog(
                                     )
                                 }
                             },
-                            modifier = Modifier.fillMaxWidth()
+                            modifier = Modifier.fillMaxWidth().testTag("exportPassphraseField")
                         )
                         OutlinedTextField(
                             value = confirmPassphrase,
@@ -552,7 +556,7 @@ private fun ExportBackupDialog(
                             enabled = !busy,
                             visualTransformation = if (showPassphrase) VisualTransformation.None else PasswordVisualTransformation(),
                             isError = confirmPassphrase.isNotEmpty() && passphrase != confirmPassphrase,
-                            modifier = Modifier.fillMaxWidth()
+                            modifier = Modifier.fillMaxWidth().testTag("exportConfirmPassphraseField")
                         )
                         if (syncedAttachmentCount > 0) {
                             if (canDownloadSyncedAttachments) {
@@ -595,7 +599,7 @@ private fun ExportBackupDialog(
         },
         confirmButton = {
             if (state is BackupExportUiState.Completed) {
-                Button(onClick = onDismiss) { Text("Done") }
+                Button(onClick = onDismiss, modifier = Modifier.testTag("exportBackupDoneButton")) { Text("Done") }
             } else {
                 Button(
                     onClick = {
@@ -604,7 +608,8 @@ private fun ExportBackupDialog(
                         confirmPassphrase = ""
                         onStartExport(secret, includeSyncedAttachments && canDownloadSyncedAttachments)
                     },
-                    enabled = canStart
+                    enabled = canStart,
+                    modifier = Modifier.testTag("beginExportBackupButton")
                 ) {
                     Text("Create & Verify")
                 }

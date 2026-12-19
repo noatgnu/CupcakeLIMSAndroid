@@ -27,6 +27,7 @@ class TutorialModelsTest {
         assertEquals(
             listOf(
                 "find-your-way-around",
+                "back-up-your-notebook",
                 "run-a-session",
                 "active-timers",
                 "lab-annotations",
@@ -36,6 +37,7 @@ class TutorialModelsTest {
                 "edit-a-protocol",
                 "use-a-reagent",
                 "manage-inventory",
+                "scan-a-reagent",
                 "bench-mode",
                 "bench-mode-commands",
                 "explore-instruments",
@@ -44,11 +46,11 @@ class TutorialModelsTest {
             ),
             tutorials.map { it.id }
         )
-        assertEquals(listOf(6, 8, 5, 5, 5, 5, 6, 5, 5, 6, 5, 6, 4, 5, 4), tutorials.map { it.steps.size })
-        assertEquals("tab.storage", tutorials[8].steps.first().resolvedAnchor)
-        assertEquals("Open the Storage tab to browse your lab's storage locations.", tutorials[8].steps.first().resolvedBody)
-        assertEquals("more.projects", tutorials[13].steps.first().resolvedAnchor)
-        assertEquals("more.instruments", tutorials[12].steps.first().resolvedAnchor)
+        assertEquals(listOf(6, 4, 8, 5, 5, 5, 5, 6, 5, 5, 6, 5, 5, 6, 4, 5, 4), tutorials.map { it.steps.size })
+        assertEquals("tab.storage", tutorials[9].steps.first().resolvedAnchor)
+        assertEquals("Open the Storage tab to browse your lab's storage locations.", tutorials[9].steps.first().resolvedBody)
+        assertEquals("more.projects", tutorials[15].steps.first().resolvedAnchor)
+        assertEquals("more.instruments", tutorials[14].steps.first().resolvedAnchor)
         val endsWithOverview = setOf(
             "project-and-job",
             "template-reagents",
@@ -76,7 +78,7 @@ class TutorialModelsTest {
         val groups = TutorialTopicGroup.grouping(tutorials)
         assertEquals(listOf("Getting started", "Sessions", "Protocols", "Stock", "Bench Mode", "Lab"), groups.map { it.topic })
         assertEquals(tutorials.map { it.id }, groups.flatMap { it.tutorials }.map { it.id })
-        assertEquals(listOf("use-a-reagent", "manage-inventory"), groups[3].tutorials.map { it.id })
+        assertEquals(listOf("use-a-reagent", "manage-inventory", "scan-a-reagent"), groups[3].tutorials.map { it.id })
     }
 
     @Test

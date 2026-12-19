@@ -14,6 +14,7 @@ import info.proteo.cupcakelims.core.network.ApiError
 import info.proteo.cupcakelims.core.network.userFacingMessage
 import info.proteo.cupcakelims.core.storage.ActiveContext
 import info.proteo.cupcakelims.core.storage.instanceIdOrNull
+import info.proteo.cupcakelims.data.backup.TutorialNotebook
 import info.proteo.cupcakelims.labgroup.data.LabGroupEntity
 import info.proteo.cupcakelims.labgroup.data.LabGroupRepository
 import info.proteo.cupcakelims.storage.data.CupcakeNFCController
@@ -138,6 +139,9 @@ class StorageLocationViewModel @AssistedInject constructor(
             isSavingAccess = false
         }
     }
+
+    val isTutorialNotebook: Boolean
+        get() = TutorialNotebook.isTutorialKey(activeContext.value.instanceIdOrNull())
 
     fun dismissAccessError() {
         accessErrorMessage = null
