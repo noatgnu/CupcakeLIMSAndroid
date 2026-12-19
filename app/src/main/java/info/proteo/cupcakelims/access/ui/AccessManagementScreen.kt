@@ -28,7 +28,8 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -106,7 +107,7 @@ fun AccessManagementScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 16.dp, vertical = 8.dp)
-                        .semantics { contentDescription = "accessSearchUsersField" }
+                        .testTag("accessSearchUsersField")
                 )
 
                 if (viewModel.isSearching) {
@@ -122,15 +123,11 @@ fun AccessManagementScreen(
                                 Row {
                                     TextButton(
                                         onClick = { viewModel.addUser(user, AccessRole.EDITOR) },
-                                        modifier = Modifier.semantics {
-                                            contentDescription = "addAsEditorButton_${user.username}"
-                                        }
+                                        modifier = Modifier.testTag("addAsEditorButton_${user.username}")
                                     ) { Text("Editor") }
                                     TextButton(
                                         onClick = { viewModel.addUser(user, AccessRole.VIEWER) },
-                                        modifier = Modifier.semantics {
-                                            contentDescription = "addAsViewerButton_${user.username}"
-                                        }
+                                        modifier = Modifier.testTag("addAsViewerButton_${user.username}")
                                     ) { Text("Viewer") }
                                 }
                             }
@@ -160,7 +157,9 @@ private fun SectionHeader(title: String) {
         title.uppercase(),
         style = MaterialTheme.typography.labelMedium,
         color = MaterialTheme.colorScheme.primary,
-        modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 4.dp)
+        modifier = Modifier
+            .padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 4.dp)
+            .semantics { heading() }
     )
 }
 
@@ -186,28 +185,32 @@ private fun GranteeList(
             trailingContent = {
                 IconButton(
                     onClick = { onRemove(grantee, role) },
-                    modifier = Modifier.semantics {
-                        contentDescription = if (role == AccessRole.EDITOR) {
+                    modifier = Modifier.testTag(
+                        if (role == AccessRole.EDITOR) {
                             "removeEditorButton_${grantee.username}"
                         } else {
                             "removeViewerButton_${grantee.username}"
                         }
-                    }
+                    )
                 ) {
                     Icon(
                         Icons.Outlined.RemoveCircleOutline,
-                        contentDescription = null,
+                        contentDescription = if (role == AccessRole.EDITOR) {
+                            "Remove editor ${grantee.username}"
+                        } else {
+                            "Remove viewer ${grantee.username}"
+                        },
                         tint = MaterialTheme.colorScheme.error
                     )
                 }
             },
-            modifier = Modifier.semantics {
-                contentDescription = if (role == AccessRole.EDITOR) {
+            modifier = Modifier.testTag(
+                if (role == AccessRole.EDITOR) {
                     "editorRow_${grantee.username}"
                 } else {
                     "viewerRow_${grantee.username}"
                 }
-            }
+            )
         )
         HorizontalDivider()
     }

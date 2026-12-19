@@ -34,8 +34,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import info.proteo.cupcakelims.metadata.data.FavouriteMetadataOptionDto
@@ -97,7 +96,7 @@ fun FavouritesManagementScreen(
                     Box {
                         TextButton(
                             onClick = { labGroupMenuOpen = true },
-                            modifier = Modifier.semantics { contentDescription = "favouritesLabGroupFilter" }
+                            modifier = Modifier.testTag("favouritesLabGroupFilter")
                         ) {
                             Text(selectedName)
                         }
@@ -165,12 +164,12 @@ private fun FavouriteGroup(
                     trailingContent = {
                         if (isEditableInContext(favourite.id)) IconButton(
                             onClick = { onDelete(favourite) },
-                            modifier = Modifier.semantics { contentDescription = "deleteFavourite_${favourite.id}" }
+                            modifier = Modifier.testTag("deleteFavourite_${favourite.id}")
                         ) {
                             Icon(Icons.Outlined.Delete, contentDescription = "Delete")
                         }
                     },
-                    modifier = Modifier.fillMaxWidth().semantics { contentDescription = "favouriteRow_${favourite.id}" }
+                    modifier = Modifier.fillMaxWidth().testTag("favouriteRow_${favourite.id}")
                 )
                 HorizontalDivider()
             }

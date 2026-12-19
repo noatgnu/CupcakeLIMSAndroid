@@ -38,8 +38,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.foundation.layout.Box
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import info.proteo.cupcakelims.metadata.data.METADATA_COLUMN_TYPE_OPTIONS
 import info.proteo.cupcakelims.metadata.data.MetadataColumnDto
@@ -179,7 +178,7 @@ private fun MetadataColumnRow(
                     "Staff only",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.tertiary,
-                    modifier = Modifier.semantics { contentDescription = "staffOnlyBadge_${column.name}" }
+                    modifier = Modifier.testTag("staffOnlyBadge_${column.name}")
                 )
             }
         }
@@ -188,9 +187,12 @@ private fun MetadataColumnRow(
             Box {
                 IconButton(
                     onClick = { menuOpen = true },
-                    modifier = Modifier.semantics { contentDescription = "metadataColumnMenu_${column.name}" }
+                    modifier = Modifier.testTag("metadataColumnMenu_${column.name}")
                 ) {
-                    Icon(Icons.Outlined.MoreVert, contentDescription = null)
+                    Icon(
+                        Icons.Outlined.MoreVert,
+                        contentDescription = "Actions for ${column.displayName ?: column.name}"
+                    )
                 }
                 DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
                     DropdownMenuItem(
@@ -330,9 +332,7 @@ fun AddMetadataFieldDialog(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .clickable { onSelectColumnTemplateGroup(group) }
-                                    .semantics {
-                                        contentDescription = "columnTemplateGroup_${group.columnName}"
-                                    }
+                                    .testTag("columnTemplateGroup_${group.columnName}")
                             )
                             HorizontalDivider()
                         }
@@ -476,7 +476,7 @@ private fun FavouritesSection(
                     selected = viewModel.selectedScope == scope,
                     onClick = { viewModel.onScopeChange(scope) },
                     shape = SegmentedButtonDefaults.itemShape(index, FavouriteScope.entries.size),
-                    modifier = Modifier.semantics { contentDescription = "favouriteScope_${scope.name}" }
+                    modifier = Modifier.testTag("favouriteScope_${scope.name}")
                 ) {
                     Text(
                         when (scope) {
@@ -495,7 +495,7 @@ private fun FavouritesSection(
             Box(modifier = Modifier.padding(bottom = 8.dp)) {
                 TextButton(
                     onClick = { labGroupMenuOpen = true },
-                    modifier = Modifier.semantics { contentDescription = "favouriteLabGroupPicker" }
+                    modifier = Modifier.testTag("favouriteLabGroupPicker")
                 ) {
                     Text(selectedLabGroupName)
                 }
@@ -546,7 +546,7 @@ private fun FavouritesSection(
             onValueChange = viewModel::onDisplayNameChange,
             label = { Text("Display Name (optional)") },
             singleLine = true,
-            modifier = Modifier.fillMaxWidth().padding(top = 8.dp).semantics { contentDescription = "favouriteDisplayNameField" }
+            modifier = Modifier.fillMaxWidth().padding(top = 8.dp).testTag("favouriteDisplayNameField")
         )
         val canAdd = currentValue.isNotBlank() &&
             !viewModel.isSaving &&
@@ -554,7 +554,7 @@ private fun FavouritesSection(
         TextButton(
             onClick = { viewModel.addToFavourites(currentValue) {} },
             enabled = canAdd,
-            modifier = Modifier.semantics { contentDescription = "addFavourite_${viewModel.selectedScope.name}" }
+            modifier = Modifier.testTag("addFavourite_${viewModel.selectedScope.name}")
         ) {
             Text("Add Current Value")
         }
@@ -571,7 +571,7 @@ private fun FavouriteRow(favourite: FavouriteMetadataOptionDto, onClick: () -> U
         modifier = Modifier
             .fillMaxWidth()
             .clickable(onClick = onClick)
-            .semantics { contentDescription = "favouriteRow_${favourite.id}" }
+            .testTag("favouriteRow_${favourite.id}")
     )
 }
 
@@ -602,7 +602,7 @@ private fun OntologyValueSuggestionsList(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clickable { onSelect(suggestion) }
-                        .semantics { contentDescription = "ontologySuggestionRow_${suggestion.displayName}" }
+                        .testTag("ontologySuggestionRow_${suggestion.displayName}")
                 )
                 HorizontalDivider()
             }

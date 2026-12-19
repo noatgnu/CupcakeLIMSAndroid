@@ -22,8 +22,7 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.foundation.text.KeyboardOptions
@@ -72,7 +71,7 @@ fun ImportProtocolScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(top = 16.dp)
-                    .semantics { contentDescription = "importProtocolUrlField" }
+                    .testTag("importProtocolUrlField")
             )
             Text(
                 "Paste a protocols.io link to import its title, sections, and steps.",
@@ -86,7 +85,7 @@ fun ImportProtocolScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(top = 20.dp)
-                    .semantics { contentDescription = "importProtocolButton" }
+                    .testTag("importProtocolButton")
             ) {
                 if (viewModel.isImporting) {
                     CircularProgressIndicator(

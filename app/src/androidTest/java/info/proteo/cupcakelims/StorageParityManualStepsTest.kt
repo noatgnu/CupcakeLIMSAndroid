@@ -153,7 +153,7 @@ class StorageParityManualStepsTest {
             composeRule.onNodeWithText("From Template").performClick()
             composeRule.onNodeWithText("Search column templates").assertExistsWithWait()
             composeRule.onNodeWithText("Search column templates").performTextInput("reduction reagent")
-            val reductionGroupRow = composeRule.onNodeWithContentDescription("columnTemplateGroup_comment[reduction reagent]")
+            val reductionGroupRow = composeRule.onNodeWithTag("columnTemplateGroup_comment[reduction reagent]")
             reductionGroupRow.assertExistsWithWait(15_000)
             runCatching { Espresso.closeSoftKeyboard() }
             composeRule.waitForIdle()
@@ -175,7 +175,7 @@ class StorageParityManualStepsTest {
             composeRule.onNode(hasText("comment[reduction reagent]", substring = true)).performClick()
             composeRule.onNodeWithText("Value").assertExistsWithWait()
             composeRule.onNodeWithText("Value").performTextInput("DTT")
-            val dttSuggestion = composeRule.onNodeWithContentDescription("ontologySuggestionRow_Dithiothreitol (DTT)")
+            val dttSuggestion = composeRule.onNodeWithTag("ontologySuggestionRow_Dithiothreitol (DTT)")
             dttSuggestion.assertExistsWithWait(15_000)
             runCatching { Espresso.closeSoftKeyboard() }
             composeRule.waitForIdle()

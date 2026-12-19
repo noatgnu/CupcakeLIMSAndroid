@@ -32,8 +32,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import info.proteo.cupcakelims.ontology.data.OntologyBundleProgress
 import info.proteo.cupcakelims.ontology.data.OntologyRegistry
@@ -65,9 +64,7 @@ fun OfflineOntologyDataScreen(
                             viewModel.importingTypeKey == null &&
                             !viewModel.isImportingAll &&
                             !viewModel.allImported,
-                        modifier = Modifier.semantics {
-                            contentDescription = "importAllOntologyButton"
-                        }
+                        modifier = Modifier.testTag("importAllOntologyButton")
                     ) { Text("Import All") }
                 }
             )
@@ -136,9 +133,7 @@ fun OfflineOntologyDataScreen(
                                             TextButton(
                                                 onClick = { viewModel.importTable(table) },
                                                 enabled = viewModel.importingTypeKey == null && !viewModel.isImportingAll,
-                                                modifier = Modifier.semantics {
-                                                    contentDescription = "importOntologyButton_${table.name}"
-                                                }
+                                                modifier = Modifier.testTag("importOntologyButton_${table.name}")
                                             ) {
                                                 Text(if (state?.isImported == true) "Re-import" else "Import")
                                             }
@@ -146,13 +141,11 @@ fun OfflineOntologyDataScreen(
                                                 IconButton(
                                                     onClick = { viewModel.removeTable(table) },
                                                     enabled = viewModel.importingTypeKey == null && !viewModel.isImportingAll,
-                                                    modifier = Modifier.semantics {
-                                                        contentDescription = "removeOntologyButton_${table.name}"
-                                                    }
+                                                    modifier = Modifier.testTag("removeOntologyButton_${table.name}")
                                                 ) {
                                                     Icon(
                                                         Icons.Outlined.Delete,
-                                                        contentDescription = null,
+                                                        contentDescription = "Remove ${OntologyRegistry.displayName(table.name)}",
                                                         tint = MaterialTheme.colorScheme.error
                                                     )
                                                 }

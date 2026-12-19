@@ -16,3 +16,9 @@ __pycache__/
 .pytest_cache/
 .mypy_cache/
 .ruff_cache/
+
+# Release bundles
+/app/release/
+/wear/release/
+*.aab
+*.apks

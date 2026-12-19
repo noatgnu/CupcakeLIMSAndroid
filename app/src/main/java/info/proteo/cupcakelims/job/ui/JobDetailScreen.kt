@@ -52,8 +52,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import info.proteo.cupcakelims.labgroup.data.LabGroupEntity
@@ -256,13 +255,13 @@ fun JobDetailScreen(
                             if (viewModel.canEditMetadata && jobEditable) {
                                 IconButton(
                                     onClick = viewModel::openRemoveSamplesDialog,
-                                    modifier = Modifier.semantics { contentDescription = "removeSamplesButton" }
+                                    modifier = Modifier.testTag("removeSamplesButton")
                                 ) {
                                     Icon(Icons.Outlined.PersonRemove, contentDescription = "Remove samples")
                                 }
                                 IconButton(
                                     onClick = viewModel::openShareDialog,
-                                    modifier = Modifier.semantics { contentDescription = "shareMetadataTableButton" }
+                                    modifier = Modifier.testTag("shareMetadataTableButton")
                                 ) {
                                     Icon(Icons.Outlined.Link, contentDescription = "Share table")
                                 }
@@ -335,7 +334,7 @@ fun JobDetailScreen(
                         value = viewModel.removeSamplesText,
                         onValueChange = viewModel::onRemoveSamplesTextChange,
                         label = { Text("Sample Indices") },
-                        modifier = Modifier.fillMaxWidth().semantics { contentDescription = "removeSamplesIndicesField" }
+                        modifier = Modifier.fillMaxWidth().testTag("removeSamplesIndicesField")
                     )
                     viewModel.removeSamplesErrorMessage?.let { message ->
                         Text(
@@ -566,7 +565,7 @@ fun JobDetailScreen(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clickable { viewModel.chooseSchemaForGroup(schema) }
-                                .semantics { contentDescription = "addColumnSchemaOption_${'$'}schema" }
+                                .testTag("addColumnSchemaOption_${'$'}schema")
                         )
                         HorizontalDivider()
                     }
@@ -635,8 +634,8 @@ fun JobDetailScreen(
                             Text(
                                 viewModel.shareLink ?: viewModel.shareToken.orEmpty(),
                                 modifier = Modifier
-                                    .clickable { clipboardManager.setText(AnnotatedString(viewModel.shareLink ?: viewModel.shareToken.orEmpty())) }
-                                    .semantics { contentDescription = "copyShareLinkButton" }
+                                    .clickable(onClickLabel = "Copy share link") { clipboardManager.setText(AnnotatedString(viewModel.shareLink ?: viewModel.shareToken.orEmpty())) }
+                                    .testTag("copyShareLinkButton")
                             )
                             Text(
                                 "Anyone with this link can view this table without signing in. They can't edit it. Tap the link to copy it.",

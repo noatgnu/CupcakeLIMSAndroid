@@ -30,7 +30,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -80,7 +81,7 @@ fun MetadataSettingsScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clickable { picking = PickerTarget.GLOBAL }
-                    .semantics { contentDescription = "defaultSchemaPicker" }
+                    .testTag("defaultSchemaPicker")
             )
             HorizontalDivider()
             Text(
@@ -108,7 +109,9 @@ fun MetadataSettingsScreen(
                     "THIS INSTANCE",
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 20.dp, bottom = 4.dp)
+                    modifier = Modifier
+                        .padding(start = 16.dp, end = 16.dp, top = 20.dp, bottom = 4.dp)
+                        .semantics { heading() }
                 )
                 ListItem(
                     headlineContent = { Text("Override for This Instance") },
@@ -116,9 +119,7 @@ fun MetadataSettingsScreen(
                         Switch(
                             checked = viewModel.overrideEnabled,
                             onCheckedChange = viewModel::onOverrideEnabledChange,
-                            modifier = Modifier.semantics {
-                                contentDescription = "defaultSchemaOverrideToggle"
-                            }
+                            modifier = Modifier.testTag("defaultSchemaOverrideToggle")
                         )
                     }
                 )
@@ -130,7 +131,7 @@ fun MetadataSettingsScreen(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clickable { picking = PickerTarget.INSTANCE }
-                            .semantics { contentDescription = "defaultSchemaOverridePicker" }
+                            .testTag("defaultSchemaOverridePicker")
                     )
                     HorizontalDivider()
                 }

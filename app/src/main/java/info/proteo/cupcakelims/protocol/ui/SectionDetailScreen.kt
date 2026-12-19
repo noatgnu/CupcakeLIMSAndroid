@@ -43,8 +43,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.material.icons.outlined.Science
 import androidx.compose.material.icons.outlined.Close
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.platform.testTag
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -139,7 +140,7 @@ fun SectionDetailScreen(
                                 .padding(start = 24.dp)
                                 .tutorialAnchor("step.reagent.${reagent.clientId.lowercase()}")
                                 .clickable(enabled = isEditableInContext(reagent.serverId)) { viewModel.openEditReagentDialog(reagent) }
-                                .semantics { contentDescription = "stepReagent_${reagent.reagentName}" }
+                                .testTag("stepReagent_${reagent.reagentName}")
                         )
                     }
                     HorizontalDivider()
@@ -184,7 +185,7 @@ fun SectionDetailScreen(
                     )
                     TextButton(
                         onClick = { isShowingInsertReagentPicker = true },
-                        modifier = Modifier.semantics { contentDescription = "insertReagentTokenButton" }
+                        modifier = Modifier.testTag("insertReagentTokenButton")
                     ) {
                         Icon(Icons.Outlined.Science, contentDescription = null)
                         Text("Insert Reagent")
@@ -278,7 +279,7 @@ private fun ReagentTokenOption(title: String, token: String, onInsert: (String) 
         modifier = Modifier
             .fillMaxWidth()
             .clickable { onInsert(token) }
-            .semantics { contentDescription = "reagentTokenOption_$title" },
+            .testTag("reagentTokenOption_$title"),
         horizontalArrangement = Arrangement.SpaceBetween
     ) {
         Text(title)
@@ -307,7 +308,7 @@ private fun AttachReagentDialog(viewModel: SectionDetailViewModel) {
                     singleLine = true,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .semantics { contentDescription = "reagentNameField" }
+                        .testTag("reagentNameField")
                 )
                 viewModel.reagentSuggestions.forEach { suggestion ->
                     ListItem(
@@ -316,7 +317,7 @@ private fun AttachReagentDialog(viewModel: SectionDetailViewModel) {
                         modifier = Modifier
                             .fillMaxWidth()
                             .clickable { viewModel.pickReagentSuggestion(suggestion) }
-                            .semantics { contentDescription = "reagentSuggestion_${suggestion.name}" }
+                            .testTag("reagentSuggestion_${suggestion.name}")
                     )
                 }
                 OutlinedTextField(
@@ -341,15 +342,22 @@ private fun AttachReagentDialog(viewModel: SectionDetailViewModel) {
                     modifier = Modifier.fillMaxWidth().padding(top = 8.dp)
                 )
                 Row(
-                    modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 8.dp)
+                        .toggleable(
+                            value = viewModel.reagentScalable,
+                            role = Role.Switch,
+                            onValueChange = viewModel::onReagentScalableChange
+                        )
+                        .testTag("attachReagentScalableSwitch"),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text("Scalable")
                     Switch(
                         checked = viewModel.reagentScalable,
-                        onCheckedChange = viewModel::onReagentScalableChange,
-                        modifier = Modifier.semantics { contentDescription = "attachReagentScalableSwitch" }
+                        onCheckedChange = null
                     )
                 }
                 if (viewModel.reagentScalable) {
@@ -362,7 +370,7 @@ private fun AttachReagentDialog(viewModel: SectionDetailViewModel) {
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(top = 8.dp)
-                            .semantics { contentDescription = "attachReagentScaleFactorField" }
+                            .testTag("attachReagentScaleFactorField")
                     )
                 }
             }
@@ -371,7 +379,7 @@ private fun AttachReagentDialog(viewModel: SectionDetailViewModel) {
             TextButton(
                 onClick = viewModel::attachReagent,
                 enabled = viewModel.canAttachReagent,
-                modifier = Modifier.semantics { contentDescription = "attachReagentButton" }
+                modifier = Modifier.testTag("attachReagentButton")
             ) { Text("Attach") }
         },
         dismissButton = {
@@ -405,18 +413,25 @@ private fun EditStepReagentDialog(viewModel: SectionDetailViewModel) {
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .semantics { contentDescription = "editReagentQuantityField" }
+                        .testTag("editReagentQuantityField")
                 )
                 Row(
-                    modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 8.dp)
+                        .toggleable(
+                            value = viewModel.editReagentScalable,
+                            role = Role.Switch,
+                            onValueChange = viewModel::onEditReagentScalableChange
+                        )
+                        .testTag("editReagentScalableSwitch"),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text("Scalable")
                     Switch(
                         checked = viewModel.editReagentScalable,
-                        onCheckedChange = viewModel::onEditReagentScalableChange,
-                        modifier = Modifier.semantics { contentDescription = "editReagentScalableSwitch" }
+                        onCheckedChange = null
                     )
                 }
                 if (viewModel.editReagentScalable) {
@@ -429,7 +444,7 @@ private fun EditStepReagentDialog(viewModel: SectionDetailViewModel) {
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(top = 8.dp)
-                            .semantics { contentDescription = "editReagentScaleFactorField" }
+                            .testTag("editReagentScaleFactorField")
                     )
                     previewScaled?.let { scaled ->
                         Text(
@@ -446,7 +461,7 @@ private fun EditStepReagentDialog(viewModel: SectionDetailViewModel) {
             TextButton(
                 onClick = viewModel::saveEditedReagent,
                 enabled = viewModel.canSaveEditedReagent,
-                modifier = Modifier.semantics { contentDescription = "saveStepReagentButton" }
+                modifier = Modifier.testTag("saveStepReagentButton")
             ) { Text("Save") }
         },
         dismissButton = {

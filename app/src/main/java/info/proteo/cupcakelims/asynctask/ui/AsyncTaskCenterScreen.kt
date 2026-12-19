@@ -42,9 +42,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -249,7 +248,7 @@ private fun AsyncTaskRow(
                 }
             }
         },
-        modifier = Modifier.fillMaxWidth().semantics { contentDescription = "asyncTaskRow_${task.id}" }
+        modifier = Modifier.fillMaxWidth().testTag("asyncTaskRow_${task.id}")
     )
 }
 

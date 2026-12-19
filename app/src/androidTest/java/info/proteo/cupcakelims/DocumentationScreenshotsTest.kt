@@ -78,8 +78,8 @@ class DocumentationScreenshotsTest {
         composeRule.onNodeWithContentDescription("Back").assertExistsWithWait()
         composeRule.waitForIdle()
         if (label == "protocols.io") {
-            val loading = composeRule.onNodeWithContentDescription("protocolsIOAccountLoading")
-            val disconnected = composeRule.onNodeWithContentDescription("protocolsIOAccessTokenField")
+            val loading = composeRule.onNodeWithTag("protocolsIOAccountLoading")
+            val disconnected = composeRule.onNodeWithTag("protocolsIOAccessTokenField")
             val connected = composeRule.onNodeWithContentDescription("More options")
             composeRule.waitUntil(15_000) {
                 runCatching { loading.fetchSemanticsNode() }.isFailure &&

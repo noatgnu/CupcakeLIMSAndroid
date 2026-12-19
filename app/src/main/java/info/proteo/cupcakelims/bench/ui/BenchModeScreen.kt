@@ -7,6 +7,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -71,13 +72,21 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -213,12 +222,25 @@ fun BenchModeScreen(
 
     val currentEntry = steps.getOrNull(viewModel.currentStepIndex)
     val isWide = currentWindowAdaptiveInfo().windowSizeClass.windowWidthSizeClass != WindowWidthSizeClass.COMPACT
+    val focusManager = LocalFocusManager.current
+    var isCommandFieldFocused by remember { mutableStateOf(false) }
 
     Scaffold(
         modifier = Modifier
             .fillMaxSize()
             .onPreviewKeyEvent { keyEvent ->
-                if (keyEvent.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                if (keyEvent.type == KeyEventType.KeyDown &&
+                    keyEvent.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_ESCAPE &&
+                    isCommandFieldFocused
+                ) {
+                    focusManager.clearFocus()
+                    true
+                } else {
+                    false
+                }
+            }
+            .onKeyEvent { keyEvent ->
+                if (keyEvent.type != KeyEventType.KeyDown || isCommandFieldFocused) return@onKeyEvent false
                 when (keyEvent.nativeKeyEvent.keyCode) {
                     KeyEvent.KEYCODE_DPAD_RIGHT -> {
                         viewModel.handleHardwareTrigger(BenchCommandTrigger.NEXT_STEP)
@@ -499,7 +521,12 @@ fun BenchModeScreen(
                             item { BenchHotkeysCard() }
                             if (stepNotes.isNotEmpty()) {
                                 item {
-                                    Text("RECENT STEP NOTES", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.secondary)
+                                    Text(
+                                        "RECENT STEP NOTES",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.secondary,
+                                        modifier = Modifier.semantics { heading() }
+                                    )
                                 }
                                 items(stepNotes, key = { it.clientId }) { note ->
                                     Surface(
@@ -519,7 +546,12 @@ fun BenchModeScreen(
                             }
                             if (viewModel.auditLog.isNotEmpty()) {
                                 item {
-                                    Text("VOICE & COMMAND LOG", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.secondary)
+                                    Text(
+                                        "VOICE & COMMAND LOG",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.secondary,
+                                        modifier = Modifier.semantics { heading() }
+                                    )
                                 }
                                 items(viewModel.auditLog.take(5), key = { it.id }) { entry ->
                                     Column {
@@ -661,6 +693,7 @@ fun BenchModeScreen(
                         onValueChange = viewModel::onManualCommandChange,
                         modifier = Modifier
                             .weight(1f)
+                            .onFocusChanged { isCommandFieldFocused = it.isFocused }
                             .testTag("benchCommandField")
                             .tutorialAnchor("bench.commandField", setTestTag = false),
                         singleLine = true,
@@ -716,6 +749,7 @@ fun BenchModeScreen(
                             onValueChange = viewModel::onManualCommandChange,
                             modifier = Modifier
                                 .weight(1f)
+                                .onFocusChanged { isCommandFieldFocused = it.isFocused }
                                 .testTag("benchCommandField")
                                 .tutorialAnchor("bench.commandField", setTestTag = false),
                             singleLine = true,
@@ -961,7 +995,8 @@ private fun BenchInstructionsCard(
             Text(
                 "INSTRUCTIONS",
                 style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.secondary
+                color = MaterialTheme.colorScheme.secondary,
+                modifier = Modifier.semantics { heading() }
             )
             if (instructions.text.isBlank()) {
                 Text(
@@ -984,7 +1019,12 @@ private fun BenchInstructionsCard(
 private fun BenchReagentsCard(reagents: List<info.proteo.cupcakelims.protocol.data.StepReagentEntity>) {
     Card(modifier = Modifier.fillMaxWidth()) {
         Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text("REAGENTS REQUIRED", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.secondary)
+            Text(
+                "REAGENTS REQUIRED",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.secondary,
+                modifier = Modifier.semantics { heading() }
+            )
             reagents.forEach { sr ->
                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text(sr.reagentName, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold)
@@ -1042,7 +1082,8 @@ private fun BenchConfirmationCard(
                     Text(
                         pending.promptText,
                         style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
                     )
                 }
 
@@ -1064,13 +1105,17 @@ private fun BenchConfirmationCard(
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clickable { onToggleSlmItem(item.id) }
-                                .padding(vertical = 2.dp),
+                                .toggleable(
+                                    value = item.isIncluded,
+                                    role = Role.Checkbox,
+                                    onValueChange = { onToggleSlmItem(item.id) }
+                                )
+                                .padding(vertical = 6.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Checkbox(
                                 checked = item.isIncluded,
-                                onCheckedChange = { onToggleSlmItem(item.id) }
+                                onCheckedChange = null
                             )
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
@@ -1117,7 +1162,12 @@ private fun BenchConfirmationCard(
                     }
                 }
             } else {
-                Text(pending.promptText, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                Text(
+                    pending.promptText,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
+                )
             }
 
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -1183,7 +1233,8 @@ private fun BenchStatusCard(
                 Text(
                     if (isListening) "Listening…" else statusBanner,
                     style = MaterialTheme.typography.bodyMedium,
-                    fontWeight = FontWeight.Medium
+                    fontWeight = FontWeight.Medium,
+                    modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
                 )
             }
             if (isProcessingSLM) {
@@ -1256,7 +1307,12 @@ private fun BenchStatusCard(
                 )
             }
             wakeWordError?.let { err ->
-                Text(err, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                Text(
+                    err,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error,
+                    modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
+                )
             }
             if (isListening) {
                 LinearProgressIndicator(progress = { audioLevel }, modifier = Modifier.fillMaxWidth())
@@ -1265,7 +1321,12 @@ private fun BenchStatusCard(
                 }
             }
             speechError?.let { err ->
-                Text(err, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                Text(
+                    err,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error,
+                    modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
+                )
             }
         }
     }
@@ -1275,7 +1336,12 @@ private fun BenchStatusCard(
 private fun BenchHotkeysCard() {
     Card(modifier = Modifier.fillMaxWidth()) {
         Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text("HOTKEYS", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.secondary)
+            Text(
+                "HOTKEYS",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.secondary,
+                modifier = Modifier.semantics { heading() }
+            )
             BenchHotkeyRow("← / →", "Previous / Next step")
             BenchHotkeyRow("Space", "Start / Stop voice")
             BenchHotkeyRow("T", "Start / Pause timer")

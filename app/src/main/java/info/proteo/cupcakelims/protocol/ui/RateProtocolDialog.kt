@@ -10,6 +10,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
@@ -55,7 +56,7 @@ fun RateProtocolDialog(
             TextButton(
                 onClick = onSave,
                 enabled = !isSaving,
-                modifier = Modifier.semantics { contentDescription = "saveRatingButton" }
+                modifier = Modifier.testTag("saveRatingButton")
             ) { Text("Save") }
         },
         dismissButton = {
@@ -80,7 +81,8 @@ private fun RatingSlider(
             steps = 9,
             modifier = Modifier
                 .fillMaxWidth()
-                .semantics { contentDescription = testTag }
+                .testTag(testTag)
+                .semantics { contentDescription = label }
         )
     }
 }

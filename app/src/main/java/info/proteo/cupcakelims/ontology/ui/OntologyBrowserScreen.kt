@@ -34,9 +34,13 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -96,7 +100,7 @@ fun OntologyBrowserScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 16.dp, vertical = 8.dp)
-                    .semantics { contentDescription = "ontologyBrowserSearchField" }
+                    .testTag("ontologyBrowserSearchField")
             )
 
             if (viewModel.availableModes.size > 1) {
@@ -151,7 +155,9 @@ fun OntologyBrowserScreen(
                                 "${OntologyRegistry.displayName(bucket.typeKey)} (${bucket.terms.size})",
                                 style = MaterialTheme.typography.titleSmall,
                                 color = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
+                                modifier = Modifier
+                                    .padding(horizontal = 16.dp, vertical = 8.dp)
+                                    .semantics { heading() }
                             )
                         }
                         items(bucket.terms, key = { it.id }) { term ->
@@ -174,7 +180,7 @@ fun OntologyBrowserScreen(
                                 },
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .semantics { contentDescription = "ontologyResultRow_${term.id}" }
+                                    .testTag("ontologyResultRow_${term.id}")
                                     .clickable { viewModel.selectTerm(term) }
                             )
                             HorizontalDivider()
@@ -247,12 +253,16 @@ private fun DatabaseFilterDialog(
                         trailingContent = {
                             Switch(
                                 checked = typeKey in enabled,
-                                onCheckedChange = { onToggle(typeKey, it) },
-                                modifier = Modifier.semantics {
-                                    contentDescription = "ontologyDatabaseToggle_$typeKey"
-                                }
+                                onCheckedChange = null
                             )
-                        }
+                        },
+                        modifier = Modifier
+                            .toggleable(
+                                value = typeKey in enabled,
+                                role = Role.Switch,
+                                onValueChange = { onToggle(typeKey, it) }
+                            )
+                            .testTag("ontologyDatabaseToggle_$typeKey")
                     )
                 }
             }

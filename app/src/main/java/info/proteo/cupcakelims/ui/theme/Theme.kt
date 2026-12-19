@@ -14,7 +14,7 @@ import androidx.compose.ui.platform.LocalContext
 
 private val DarkColorScheme = darkColorScheme(
     primary = CupcakeBlueDark,
-    onPrimary = Color.White,
+    onPrimary = CupcakeOnBlueDark,
     primaryContainer = CupcakeBlueDarkContainer,
     secondary = CupcakeGreyDark
 )

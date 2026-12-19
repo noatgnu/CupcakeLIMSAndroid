@@ -11,10 +11,11 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 
 @Composable
@@ -49,7 +50,7 @@ fun FindReplaceDialog(
                     singleLine = true,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .semantics { contentDescription = "findReplaceOldValueField" }
+                        .testTag("findReplaceOldValueField")
                 )
                 OutlinedTextField(
                     value = newValue,
@@ -58,18 +59,24 @@ fun FindReplaceDialog(
                     singleLine = true,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .semantics { contentDescription = "findReplaceNewValueField" }
+                        .testTag("findReplaceNewValueField")
                 )
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .toggleable(
+                            value = updatePools,
+                            role = Role.Switch,
+                            onValueChange = onUpdatePoolsChange
+                        )
+                        .testTag("findReplaceUpdatePoolsToggle"),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     Text("Also update sample pools")
                     Switch(
                         checked = updatePools,
-                        onCheckedChange = onUpdatePoolsChange,
-                        modifier = Modifier.semantics { contentDescription = "findReplaceUpdatePoolsToggle" }
+                        onCheckedChange = null
                     )
                 }
                 Text(
@@ -85,7 +92,7 @@ fun FindReplaceDialog(
             TextButton(
                 onClick = onApply,
                 enabled = canApply && !isApplying,
-                modifier = Modifier.semantics { contentDescription = "applyFindReplaceButton" }
+                modifier = Modifier.testTag("applyFindReplaceButton")
             ) { Text("Apply") }
         },
         dismissButton = {

@@ -31,8 +31,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 
@@ -69,7 +68,7 @@ fun ProtocolsIOAccountSettingsScreen(
                                         )
                                     },
                                     enabled = !viewModel.isDisconnecting,
-                                    modifier = Modifier.semantics { contentDescription = "disconnectProtocolsIOAccountButton" },
+                                    modifier = Modifier.testTag("disconnectProtocolsIOAccountButton"),
                                     onClick = { overflowOpen = false; viewModel.disconnect() }
                                 )
                             }
@@ -92,9 +91,7 @@ fun ProtocolsIOAccountSettingsScreen(
             val status = viewModel.status
             if (viewModel.isLoading) {
                 CircularProgressIndicator(
-                    modifier = Modifier.padding(top = 16.dp).semantics {
-                        contentDescription = "protocolsIOAccountLoading"
-                    }
+                    modifier = Modifier.padding(top = 16.dp).testTag("protocolsIOAccountLoading")
                 )
             } else if (status?.connected == true) {
                 ListItem(
@@ -121,7 +118,7 @@ fun ProtocolsIOAccountSettingsScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(top = 16.dp)
-                        .semantics { contentDescription = "protocolsIOAccessTokenField" }
+                        .testTag("protocolsIOAccessTokenField")
                 )
                 viewModel.errorMessage?.let { message ->
                     Text(
@@ -137,7 +134,7 @@ fun ProtocolsIOAccountSettingsScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(top = 12.dp)
-                        .semantics { contentDescription = "connectProtocolsIOAccountButton" }
+                        .testTag("connectProtocolsIOAccountButton")
                 ) {
                     if (viewModel.isConnecting) {
                         CircularProgressIndicator(

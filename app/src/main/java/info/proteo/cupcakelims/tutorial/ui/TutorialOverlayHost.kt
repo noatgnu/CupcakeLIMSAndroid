@@ -49,6 +49,9 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -225,7 +228,9 @@ fun TutorialOverlayHost(
                                 Text(
                                     text = notice,
                                     style = MaterialTheme.typography.labelSmall,
-                                    modifier = Modifier.weight(1f)
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .semantics { liveRegion = LiveRegionMode.Polite }
                                 )
                                 TextButton(onClick = { TutorialNotebook.consumeSimulatedNotice() }) {
                                     Text("OK")
@@ -487,13 +492,17 @@ private fun TutorialCalloutCard(
             Text(
                 text = step.title,
                 style = MaterialTheme.typography.titleMedium,
-                modifier = Modifier.testTag("tutorialStepTitle")
+                modifier = Modifier
+                    .testTag("tutorialStepTitle")
+                    .semantics { liveRegion = LiveRegionMode.Polite }
             )
             Text(
                 text = step.body,
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.testTag("tutorialStepBody")
+                modifier = Modifier
+                    .testTag("tutorialStepBody")
+                    .semantics { liveRegion = LiveRegionMode.Polite }
             )
             Row(
                 modifier = Modifier
