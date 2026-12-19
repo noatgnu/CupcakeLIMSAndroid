@@ -497,7 +497,7 @@ private fun TutorialCalloutCard(
                     .semantics { liveRegion = LiveRegionMode.Polite }
             )
             Text(
-                text = step.body,
+                text = step.resolvedBody,
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier

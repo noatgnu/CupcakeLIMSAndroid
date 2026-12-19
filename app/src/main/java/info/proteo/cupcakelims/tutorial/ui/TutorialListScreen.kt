@@ -4,6 +4,8 @@ import android.net.Uri
 import androidx.browser.customtabs.CustomTabsIntent
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -17,6 +19,7 @@ import androidx.compose.material.icons.outlined.MenuBook
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -43,7 +46,11 @@ import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import info.proteo.cupcakelims.settings.ui.SectionHeader
 import info.proteo.cupcakelims.settings.ui.SettingsRow
+import info.proteo.cupcakelims.tutorial.data.TutorialDefinition
 import info.proteo.cupcakelims.tutorial.data.TutorialEngine
+import info.proteo.cupcakelims.tutorial.data.TutorialStatus
+import info.proteo.cupcakelims.tutorial.data.TutorialTopicGroup
+import info.proteo.cupcakelims.ui.search.ListSearchField
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
@@ -93,7 +100,7 @@ class TutorialListViewModel @Inject constructor(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun TutorialListScreen(
     onBack: () -> Unit,
@@ -102,6 +109,20 @@ fun TutorialListScreen(
 ) {
     val uiState by viewModel.uiState.collectAsState()
     var showResetConfirm by remember { mutableStateOf(false) }
+    var searchQuery by remember { mutableStateOf("") }
+    var statusFilter by remember { mutableStateOf<TutorialStatus?>(null) }
+    val statusOf = { tutorial: TutorialDefinition ->
+        when {
+            uiState.isCompleted(tutorial.id) -> TutorialStatus.Completed
+            uiState.savedStepIndex(tutorial.id) != null -> TutorialStatus.InProgress
+            else -> TutorialStatus.NotStarted
+        }
+    }
+    val visibleGroups = TutorialTopicGroup.grouping(
+        uiState.tutorials.filter { tutorial ->
+            tutorial.matchesSearch(searchQuery) && (statusFilter == null || statusOf(tutorial) == statusFilter)
+        }
+    )
 
     Scaffold(
         topBar = {
@@ -128,60 +149,107 @@ fun TutorialListScreen(
                     modifier = Modifier.padding(16.dp)
                 )
             }
-            items(uiState.tutorials, key = { it.id }) { tutorial ->
-                val isCompleted = uiState.isCompleted(tutorial.id)
-                val isInProgress = !isCompleted && uiState.savedStepIndex(tutorial.id) != null
-                val statusLabel = when {
-                    isCompleted -> "Completed"
-                    isInProgress -> "In progress"
-                    else -> "Not started"
-                }
-                val actionLabel = if (isInProgress) "Resume" else "Start"
-                Row(
+            item(key = "search") {
+                ListSearchField(
+                    value = searchQuery,
+                    onValueChange = { searchQuery = it },
+                    placeholder = "Search tutorials",
+                    testTag = "tutorialSearchField",
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 12.dp)
-                        .testTag("tutorialRow_${tutorial.id}"),
-                    verticalAlignment = Alignment.Top,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        .padding(horizontal = 16.dp)
+                )
+            }
+            item(key = "statusFilter") {
+                FlowRow(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Column(
-                        modifier = Modifier.weight(1f),
-                        verticalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        Text(tutorial.title, style = MaterialTheme.typography.titleMedium)
-                        Text(
-                            tutorial.summary,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                    FilterChip(
+                        selected = statusFilter == null,
+                        onClick = { statusFilter = null },
+                        label = { Text("All") },
+                        modifier = Modifier.testTag("tutorialStatusFilter_all")
+                    )
+                    TutorialStatus.entries.forEach { status ->
+                        FilterChip(
+                            selected = statusFilter == status,
+                            onClick = { statusFilter = status },
+                            label = { Text(status.label) },
+                            modifier = Modifier.testTag("tutorialStatusFilter_${status.name}")
                         )
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Text(
-                                text = statusLabel,
-                                style = MaterialTheme.typography.labelMedium,
-                                color = if (isCompleted) {
-                                    MaterialTheme.colorScheme.primary
-                                } else {
-                                    MaterialTheme.colorScheme.onSurfaceVariant
-                                },
-                                modifier = Modifier.testTag("tutorialStatus_${tutorial.id}")
-                            )
-                            Text(
-                                text = "${tutorial.estimatedMinutes} min",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    }
-                    Button(
-                        onClick = { viewModel.startTutorial(tutorial.id, onStartedTutorial) },
-                        enabled = !viewModel.isBusy,
-                        modifier = Modifier.testTag("tutorialStartButton_${tutorial.id}")
-                    ) {
-                        Text(actionLabel)
                     }
                 }
-                HorizontalDivider()
+            }
+            if (visibleGroups.isEmpty()) {
+                item(key = "noMatches") {
+                    Text(
+                        text = statusFilter?.let { "No ${it.label.lowercase()} tutorials match." }
+                            ?: "No tutorials match your search.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier
+                            .padding(16.dp)
+                            .testTag("tutorialNoMatches")
+                    )
+                }
+            }
+            visibleGroups.forEach { group ->
+                item(key = "topic_${group.topic}") {
+                    SectionHeader(group.topic)
+                }
+                items(group.tutorials, key = { it.id }) { tutorial ->
+                    val status = statusOf(tutorial)
+                    val isCompleted = status == TutorialStatus.Completed
+                    val actionLabel = if (status == TutorialStatus.InProgress) "Resume" else "Start"
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 12.dp)
+                            .testTag("tutorialRow_${tutorial.id}"),
+                        verticalAlignment = Alignment.Top,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Text(tutorial.title, style = MaterialTheme.typography.titleMedium)
+                            Text(
+                                tutorial.summary,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Text(
+                                    text = status.label,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = if (isCompleted) {
+                                        MaterialTheme.colorScheme.primary
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurfaceVariant
+                                    },
+                                    modifier = Modifier.testTag("tutorialStatus_${tutorial.id}")
+                                )
+                                Text(
+                                    text = "${tutorial.estimatedMinutes} min",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                        Button(
+                            onClick = { viewModel.startTutorial(tutorial.id, onStartedTutorial) },
+                            enabled = !viewModel.isBusy,
+                            modifier = Modifier.testTag("tutorialStartButton_${tutorial.id}")
+                        ) {
+                            Text(actionLabel)
+                        }
+                    }
+                    HorizontalDivider()
+                }
             }
             item(key = "reset") {
                 OutlinedButton(

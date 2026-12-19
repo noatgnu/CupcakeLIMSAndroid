@@ -6,6 +6,7 @@ import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.PrimaryKey
 import androidx.room.Query
+import kotlinx.coroutines.flow.Flow
 import kotlinx.serialization.Serializable
 
 @Entity(tableName = "cached_metadata_tables")
@@ -22,6 +23,9 @@ interface CachedMetadataTableDao {
 
     @Query("SELECT * FROM cached_metadata_tables")
     suspend fun getAll(): List<CachedMetadataTableEntity>
+
+    @Query("SELECT * FROM cached_metadata_tables")
+    fun observeAll(): Flow<List<CachedMetadataTableEntity>>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(entity: CachedMetadataTableEntity)

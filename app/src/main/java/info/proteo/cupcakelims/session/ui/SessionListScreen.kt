@@ -34,6 +34,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import info.proteo.cupcakelims.session.data.SessionEntity
+import info.proteo.cupcakelims.tutorial.ui.TutorialScreenEffect
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -47,6 +48,7 @@ fun SessionListScreen(
     var searchQuery by rememberSaveable { mutableStateOf("") }
     val visibleSessions = filterBySearch(sessions, searchQuery) { listOf(it.name, it.status) }
     val isSignedIn by viewModel.isSignedIn.collectAsState()
+    TutorialScreenEffect("sessionList")
 
     Scaffold(
         topBar = {

@@ -116,7 +116,8 @@ class TutorialEngine @Inject constructor(
                             db.protocolDao().observeAll().map { Unit },
                             db.protocolSectionDao().observeAll().map { Unit },
                             db.stepReagentDao().observeAll().map { Unit },
-                            db.protocolStepDao().observeAll().map { Unit }
+                            db.protocolStepDao().observeAll().map { Unit },
+                            db.cachedMetadataTableDao().observeAll().map { Unit }
                         ).catch { }
                     }
                 }

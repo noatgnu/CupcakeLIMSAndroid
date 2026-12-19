@@ -1,9 +1,12 @@
 package info.proteo.cupcakelims.tutorial.data
 
 import info.proteo.cupcakelims.data.db.CupcakeDatabase
+import info.proteo.cupcakelims.metadata.data.MetadataTableDto
+import kotlinx.serialization.json.Json
 import kotlin.math.abs
 
 object TutorialCompletionEvaluator {
+    private val json = Json { ignoreUnknownKeys = true }
     private val reagentTokenRegex = Regex(
         "%[0-9a-zA-Z-]+\\.(name|quantity|scaled_quantity|unit)%",
         RegexOption.IGNORE_CASE
@@ -222,6 +225,17 @@ object TutorialCompletionEvaluator {
                 )
             }
         }
+        "metadata_columns" -> database.cachedMetadataTableDao().getAll()
+            .mapNotNull { runCatching { json.decodeFromString<MetadataTableDto>(it.payloadJson) }.getOrNull() }
+            .flatMap { it.columns }
+            .map { column ->
+                buildMap {
+                    put("name", FieldLookup.Scalar(TutorialFieldValue.StringValue(column.name)))
+                    column.value?.takeIf { it.isNotEmpty() }?.let {
+                        put("value", FieldLookup.Scalar(TutorialFieldValue.StringValue(it)))
+                    }
+                }
+            }
         else -> emptyList()
     }
 }

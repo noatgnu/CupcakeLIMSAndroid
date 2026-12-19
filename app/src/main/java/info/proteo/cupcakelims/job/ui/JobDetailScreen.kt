@@ -62,6 +62,7 @@ import info.proteo.cupcakelims.metadata.ui.AddOrEditSamplePoolDialog
 import info.proteo.cupcakelims.metadata.ui.EditMetadataValueDialog
 import info.proteo.cupcakelims.metadata.ui.MetadataFieldsSection
 import info.proteo.cupcakelims.metadata.ui.SamplePoolsSection
+import info.proteo.cupcakelims.tutorial.ui.TutorialScreenEffect
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -75,6 +76,7 @@ fun JobDetailScreen(
 ) {
     val job by viewModel.job.collectAsState()
     val assignableLabGroups by viewModel.assignableLabGroups.collectAsState()
+    TutorialScreenEffect("jobDetail:${clientId.lowercase()}")
 
     Scaffold(
         topBar = {
@@ -245,54 +247,57 @@ fun JobDetailScreen(
                         ) {
                             Text("Create Metadata Table")
                         }
-                    } else {
-                        Row(modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp)) {
-                            Text(
-                                "${current.metadataTableName ?: "Metadata Table"}",
-                                style = MaterialTheme.typography.titleMedium,
-                                modifier = Modifier.weight(1f)
-                            )
-                            if (viewModel.canEditMetadata && jobEditable) {
-                                IconButton(
-                                    onClick = viewModel::openRemoveSamplesDialog,
-                                    modifier = Modifier.testTag("removeSamplesButton")
-                                ) {
-                                    Icon(Icons.Outlined.PersonRemove, contentDescription = "Remove samples")
-                                }
-                                IconButton(
-                                    onClick = viewModel::openShareDialog,
-                                    modifier = Modifier.testTag("shareMetadataTableButton")
-                                ) {
-                                    Icon(Icons.Outlined.Link, contentDescription = "Share table")
-                                }
-                            }
-                        }
-                        MetadataFieldsSection(
-                            metadataTableId = current.metadataTableId,
-                            columns = viewModel.metadataColumns,
-                            canEdit = viewModel.canEditMetadata && jobEditable,
-                            isLoading = viewModel.isLoadingMetadata,
-                            errorMessage = viewModel.metadataErrorMessage,
-                            onAddField = viewModel::openAddFieldDialog,
-                            onEditField = viewModel::openEditFieldDialog,
-                            onDeleteField = viewModel::deleteMetadataField,
-                            onColumnsChanged = viewModel::refreshMetadata,
-                            canEditStaffOnly = current.canEditStaffOnlyColumns
-                        )
-                        HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
-                        SamplePoolsSection(
-                            sampleCount = viewModel.metadataTableSampleCount,
-                            pools = viewModel.samplePools,
-                            canEdit = viewModel.canEditMetadata && jobEditable,
-                            isLoading = viewModel.isLoadingSamplePools,
-                            errorMessage = viewModel.samplePoolsErrorMessage,
-                            onAddPool = viewModel::openAddPoolDialog,
-                            onEditPool = viewModel::openEditPoolDialog,
-                            onDeletePool = viewModel::deletePool
-                        )
                     }
                     HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
                 }
+            }
+
+            if (current.metadataTableId != null) {
+                Row(modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp)) {
+                    Text(
+                        "${current.metadataTableName ?: "Metadata Table"}",
+                        style = MaterialTheme.typography.titleMedium,
+                        modifier = Modifier.weight(1f)
+                    )
+                    if (viewModel.canEditMetadata && jobEditable) {
+                        IconButton(
+                            onClick = viewModel::openRemoveSamplesDialog,
+                            modifier = Modifier.testTag("removeSamplesButton")
+                        ) {
+                            Icon(Icons.Outlined.PersonRemove, contentDescription = "Remove samples")
+                        }
+                        IconButton(
+                            onClick = viewModel::openShareDialog,
+                            modifier = Modifier.testTag("shareMetadataTableButton")
+                        ) {
+                            Icon(Icons.Outlined.Link, contentDescription = "Share table")
+                        }
+                    }
+                }
+                MetadataFieldsSection(
+                    metadataTableId = current.metadataTableId,
+                    columns = viewModel.metadataColumns,
+                    canEdit = viewModel.canEditMetadata && jobEditable,
+                    isLoading = viewModel.isLoadingMetadata,
+                    errorMessage = viewModel.metadataErrorMessage,
+                    onAddField = viewModel::openAddFieldDialog,
+                    onEditField = viewModel::openEditFieldDialog,
+                    onDeleteField = viewModel::deleteMetadataField,
+                    onColumnsChanged = viewModel::refreshMetadata,
+                    canEditStaffOnly = current.canEditStaffOnlyColumns
+                )
+                HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
+                SamplePoolsSection(
+                    sampleCount = viewModel.metadataTableSampleCount,
+                    pools = viewModel.samplePools,
+                    canEdit = viewModel.canEditMetadata && jobEditable,
+                    isLoading = viewModel.isLoadingSamplePools,
+                    errorMessage = viewModel.samplePoolsErrorMessage,
+                    onAddPool = viewModel::openAddPoolDialog,
+                    onEditPool = viewModel::openEditPoolDialog,
+                    onDeletePool = viewModel::deletePool
+                )
+                HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
             }
 
             val canSubmit = current.serverId != null && current.status == "draft"

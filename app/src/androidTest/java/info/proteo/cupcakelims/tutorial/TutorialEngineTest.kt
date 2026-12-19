@@ -99,22 +99,24 @@ class TutorialEngineTest {
     }
 
     @Test
-    fun loadsAllTwelveBundledTutorialsFromAssets() {
+    fun loadsAllBundledTutorialsFromAssets() {
         val tutorials = TutorialCatalog.loadBundled(context)
         assertEquals(
             listOf(
+                "find-your-way-around",
                 "run-a-session",
-                "use-a-reagent",
-                "project-and-job",
-                "template-reagents",
-                "author-a-protocol",
-                "bench-mode",
+                "active-timers",
                 "lab-annotations",
+                "rich-media-notes",
+                "author-a-protocol",
+                "template-reagents",
+                "use-a-reagent",
                 "manage-inventory",
+                "bench-mode",
                 "bench-mode-commands",
                 "explore-instruments",
-                "rich-media-notes",
-                "active-timers"
+                "project-and-job",
+                "describe-job-samples"
             ),
             tutorials.map { it.id }
         )
@@ -126,7 +128,10 @@ class TutorialEngineTest {
         val legacyContext = object : ContextWrapper(context) {
             override fun getFilesDir(): File = files
         }
-        val tutorials = TutorialCatalog.loadBundled(legacyContext)
+        val legacyOrder = listOf("run-a-session", "use-a-reagent", "project-and-job")
+        val tutorials = TutorialCatalog.loadBundled(legacyContext).sortedBy { tutorial ->
+            legacyOrder.indexOf(tutorial.id).takeIf { it >= 0 } ?: legacyOrder.size
+        }
         val first = tutorials[0]
         val second = tutorials[1]
         val reordered = first.copy(steps = first.steps.reversed())

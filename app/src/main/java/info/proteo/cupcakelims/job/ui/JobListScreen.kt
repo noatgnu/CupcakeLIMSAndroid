@@ -129,6 +129,9 @@ private fun JobRow(job: JobEntity, isSignedIn: Boolean, onClick: () -> Unit) {
         headlineContent = { Text(job.jobName?.takeIf { it.isNotBlank() } ?: "Untitled Job") },
         leadingContent = { Icon(Icons.Outlined.Assignment, contentDescription = null) },
         supportingContent = { Text(subtitle, color = MaterialTheme.colorScheme.secondary) },
-        modifier = Modifier.fillMaxWidth().clickable(onClick = onClick)
+        modifier = Modifier
+            .fillMaxWidth()
+            .tutorialAnchor("job.row.${job.clientId.lowercase()}")
+            .clickable(onClick = onClick)
     )
 }

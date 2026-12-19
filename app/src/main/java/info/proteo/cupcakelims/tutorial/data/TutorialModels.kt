@@ -51,10 +51,14 @@ data class TutorialStep(
     val body: String,
     val anchor: String?,
     val anchorOverrides: Map<String, String> = emptyMap(),
+    val bodyOverrides: Map<String, String> = emptyMap(),
     val completion: TutorialCompletion
 ) {
     val resolvedAnchor: String?
         get() = anchorOverrides["android"] ?: anchor
+
+    val resolvedBody: String
+        get() = bodyOverrides["android"] ?: body
 }
 
 data class TutorialDefinition(
@@ -63,8 +67,34 @@ data class TutorialDefinition(
     val title: String,
     val summary: String,
     val estimatedMinutes: Int,
-    val steps: List<TutorialStep>
-)
+    val steps: List<TutorialStep>,
+    val topic: String? = null
+) {
+    fun matchesSearch(query: String): Boolean {
+        val terms = query.split(Regex("\\s+")).filter { it.isNotEmpty() }
+        if (terms.isEmpty()) return true
+        val haystack = (listOf(title, summary, topic.orEmpty()) + steps.map { it.title }).joinToString(" ")
+        return terms.all { haystack.contains(it, ignoreCase = true) }
+    }
+}
+
+enum class TutorialStatus(val label: String) {
+    NotStarted("Not started"),
+    InProgress("In progress"),
+    Completed("Completed")
+}
+
+data class TutorialTopicGroup(val topic: String, val tutorials: List<TutorialDefinition>) {
+    companion object {
+        fun grouping(tutorials: List<TutorialDefinition>): List<TutorialTopicGroup> {
+            val grouped = LinkedHashMap<String, MutableList<TutorialDefinition>>()
+            for (tutorial in tutorials) {
+                grouped.getOrPut(tutorial.topic ?: "Other") { mutableListOf() }.add(tutorial)
+            }
+            return grouped.map { (topic, items) -> TutorialTopicGroup(topic, items) }
+        }
+    }
+}
 
 object TutorialCatalog {
     data class Index(val tutorials: List<String>, val seedVersion: Int, val seedSHA256: String)
@@ -106,7 +136,8 @@ object TutorialCatalog {
             title = title,
             summary = summary,
             estimatedMinutes = estimatedMinutes,
-            steps = steps
+            steps = steps,
+            topic = root["topic"]?.jsonPrimitive?.takeIf { it.isString }?.content
         )
     }
 
@@ -124,6 +155,9 @@ object TutorialCatalog {
         val overrides = obj["anchorOverrides"]?.jsonObject?.mapValues { (_, value) ->
             value.jsonPrimitive.content
         } ?: emptyMap()
+        val bodyOverrides = obj["bodyOverrides"]?.jsonObject?.mapValues { (_, value) ->
+            value.jsonPrimitive.content
+        } ?: emptyMap()
         val completionObj = obj["completion"]?.jsonObject
             ?: throw TutorialDecodeException("Missing required field: completion")
         return TutorialStep(
@@ -132,6 +166,7 @@ object TutorialCatalog {
             body = body,
             anchor = anchor,
             anchorOverrides = overrides,
+            bodyOverrides = bodyOverrides,
             completion = parseCompletion(completionObj)
         )
     }

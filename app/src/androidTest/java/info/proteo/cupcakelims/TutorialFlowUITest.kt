@@ -5,6 +5,7 @@ import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasSetTextAction
@@ -151,7 +152,7 @@ class TutorialFlowUITest {
         composeRule.captureManualScreenshot(
             lineup = "steps-tutorials",
             name = "tutorial-list",
-            caption = "Choose a guided tutorial from Settings."
+            caption = "Tutorials are grouped by topic, with each one's status and estimated time."
         )
         composeRule.onNodeWithTag("tutorialStartButton_run-a-session").await().performClick()
 
@@ -217,6 +218,7 @@ class TutorialFlowUITest {
         startTutorial("use-a-reagent")
 
         awaitStepTitle("Open storage")
+        dismissKeyboardIfOpen()
         composeRule.onNodeWithTag("tab.storage").await().performClick()
 
         awaitStepTitle("Open -20°C Freezer")
@@ -245,7 +247,7 @@ class TutorialFlowUITest {
 
         assertReturnedToStandalone(beforeCounts)
         openTutorialsFromSettings()
-        composeRule.onNodeWithTag("tutorialStatus_use-a-reagent").await().assertTextEquals("Completed")
+        assertTutorialCompleted("use-a-reagent")
     }
 
     @Test
@@ -254,7 +256,7 @@ class TutorialFlowUITest {
         assertEquals(NotebookCounts(1, 0, 0, 0, 0, 0), beforeCounts)
 
         openTutorialsFromSettings()
-        composeRule.onNodeWithTag("tutorialStartButton_project-and-job").await().performClick()
+        startTutorial("project-and-job")
 
         completeProjectAndJobSteps()
 
@@ -263,7 +265,7 @@ class TutorialFlowUITest {
 
         assertReturnedToStandalone(beforeCounts)
         openTutorialsFromSettings()
-        composeRule.onNodeWithTag("tutorialStatus_project-and-job").await().assertTextEquals("Completed")
+        assertTutorialCompleted("project-and-job")
     }
 
     @Test
@@ -272,7 +274,7 @@ class TutorialFlowUITest {
         assertEquals(NotebookCounts(1, 0, 0, 0, 0, 0), beforeCounts)
 
         openTutorialsFromSettings()
-        composeRule.onNodeWithTag("tutorialStartButton_template-reagents").await().performScrollTo().performClick()
+        startTutorial("template-reagents")
 
         awaitStepTitle("Open the Rab10 protocol")
         composeRule.onNodeWithTag("protocolListItem_$RAB10_PROTOCOL_ID").await().performClick()
@@ -549,6 +551,75 @@ class TutorialFlowUITest {
     }
 
     @Test
+    fun findYourWayAroundTutorialEndToEnd() {
+        val beforeCounts = captureStandaloneCounts()
+        assertEquals(NotebookCounts(1, 0, 0, 0, 0, 0), beforeCounts)
+
+        openTutorialsFromSettings()
+        startTutorial("find-your-way-around")
+
+        awaitStepTitle("Welcome to the practice notebook")
+        composeRule.onNodeWithTag("tutorialNextButton").await().performClick()
+
+        awaitStepTitle("Open Sessions")
+        dismissKeyboardIfOpen()
+        composeRule.onNodeWithTag("tab.sessions").await().performClick()
+
+        awaitStepTitle("Open storage")
+        composeRule.onNodeWithTag("tab.storage").await().performClick()
+
+        awaitStepTitle("Open Jobs")
+        composeRule.onNodeWithTag("tab.jobs").await().performClick()
+
+        awaitStepTitle("Back to Protocols")
+        composeRule.onNodeWithTag("tab.protocols").await().performClick()
+
+        awaitStepTitle("Settings and Help")
+        composeRule.onNodeWithTag("tutorialNextButton").await().performClick()
+
+        composeRule.onNodeWithTag("tutorialCompleteTitle").await().assertIsDisplayed()
+        composeRule.onNodeWithTag("tutorialFinishBackToNotebookButton").await().performClick()
+
+        assertReturnedToStandalone(beforeCounts)
+        openTutorialsFromSettings()
+        assertTutorialCompleted("find-your-way-around")
+    }
+
+    @Test
+    fun describeJobSamplesTutorialEndToEnd() {
+        val beforeCounts = captureStandaloneCounts()
+        assertEquals(NotebookCounts(1, 0, 0, 0, 0, 0), beforeCounts)
+
+        openTutorialsFromSettings()
+        startTutorial("describe-job-samples")
+
+        awaitStepTitle("Open Jobs")
+        dismissKeyboardIfOpen()
+        composeRule.onNodeWithTag("tab.jobs").await().performClick()
+
+        awaitStepTitle("Open QC Metadata Review")
+        composeRule.onNodeWithTag("job.row.$SEEDED_JOB_ID").await().performClick()
+
+        awaitStepTitle("Fill in the organism")
+        val organismRow = hasText(ORGANISM_COLUMN) and !hasTestTag("tutorialStepBody") and !hasTestTag("tutorialStepTitle")
+        composeRule.onNode(hasScrollAction() and hasAnyDescendant(organismRow)).await().performScrollToNode(organismRow)
+        composeRule.onNode(organismRow).await().performClick()
+        composeRule.onNode(hasSetTextAction() and hasText("Value")).await().performTextInput("Homo sapiens")
+        dismissKeyboardIfOpen()
+        composeRule.onNodeWithText("Save").await().performClick()
+
+        awaitStepTitle("Favourites and SDRF export")
+        composeRule.onNodeWithTag("tutorialNextButton").await().performClick()
+
+        composeRule.onNodeWithTag("tutorialCompleteTitle").await().assertIsDisplayed()
+        composeRule.onNodeWithTag("tutorialFinishBackToNotebookButton").await().performClick()
+
+        assertReturnedToStandalone(beforeCounts)
+        openTutorialsFromSettings()
+        assertTutorialCompleted("describe-job-samples")
+    }
+
+    @Test
     fun exploreInstrumentsTutorialEndToEnd() {
         val beforeCounts = captureStandaloneCounts()
         assertEquals(NotebookCounts(1, 0, 0, 0, 0, 0), beforeCounts)
@@ -672,12 +743,40 @@ class TutorialFlowUITest {
     }
 
     @Test
+    fun tutorialListSearchesAndFiltersByStatus() {
+        openTutorialsFromSettings()
+        composeRule.onNodeWithText("SESSIONS").await()
+
+        composeRule.onNodeWithTag("tutorialSearchField").await().performTextInput("molarity")
+        composeRule.onNodeWithTag("tutorialRow_lab-annotations").await()
+        composeRule.waitUntil(15_000) {
+            composeRule.onAllNodesWithTag("tutorialRow_run-a-session").fetchSemanticsNodes().isEmpty()
+        }
+        composeRule.onNodeWithText("PROTOCOLS").assertDoesNotExist()
+        dismissKeyboardIfOpen()
+        composeRule.captureManualScreenshot(
+            lineup = "steps-tutorials",
+            name = "tutorial-search",
+            caption = "Search tutorials narrows the list to matching tutorials."
+        )
+
+        composeRule.onNodeWithTag("tutorialStatusFilter_Completed").await().performClick()
+        composeRule.onNodeWithTag("tutorialNoMatches").await()
+        composeRule.onNodeWithTag("tutorialStatusFilter_NotStarted").await().performClick()
+        composeRule.onNodeWithTag("tutorialRow_lab-annotations").await()
+
+        composeRule.onNodeWithContentDescription("Clear search").await().performClick()
+        composeRule.onNodeWithTag("tutorialStatusFilter_all").await().performClick()
+        composeRule.onNodeWithTag("tutorialStartButton_run-a-session").await()
+    }
+
+    @Test
     fun keepExploringKeepsTutorialBannerVisible() {
         val beforeCounts = captureStandaloneCounts()
         assertEquals(NotebookCounts(1, 0, 0, 0, 0, 0), beforeCounts)
 
         openTutorialsFromSettings()
-        composeRule.onNodeWithTag("tutorialStartButton_project-and-job").await().performClick()
+        startTutorial("project-and-job")
 
         completeProjectAndJobSteps()
 
@@ -837,6 +936,8 @@ class TutorialFlowUITest {
         private const val LB_BROTH_REAGENT_ID = "22222222-0001-4000-8000-000000000001"
         private const val SEEDED_TEXT_ANNOTATION_ID = "33333333-0001-4000-8000-000000000001"
         private const val SEEDED_PROJECT_ID = "44444444-0000-4000-8000-000000000001"
+        private const val SEEDED_JOB_ID = "55555555-0000-4000-8000-000000000001"
+        private const val ORGANISM_COLUMN = "characteristics[organism]"
         private const val SEEDED_PROJECT_NAME = "Rab10 Structural Studies"
         private const val PHOSPHORYLATION_SECTION_ID = "11111111-0001-4000-8000-000000000002"
         private const val PHOSPHORYLATION_STEP1_ID = "11111111-0002-4000-8000-000000020001"
