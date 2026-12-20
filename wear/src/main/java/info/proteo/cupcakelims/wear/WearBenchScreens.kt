@@ -21,7 +21,9 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
@@ -49,6 +51,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -476,7 +480,8 @@ private fun WearBenchStepScreen(
                     val remaining = step.timer?.remainingSeconds(nowMs) ?: (step.presetDurationSeconds ?: 0)
                     val isRunning = step.timer?.started == true
                     Card(
-                        onClick = { onToggleTimer(step) },
+                        onClick = {},
+                        enabled = false,
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Column(
@@ -488,7 +493,19 @@ private fun WearBenchStepScreen(
                                 text = formatTimerDuration(remaining),
                                 fontSize = 24.sp,
                                 fontWeight = FontWeight.Bold,
-                                color = if (isRunning) Color(0xFF34C759) else Color.White
+                                color = if (isRunning) Color(0xFF34C759) else Color.White,
+                                modifier = Modifier.semantics {
+                                    contentDescription = if (isRunning) {
+                                        "Timer running, ${formatTimerDuration(remaining)} remaining"
+                                    } else {
+                                        "Timer paused, ${formatTimerDuration(remaining)} remaining"
+                                    }
+                                }
+                            )
+                            Text(
+                                text = if (isRunning) "Running" else "Paused",
+                                style = MaterialTheme.typography.caption3,
+                                color = if (isRunning) Color(0xFF34C759) else Color(0xFFB0B0B0)
                             )
                             Row(
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -504,13 +521,13 @@ private fun WearBenchStepScreen(
                                 )
                                 Button(
                                     onClick = { onResetTimer(step) },
-                                    modifier = Modifier.size(34.dp),
+                                    modifier = Modifier.size(48.dp),
                                     colors = ButtonDefaults.secondaryButtonColors()
                                 ) {
                                     Icon(
                                         imageVector = Icons.Outlined.Refresh,
-                                        contentDescription = "Reset",
-                                        modifier = Modifier.size(16.dp)
+                                        contentDescription = "Reset timer",
+                                        modifier = Modifier.size(20.dp)
                                     )
                                 }
                             }
@@ -556,7 +573,7 @@ private fun WearBenchStepScreen(
                         onClick = { onSelectStep(activeIndex - 1) },
                         enabled = activeIndex > 0,
                         colors = ButtonDefaults.secondaryButtonColors(),
-                        modifier = Modifier.size(40.dp)
+                        modifier = Modifier.size(48.dp)
                     ) {
                         Icon(Icons.AutoMirrored.Outlined.KeyboardArrowLeft, contentDescription = "Previous step")
                     }
@@ -564,7 +581,7 @@ private fun WearBenchStepScreen(
                         onClick = { onSelectStep(activeIndex + 1) },
                         enabled = activeIndex < session.steps.lastIndex,
                         colors = ButtonDefaults.secondaryButtonColors(),
-                        modifier = Modifier.size(40.dp)
+                        modifier = Modifier.size(48.dp)
                     ) {
                         Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, contentDescription = "Next step")
                     }
@@ -688,10 +705,15 @@ private fun WearVoiceMemoScreen(
         }
     }
 
-    Scaffold(timeText = { TimeText() }) {
+    val scrollState = rememberScrollState()
+    Scaffold(
+        timeText = { TimeText() },
+        positionIndicator = { PositionIndicator(scrollState = scrollState) }
+    ) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
+                .verticalScroll(scrollState)
                 .padding(horizontal = 14.dp, vertical = 28.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center
@@ -727,7 +749,10 @@ private fun WearVoiceMemoScreen(
                             onSaveRecording(activeActionId, recorded.first, recorded.second)
                         }
                     },
-                    colors = ChipDefaults.chipColors(backgroundColor = Color(0xFFFF453A)),
+                    colors = ChipDefaults.chipColors(
+                        backgroundColor = Color(0xFFFF453A),
+                        contentColor = Color.Black
+                    ),
                     label = { Text("Stop & Queue") }
                 )
             } else {

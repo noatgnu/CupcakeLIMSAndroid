@@ -57,6 +57,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
@@ -281,7 +285,11 @@ fun BackupSettingsScreen(
                     modifier = Modifier.padding(16.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Text("Encrypted Backup Export", style = MaterialTheme.typography.titleMedium)
+                    Text(
+                        "Encrypted Backup Export",
+                        style = MaterialTheme.typography.titleMedium,
+                        modifier = Modifier.semantics { heading() }
+                    )
                     Text("Active notebook: $activeTitle", style = MaterialTheme.typography.bodyMedium)
                     Text(
                         "Last verified backup: " + (lastVerifiedMillis?.let {
@@ -323,7 +331,11 @@ fun BackupSettingsScreen(
                     modifier = Modifier.padding(16.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Text("Restore Encrypted Backup", style = MaterialTheme.typography.titleMedium)
+                    Text(
+                        "Restore Encrypted Backup",
+                        style = MaterialTheme.typography.titleMedium,
+                        modifier = Modifier.semantics { heading() }
+                    )
                     Text(
                         "Restore a .cupcakebackup file as a separate offline notebook on this device without modifying existing notebooks or sending anything to a server.",
                         style = MaterialTheme.typography.bodySmall,
@@ -362,14 +374,19 @@ fun BackupSettingsScreen(
                         Text(
                             (restoreState as BackupRestoreUiState.Failed).message,
                             color = MaterialTheme.colorScheme.error,
-                            style = MaterialTheme.typography.bodySmall
+                            style = MaterialTheme.typography.bodySmall,
+                            modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
                         )
                     }
                 }
             }
 
             if (restoredNotebooks.isNotEmpty()) {
-                Text("Saved Restored Notebooks", style = MaterialTheme.typography.titleMedium)
+                Text(
+                    "Saved Restored Notebooks",
+                    style = MaterialTheme.typography.titleMedium,
+                    modifier = Modifier.semantics { heading() }
+                )
                 restoredNotebooks.forEach { notebook ->
                     val isActive = (activeContext as? ActiveContext.Restored)?.notebook?.id == notebook.id
                     Card(modifier = Modifier.fillMaxWidth()) {

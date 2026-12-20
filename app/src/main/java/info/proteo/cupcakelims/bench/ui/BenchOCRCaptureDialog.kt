@@ -100,6 +100,10 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntOffset
@@ -1037,10 +1041,46 @@ private fun BenchAndroidROIOverlay(
             val widthDp = with(density) { (roi.width * containerW).toFloat().toDp() }
             val heightDp = with(density) { (roi.height * containerH).toFloat().toDp() }
 
+            val roiLabel = roi.label.ifEmpty { "ROI ${idx + 1}" }
             Box(
                 modifier = Modifier
                     .offset { IntOffset(leftPx, topPx) }
-                    .size(width = widthDp.coerceAtLeast(32.dp), height = heightDp.coerceAtLeast(28.dp))
+                    .size(width = widthDp.coerceAtLeast(48.dp), height = heightDp.coerceAtLeast(48.dp))
+                    .semantics {
+                        contentDescription = "$roiLabel region"
+                        customActions = listOf(
+                            CustomAccessibilityAction("Move up") {
+                                onSelect(roi.id)
+                                onUpdate(idx, roi.copy(y = roi.y - 0.05))
+                                true
+                            },
+                            CustomAccessibilityAction("Move down") {
+                                onSelect(roi.id)
+                                onUpdate(idx, roi.copy(y = roi.y + 0.05))
+                                true
+                            },
+                            CustomAccessibilityAction("Move left") {
+                                onSelect(roi.id)
+                                onUpdate(idx, roi.copy(x = roi.x - 0.05))
+                                true
+                            },
+                            CustomAccessibilityAction("Move right") {
+                                onSelect(roi.id)
+                                onUpdate(idx, roi.copy(x = roi.x + 0.05))
+                                true
+                            },
+                            CustomAccessibilityAction("Increase size") {
+                                onSelect(roi.id)
+                                onUpdate(idx, roi.copy(width = roi.width + 0.05, height = roi.height + 0.05))
+                                true
+                            },
+                            CustomAccessibilityAction("Decrease size") {
+                                onSelect(roi.id)
+                                onUpdate(idx, roi.copy(width = roi.width - 0.05, height = roi.height - 0.05))
+                                true
+                            }
+                        )
+                    }
                     .pointerInput(roi.id, rois) {
                         detectDragGestures { change, dragAmount ->
                             change.consume()
@@ -1057,7 +1097,7 @@ private fun BenchAndroidROIOverlay(
                     modifier = Modifier.padding(4.dp).align(Alignment.TopStart)
                 ) {
                     Text(
-                        roi.label.ifEmpty { "ROI ${idx + 1}" },
+                        roiLabel,
                         color = Color.Black,
                         style = MaterialTheme.typography.labelSmall,
                         fontWeight = FontWeight.Bold,
@@ -1066,10 +1106,11 @@ private fun BenchAndroidROIOverlay(
                 }
 
                 Box(
+                    contentAlignment = Alignment.Center,
                     modifier = Modifier
-                        .size(20.dp)
+                        .size(48.dp)
                         .align(Alignment.BottomEnd)
-                        .background(color, CircleShape)
+                        .semantics { contentDescription = "Resize $roiLabel" }
                         .pointerInput("resize_${roi.id}", rois) {
                             detectDragGestures { change, dragAmount ->
                                 change.consume()
@@ -1079,7 +1120,13 @@ private fun BenchAndroidROIOverlay(
                                 onUpdate(idx, roi.copy(width = roi.width + dw, height = roi.height + dh))
                             }
                         }
-                )
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(20.dp)
+                            .background(color, CircleShape)
+                    )
+                }
             }
         }
     }
