@@ -134,6 +134,7 @@ dependencies {
     implementation(libs.androidx.camera.video)
     implementation(libs.androidx.camera.view)
     implementation(libs.commons.compress)
+    implementation(libs.guava.android)
     implementation(libs.mediapipe.tasks.genai)
     implementation(files("libs/sherpa-onnx-static-link-onnxruntime-2.0.3.aar"))
 
@@ -145,6 +146,7 @@ dependencies {
 
     androidTestImplementation(platform(libs.androidx.compose.bom))
     androidTestImplementation(libs.androidx.compose.ui.test.junit4)
+    androidTestImplementation(libs.androidx.compose.ui.test.junit4.accessibility)
     androidTestImplementation(libs.androidx.espresso.core)
     androidTestImplementation(libs.androidx.uiautomator)
     androidTestImplementation(libs.androidx.junit)

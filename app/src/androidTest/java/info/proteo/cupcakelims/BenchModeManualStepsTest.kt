@@ -3,6 +3,7 @@ package info.proteo.cupcakelims
 import android.graphics.Bitmap
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasText
@@ -11,6 +12,7 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
@@ -367,18 +369,51 @@ class BenchModeManualStepsTest {
             }
         }
 
-        composeRule.onNode(hasText("HEp-3 Dormancy Run 1", substring = true)).assertExistsWithWait(25_000)
-        composeRule.onNode(hasText("HEp-3 Dormancy Run 1", substring = true)).performClick()
+        composeRule.waitUntil(25_000) {
+            composeRule.onAllNodesWithText("HEp-3 Dormancy Run 1", substring = true).fetchSemanticsNodes().isNotEmpty()
+        }
+        val sessionCount = composeRule.onAllNodesWithText("HEp-3 Dormancy Run 1", substring = true).fetchSemanticsNodes().size
+        var openedSessionWithSteps = false
+        for (index in 0 until sessionCount) {
+            composeRule.onAllNodesWithText("HEp-3 Dormancy Run 1", substring = true)[index].performClick()
+            openedSessionWithSteps = runCatching {
+                composeRule.waitUntil(5_000) {
+                    composeRule.onAllNodesWithText("Resuspend pellet", substring = true).fetchSemanticsNodes().isNotEmpty()
+                }
+            }.isSuccess
+            if (openedSessionWithSteps) break
+            composeRule.onNodeWithContentDescription("Back").performClick()
+            composeRule.waitUntil(5_000) {
+                composeRule.onAllNodesWithText("HEp-3 Dormancy Run 1", substring = true).fetchSemanticsNodes().size == sessionCount
+            }
+        }
+        assert(openedSessionWithSteps) { "One HEp-3 Dormancy Run 1 session should have the protocol attached" }
 
+        runCatching {
+            composeRule.waitUntil(5_000) { composeRule.onAllNodesWithText("Not Now").fetchSemanticsNodes().isNotEmpty() }
+        }
+        if (composeRule.onAllNodesWithText("Not Now").fetchSemanticsNodes().isNotEmpty()) {
+            composeRule.onNodeWithText("Not Now").performClick()
+            composeRule.waitUntil(5_000) { composeRule.onAllNodesWithText("Not Now").fetchSemanticsNodes().isEmpty() }
+        }
         composeRule.onNodeWithContentDescription("More options").assertExistsWithWait()
         composeRule.onNodeWithContentDescription("More options").performClick()
-        composeRule.onNodeWithTag("pinSessionToWearButton").assertExistsWithWait()
-        composeRule.onNodeWithTag("pinSessionToWearButton").performClick()
+        composeRule.onNodeWithTag("openSessionFoldersButton").assertExistsWithWait()
         composeRule.waitForIdle()
         Thread.sleep(400)
+        captureWindowScreenshotWithPopups("steps-android", "session-08-overflow")
+        UiDevice.getInstance(InstrumentationRegistry.getInstrumentation()).pressBack()
+        composeRule.waitUntil(5_000) {
+            composeRule.onAllNodesWithTag("openSessionFoldersButton").fetchSemanticsNodes().isEmpty()
+        }
+        composeRule.waitForIdle()
 
-        composeRule.onNodeWithContentDescription("More options").performClick()
-        composeRule.onNode(hasText("Pinned to Wear OS Watch", substring = true)).assertExistsWithWait()
+        composeRule.onNodeWithTag("sessionViewOptionsButton").assertExistsWithWait()
+        composeRule.onNodeWithTag("sessionViewOptionsButton").performClick()
+        composeRule.onNodeWithTag("pinSessionToWearToggle").assertExistsWithWait()
+        composeRule.onNodeWithTag("pinSessionToWearToggle").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("pinSessionToWearToggle").assertIsOn()
         Thread.sleep(400)
         composeRule.waitForIdle()
         captureWindowScreenshotWithPopups("steps-android", "bench-13-wear-pin-android")

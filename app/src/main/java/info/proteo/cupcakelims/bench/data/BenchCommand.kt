@@ -16,6 +16,7 @@ enum class BenchEarconKind {
     CAPTURED,
     CONFIRM_NEEDED,
     ERROR,
+    TIMER_WARNING,
     TIMER_DONE
 }
 

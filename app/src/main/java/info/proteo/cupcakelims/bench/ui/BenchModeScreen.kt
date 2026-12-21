@@ -30,14 +30,19 @@ import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.outlined.VolumeOff
 import androidx.compose.material.icons.automirrored.outlined.VolumeUp
+import androidx.compose.material.icons.outlined.Alarm
 import androidx.compose.material.icons.outlined.Bluetooth
 import androidx.compose.material.icons.outlined.CameraAlt
 import androidx.compose.material.icons.outlined.Check
+import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.DocumentScanner
+import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material.icons.outlined.Mic
 import androidx.compose.material.icons.outlined.QrCodeScanner
 import androidx.compose.material.icons.outlined.Stop
+import androidx.compose.material.icons.outlined.Timer
+import androidx.compose.material.icons.outlined.WarningAmber
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -97,7 +102,9 @@ import androidx.window.core.layout.WindowWidthSizeClass
 import info.proteo.cupcakelims.bench.data.BenchBLEConnectionState
 import info.proteo.cupcakelims.bench.data.BenchBLEReading
 import info.proteo.cupcakelims.bench.data.BenchCommandTrigger
+import info.proteo.cupcakelims.bench.data.BenchEarconKind
 import info.proteo.cupcakelims.bench.data.BenchFeedbackVerbosity
+import info.proteo.cupcakelims.bench.data.BenchVisualCue
 import info.proteo.cupcakelims.bench.data.BenchWakeWordSensitivity
 import info.proteo.cupcakelims.session.ui.StepTimerRow
 import info.proteo.cupcakelims.storage.data.CupcakeQRLabelSpec
@@ -144,6 +151,23 @@ fun BenchModeScreen(
     val pendingBenchModeInterruption by viewModel.pendingBenchModeInterruption.collectAsState()
     val bleConnectionState by viewModel.bleController.connectionState.collectAsState()
     val bleLatestReadings by viewModel.bleController.latestReadings.collectAsState()
+    val lastCue by viewModel.audioFeedback.lastCue.collectAsState()
+    val hapticsEnabled by viewModel.hapticsEnabled.collectAsState()
+    val cueIdAtEntry = remember { viewModel.audioFeedback.lastCue.value?.id }
+    var visualCue by remember { mutableStateOf<BenchVisualCue?>(null) }
+    LaunchedEffect(lastCue) {
+        val cue = lastCue ?: return@LaunchedEffect
+        if (cue.id == cueIdAtEntry) return@LaunchedEffect
+        BenchVisualCue.raisedBy(cue, viewModel.statusBanner)?.let { visualCue = it }
+    }
+    LaunchedEffect(viewModel.statusBanner) {
+        val current = visualCue ?: return@LaunchedEffect
+        if (!current.survivesStatusChange(viewModel.statusBanner)) {
+            visualCue = null
+        }
+    }
+    val screenReaderAnnouncement by viewModel.audioFeedback.screenReaderAnnouncement.collectAsState()
+    val isScreenReaderActive = remember { viewModel.audioFeedback.isScreenReaderActive }
 
     TutorialScreenEffect("benchMode:${sessionClientId.lowercase()}")
 
@@ -302,6 +326,14 @@ fun BenchModeScreen(
                                     }
                                 )
                             }
+                            DropdownMenuItem(
+                                text = { Text("Haptic Feedback") },
+                                trailingIcon = {
+                                    Checkbox(checked = hapticsEnabled, onCheckedChange = null)
+                                },
+                                onClick = { viewModel.setHapticsEnabled(!hapticsEnabled) },
+                                modifier = Modifier.testTag("benchMenuHapticsToggle")
+                            )
                             HorizontalDivider()
                             DropdownMenuItem(
                                 text = {
@@ -426,6 +458,9 @@ fun BenchModeScreen(
         }
     ) { padding ->
         Column(modifier = Modifier.fillMaxSize().padding(padding)) {
+            if (isScreenReaderActive && viewModel.ocrCaptureMode == null) {
+                BenchScreenReaderAnnouncer(screenReaderAnnouncement)
+            }
             if (currentEntry != null) {
                 val step = currentEntry.step
                 val renderedInstructions = remember(step.stepDescription, viewModel.currentStepReagents) {
@@ -448,6 +483,14 @@ fun BenchModeScreen(
                                     onPrevious = { viewModel.goToPreviousStep() },
                                     onNext = { viewModel.goToNextStep() }
                                 )
+                            }
+                            visualCue?.let { cue ->
+                                item {
+                                    BenchVisualCueBanner(
+                                        cue = cue,
+                                        onDismiss = { visualCue = null }
+                                    )
+                                }
                             }
                             item {
                                 BenchInstructionsCard(
@@ -581,6 +624,14 @@ fun BenchModeScreen(
                                 onPrevious = { viewModel.goToPreviousStep() },
                                 onNext = { viewModel.goToNextStep() }
                             )
+                        }
+                        visualCue?.let { cue ->
+                            item {
+                                BenchVisualCueBanner(
+                                    cue = cue,
+                                    onDismiss = { visualCue = null }
+                                )
+                            }
                         }
                         item {
                             BenchInstructionsCard(
@@ -813,7 +864,8 @@ fun BenchModeScreen(
             initialPreset = viewModel.ocrCapturePreset,
             quality = ocrCaptureQuality,
             onQualityChange = { viewModel.setOCRCaptureQuality(it) },
-            onSpeak = { text -> viewModel.audioFeedback.speak(text, viewModel.verbosity) },
+            screenReaderAnnouncement = screenReaderAnnouncement.takeIf { isScreenReaderActive },
+            onSpeak = { text -> viewModel.audioFeedback.speak(text, viewModel.verbosity, announceWhenScreenReaderActive = true) },
             onSaveStatic = { noteText, proofJpeg, _ ->
                 viewModel.onOCRStaticSaved(noteText, proofJpeg)
             },
@@ -937,6 +989,116 @@ fun BenchModeScreen(
                 }
             }
         )
+    }
+}
+
+@Composable
+private fun BenchVisualCueBanner(
+    cue: BenchVisualCue,
+    onDismiss: () -> Unit
+) {
+    val kind = cue.kind
+    val message = cue.message
+    val title: String
+    val icon: androidx.compose.ui.graphics.vector.ImageVector
+    val backgroundColor: Color
+    val contentColor: Color
+    val borderColor: Color
+    when (kind) {
+        BenchEarconKind.TIMER_DONE -> {
+            title = "TIMER COMPLETE"
+            icon = Icons.Outlined.Alarm
+            backgroundColor = Color(0xFF004B9A)
+            contentColor = Color.White
+            borderColor = Color(0xFF003373)
+        }
+        BenchEarconKind.CAPTURED -> {
+            title = "CAPTURED"
+            icon = Icons.Outlined.CheckCircle
+            backgroundColor = Color(0xFF1B5E20)
+            contentColor = Color.White
+            borderColor = Color(0xFF124517)
+        }
+        BenchEarconKind.CONFIRM_NEEDED -> {
+            title = "CONFIRMATION NEEDED"
+            icon = Icons.Outlined.WarningAmber
+            backgroundColor = Color(0xFFFFF3CD)
+            contentColor = Color(0xFF4A3200)
+            borderColor = Color(0xFF8A5A00)
+        }
+        BenchEarconKind.TIMER_WARNING -> {
+            title = "TIMER"
+            icon = Icons.Outlined.Timer
+            backgroundColor = Color(0xFF004B9A)
+            contentColor = Color.White
+            borderColor = Color(0xFF003373)
+        }
+        BenchEarconKind.ERROR -> {
+            title = "ERROR"
+            icon = Icons.Outlined.ErrorOutline
+            backgroundColor = Color(0xFFB71C1C)
+            contentColor = Color.White
+            borderColor = Color(0xFF7F1212)
+        }
+        BenchEarconKind.LISTENING -> {
+            title = "LISTENING"
+            icon = Icons.Outlined.Mic
+            backgroundColor = Color(0xFFB71C1C)
+            contentColor = Color.White
+            borderColor = Color(0xFF7F1212)
+        }
+    }
+
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("benchVisualCueBanner_${kind.name}"),
+        shape = RoundedCornerShape(10.dp),
+        color = backgroundColor,
+        border = BorderStroke(1.5.dp, borderColor)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = contentColor
+            )
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = contentColor
+                )
+                Text(
+                    text = message,
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.Medium,
+                    color = contentColor
+                )
+            }
+            if (cue.isDismissible) {
+                IconButton(
+                    onClick = onDismiss,
+                    modifier = Modifier.testTag("benchDismissVisualCueButton")
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.Close,
+                        contentDescription = "Dismiss alert banner",
+                        tint = contentColor
+                    )
+                }
+            }
+        }
     }
 }
 

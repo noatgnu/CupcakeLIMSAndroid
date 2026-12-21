@@ -161,6 +161,7 @@ fun BenchOCRCaptureDialog(
     initialPreset: BenchOCRInstrumentPreset = BenchOCRInstrumentPreset.GENERAL,
     quality: BenchOCRCaptureQuality = BenchOCRCaptureQuality.MAXIMUM,
     onQualityChange: (BenchOCRCaptureQuality) -> Unit = {},
+    screenReaderAnnouncement: Pair<Long, String>? = null,
     onSpeak: (String) -> Unit,
     onSaveStatic: (noteText: String, proofJpeg: ByteArray?, readings: List<BenchOCRReading>) -> Unit,
     onSaveStream: (videoBytes: ByteArray, fileExtension: String, vtt: String) -> Unit,
@@ -502,6 +503,11 @@ fun BenchOCRCaptureDialog(
                         }
                     }
                 )
+            },
+            bottomBar = {
+                if (screenReaderAnnouncement != null) {
+                    BenchScreenReaderAnnouncer(screenReaderAnnouncement)
+                }
             }
         ) { padding ->
             Column(

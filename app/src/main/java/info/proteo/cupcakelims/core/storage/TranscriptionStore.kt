@@ -36,6 +36,7 @@ class TranscriptionStore @Inject constructor(
         val WAKE_WORD_SENSITIVITY = stringPreferencesKey("bench_wake_word_sensitivity")
         val OCR_CAPTURE_QUALITY = stringPreferencesKey("bench_ocr_capture_quality")
         val BENCH_SLM_ENABLED = booleanPreferencesKey("bench_slm_enabled")
+        val BENCH_HAPTICS_ENABLED = booleanPreferencesKey("bench_haptics_enabled")
         val BENCH_SLM_MODEL_PATH = stringPreferencesKey("bench_slm_model_path")
         fun overrideEnabled(instanceId: String) = booleanPreferencesKey("engine_override_enabled_$instanceId")
         fun instanceEngine(instanceId: String) = stringPreferencesKey("engine_override_$instanceId")
@@ -102,6 +103,13 @@ class TranscriptionStore @Inject constructor(
 
     suspend fun setWakeWordEnabled(enabled: Boolean) {
         context.transcriptionDataStore.edit { it[Keys.WAKE_WORD_ENABLED] = enabled }
+    }
+
+    val benchHapticsEnabled: Flow<Boolean> =
+        context.transcriptionDataStore.data.map { it[Keys.BENCH_HAPTICS_ENABLED] ?: true }
+
+    suspend fun setBenchHapticsEnabled(enabled: Boolean) {
+        context.transcriptionDataStore.edit { it[Keys.BENCH_HAPTICS_ENABLED] = enabled }
     }
 
     val wakeWordPhrase: Flow<String> =

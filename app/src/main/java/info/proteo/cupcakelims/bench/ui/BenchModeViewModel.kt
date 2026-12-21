@@ -33,9 +33,11 @@ import info.proteo.cupcakelims.bench.data.BenchOCRCaptureQuality
 import info.proteo.cupcakelims.bench.data.BenchOCRInstrumentPreset
 import info.proteo.cupcakelims.bench.data.BenchOntologyCandidate
 import info.proteo.cupcakelims.bench.data.BenchReagentCandidate
+import info.proteo.cupcakelims.bench.data.BenchRunningTimerSnapshot
 import info.proteo.cupcakelims.bench.data.BenchSLMContext
 import info.proteo.cupcakelims.bench.data.BenchSLMEngine
 import info.proteo.cupcakelims.bench.data.BenchSLMNarrationExtractor
+import info.proteo.cupcakelims.bench.data.BenchTimerMilestoneTracker
 import info.proteo.cupcakelims.bench.data.BenchWakeWordEngine
 import info.proteo.cupcakelims.bench.data.BenchWakeWordModelStore
 import info.proteo.cupcakelims.bench.data.BenchWakeWordSensitivity
@@ -60,6 +62,7 @@ import info.proteo.cupcakelims.session.data.SessionRepository
 import info.proteo.cupcakelims.session.data.StepAnnotationEntity
 import info.proteo.cupcakelims.session.data.TimeKeeperEntity
 import info.proteo.cupcakelims.session.data.WebVTTFormatter
+import info.proteo.cupcakelims.session.ui.remainingSeconds
 import info.proteo.cupcakelims.storage.data.BenchScanSuggestionCalculator
 import info.proteo.cupcakelims.storage.data.BenchStepReagentInput
 import info.proteo.cupcakelims.storage.data.CupcakeBenchAction
@@ -395,6 +398,9 @@ class BenchModeViewModel @AssistedInject constructor(
     val wakeWordEnabled: StateFlow<Boolean> = transcriptionStore.wakeWordEnabled
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
 
+    val hapticsEnabled: StateFlow<Boolean> = transcriptionStore.benchHapticsEnabled
+        .stateIn(viewModelScope, SharingStarted.Eagerly, true)
+
     val wakeWordPhrase: StateFlow<String> = transcriptionStore.wakeWordPhrase
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), BenchWakeWordModelStore.DEFAULT_PHRASE)
 
@@ -414,10 +420,15 @@ class BenchModeViewModel @AssistedInject constructor(
     private var lastAddedNoteClientId: String? = null
     private var isBenchActive = false
     private var resumeWakeWordJob: Job? = null
+    private var timerMilestoneJob: Job? = null
+    private val timerMilestoneTracker = BenchTimerMilestoneTracker()
     private var activeWakeConfig: Pair<String, BenchWakeWordSensitivity>? = null
 
     init {
         audioFeedback.ensureInitialized()
+        viewModelScope.launch {
+            hapticsEnabled.collect { audioFeedback.hapticsEnabled = it }
+        }
         valuesTargetClientId = sessionNotesRepository.benchValuesTarget(instanceRepository.currentContext().instanceIdOrNull(), sessionClientId)
         viewModelScope.launch {
             val instanceId = activeContext.first().instanceIdOrNull()
@@ -458,11 +469,15 @@ class BenchModeViewModel @AssistedInject constructor(
     fun setBenchActive(active: Boolean) {
         isBenchActive = active
         if (!active) {
+            timerMilestoneJob?.cancel()
+            timerMilestoneJob = null
+            timerMilestoneTracker.reset()
             resumeWakeWordJob?.cancel()
             resumeWakeWordJob = null
             wakeWordEngine.stop()
             activeWakeConfig = null
         } else {
+            startTimerMilestoneMonitor()
             syncWakeWordState(
                 WakeCoordinatorState(
                     enabled = wakeWordEnabled.value,
@@ -473,6 +488,45 @@ class BenchModeViewModel @AssistedInject constructor(
                 )
             )
         }
+    }
+
+    private fun startTimerMilestoneMonitor() {
+        timerMilestoneJob?.cancel()
+        timerMilestoneJob = viewModelScope.launch {
+            while (isBenchActive) {
+                evaluateRunningTimerMilestones()
+                delay(1000L)
+            }
+        }
+    }
+
+    private fun evaluateRunningTimerMilestones() {
+        val nowMillis = System.currentTimeMillis()
+        val stepsList = orderedSteps.value
+        val runningSnapshots = timeKeepers.value.values.mapNotNull { tk ->
+            if (!tk.started || tk.startTime.isNullOrBlank()) return@mapNotNull null
+            val remaining = remainingSeconds(tk, nowMillis)
+            val stepIdx = tk.stepClientId?.let { id -> stepsList.indexOfFirst { it.step.clientId == id } } ?: -1
+            val stepLabel = if (stepIdx >= 0) "Step ${stepIdx + 1}" else "active step"
+            BenchRunningTimerSnapshot(
+                id = tk.clientId,
+                stepLabel = stepLabel,
+                runSignature = "${tk.startTime}#${tk.currentDuration}",
+                totalDurationSeconds = tk.currentDuration,
+                remainingSeconds = remaining
+            )
+        }
+        val events = timerMilestoneTracker.evaluate(runningSnapshots)
+        for (event in events) {
+            statusBanner = event.message
+            audioFeedback.playEarcon(event.earconKind, verbosity)
+            audioFeedback.speak(event.message, verbosity)
+            recordAudit("Timer milestone", event.message)
+        }
+    }
+
+    fun setHapticsEnabled(enabled: Boolean) {
+        viewModelScope.launch { transcriptionStore.setBenchHapticsEnabled(enabled) }
     }
 
     fun setWakeWordEnabled(enabled: Boolean) {
@@ -941,6 +995,7 @@ class BenchModeViewModel @AssistedInject constructor(
         viewModelScope.launch {
             val instanceId = activeContext.first().instanceIdOrNull()
             sessionRepository.createImageAnnotation(instanceId, sessionClientId, step.clientId, bytes)
+            statusBanner = "Photo saved."
             recordAudit("Take photo", "Saved photo to step ${currentStepIndex + 1}.")
             audioFeedback.playEarcon(BenchEarconKind.CAPTURED, verbosity)
             audioFeedback.speak("Photo saved.", verbosity)
@@ -1011,13 +1066,14 @@ class BenchModeViewModel @AssistedInject constructor(
     fun goToNextStep() {
         val steps = orderedSteps.value
         if (currentStepIndex >= steps.lastIndex) {
+            statusBanner = "Already on the last step."
             audioFeedback.playEarcon(BenchEarconKind.ERROR, verbosity)
             audioFeedback.speak("Already on the last step.", verbosity)
             return
         }
         currentStepIndex += 1
         statusBanner = "Step ${currentStepIndex + 1} of ${steps.size}"
-        audioFeedback.playEarcon(BenchEarconKind.CAPTURED, verbosity)
+        audioFeedback.playEarcon(BenchEarconKind.CAPTURED, verbosity, showsVisualCue = false)
         audioFeedback.speak("Step ${currentStepIndex + 1}.", verbosity)
         viewModelScope.launch { refreshCurrentStepReagents() }
     }
@@ -1025,13 +1081,14 @@ class BenchModeViewModel @AssistedInject constructor(
     fun goToPreviousStep() {
         val steps = orderedSteps.value
         if (currentStepIndex <= 0) {
+            statusBanner = "Already on the first step."
             audioFeedback.playEarcon(BenchEarconKind.ERROR, verbosity)
             audioFeedback.speak("Already on the first step.", verbosity)
             return
         }
         currentStepIndex -= 1
         statusBanner = "Step ${currentStepIndex + 1} of ${steps.size}"
-        audioFeedback.playEarcon(BenchEarconKind.CAPTURED, verbosity)
+        audioFeedback.playEarcon(BenchEarconKind.CAPTURED, verbosity, showsVisualCue = false)
         audioFeedback.speak("Step ${currentStepIndex + 1}.", verbosity)
         viewModelScope.launch { refreshCurrentStepReagents() }
     }
@@ -1076,7 +1133,7 @@ class BenchModeViewModel @AssistedInject constructor(
                         currentStepIndex = cmd.stepNumber - 1
                         refreshCurrentStepReagents()
                         statusBanner = "Step ${cmd.stepNumber} of ${steps.size}"
-                        audioFeedback.playEarcon(BenchEarconKind.CAPTURED, verbosity)
+                        audioFeedback.playEarcon(BenchEarconKind.CAPTURED, verbosity, showsVisualCue = false)
                         audioFeedback.speak("Step ${cmd.stepNumber}.", verbosity)
                         recordAudit(transcript, "Jumped to step ${cmd.stepNumber}.")
                     } else {
@@ -1087,7 +1144,7 @@ class BenchModeViewModel @AssistedInject constructor(
                     val step = currentStep() ?: return@launch
                     val text = StepTemplateRenderer.renderPlainText(step.stepDescription, currentStepReagents)
                     statusBanner = "Reading step ${currentStepIndex + 1}"
-                    audioFeedback.speak(text, verbosity)
+                    audioFeedback.speak(text, verbosity, announceWhenScreenReaderActive = true)
                     recordAudit(transcript, "Read step ${currentStepIndex + 1}.")
                 }
                 BenchCommand.ReadReagents -> {

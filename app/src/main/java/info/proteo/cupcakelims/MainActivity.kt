@@ -27,6 +27,12 @@ import info.proteo.cupcakelims.ui.restored.locksServerRecords
 import info.proteo.cupcakelims.ui.theme.AppThemeViewModel
 import info.proteo.cupcakelims.ui.theme.CupcakeLIMSTheme
 import javax.inject.Inject
+import android.view.KeyboardShortcutGroup
+import android.view.KeyboardShortcutInfo
+import android.view.Menu
+import info.proteo.cupcakelims.session.ui.SessionShortcut
+import info.proteo.cupcakelims.session.ui.ActivityKeyShortcuts
+import android.view.KeyEvent
 
 @AndroidEntryPoint
 class MainActivity : ComponentActivity() {
@@ -65,6 +71,21 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (ActivityKeyShortcuts.dispatch(event)) return true
+        return super.dispatchKeyEvent(event)
+    }
+
+    override fun onProvideKeyboardShortcuts(data: MutableList<KeyboardShortcutGroup>?, menu: Menu?, deviceId: Int) {
+        super.onProvideKeyboardShortcuts(data, menu, deviceId)
+        data?.add(
+            KeyboardShortcutGroup(
+                "Session",
+                SessionShortcut.entries.map { KeyboardShortcutInfo(it.label, it.keyCode, it.metaState) }
+            )
+        )
     }
 
     override fun onResume() {

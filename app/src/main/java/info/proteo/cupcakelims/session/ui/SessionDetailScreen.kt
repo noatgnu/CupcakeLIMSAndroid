@@ -11,6 +11,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
+import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -47,7 +48,6 @@ import androidx.compose.material.icons.outlined.Subtitles
 import androidx.compose.material.icons.outlined.TableChart
 import androidx.compose.material.icons.outlined.Videocam
 import androidx.compose.material.icons.outlined.Visibility
-import androidx.compose.material.icons.outlined.Watch
 import androidx.compose.ui.platform.testTag
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material.icons.outlined.People
@@ -76,6 +76,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import info.proteo.cupcakelims.ui.text.HtmlText
 import info.proteo.cupcakelims.ui.text.htmlToPlainText
 import androidx.compose.ui.Modifier
@@ -136,6 +137,34 @@ fun SessionDetailScreen(
         onDispose { view.keepScreenOn = false }
     }
 
+    var viewOptionsOpen by remember { mutableStateOf(false) }
+    if (viewOptionsOpen) {
+        SessionViewOptionsSheet(
+            hideScratched = viewModel.hideScratched,
+            onToggleHideScratched = viewModel::toggleHideScratched,
+            isPinnedToWear = isPinnedToWear,
+            onTogglePinnedToWear = viewModel::togglePinnedToWear,
+            onDismiss = { viewOptionsOpen = false }
+        )
+    }
+
+    val shortcutHandler by rememberUpdatedState { event: android.view.KeyEvent ->
+        when (sessionShortcutFor(event)) {
+            SessionShortcut.HIDE_SCRATCHED -> { viewModel.toggleHideScratched(); true }
+            SessionShortcut.BENCH_MODE -> {
+                if (protocolsWithSections.isNotEmpty()) onOpenBenchMode()
+                true
+            }
+            SessionShortcut.VIEW_OPTIONS -> { viewOptionsOpen = true; true }
+            null -> false
+        }
+    }
+    DisposableEffect(Unit) {
+        val handler: (android.view.KeyEvent) -> Boolean = { shortcutHandler(it) }
+        ActivityKeyShortcuts.register(handler)
+        onDispose { ActivityKeyShortcuts.unregister(handler) }
+    }
+
     Scaffold(
         topBar = {
             TopAppBar(
@@ -154,13 +183,11 @@ fun SessionDetailScreen(
                             Icon(Icons.Outlined.Mic, contentDescription = "Bench Mode")
                         }
                     }
-                    IconButton(onClick = onOpenFolders) {
-                        Icon(Icons.Outlined.Folder, contentDescription = "Folders")
-                    }
-                    if (isEditableInContext(session?.serverId)) {
-                        IconButton(onClick = onEdit) {
-                            Icon(Icons.Outlined.Edit, contentDescription = "Edit session")
-                        }
+                    IconButton(
+                        onClick = { viewOptionsOpen = true },
+                        modifier = Modifier.testTag("sessionViewOptionsButton")
+                    ) {
+                        Icon(Icons.Outlined.Tune, contentDescription = "View options")
                     }
                     var overflowOpen by remember { mutableStateOf(false) }
                     Box {
@@ -169,26 +196,25 @@ fun SessionDetailScreen(
                         }
                         DropdownMenu(expanded = overflowOpen, onDismissRequest = { overflowOpen = false }) {
                             DropdownMenuItem(
-                                text = {
-                                    Text(if (isPinnedToWear) "Pinned to Wear OS Watch" else "Pin to Wear OS Watch")
-                                },
+                                text = { Text("Folders") },
                                 leadingIcon = {
-                                    Icon(Icons.Outlined.Watch, contentDescription = null)
+                                    Icon(Icons.Outlined.Folder, contentDescription = null)
                                 },
-                                modifier = Modifier.testTag("pinSessionToWearButton"),
-                                onClick = { overflowOpen = false; viewModel.togglePinnedToWear() }
-                            )
-                            DropdownMenuItem(
-                                text = {
-                                    Text(if (viewModel.hideScratched) "Show scratched" else "Hide scratched")
-                                },
-                                leadingIcon = {
-                                    Icon(Icons.Outlined.StrikethroughS, contentDescription = null)
-                                },
-                                onClick = { overflowOpen = false; viewModel.toggleHideScratched() }
+                                modifier = Modifier.testTag("openSessionFoldersButton"),
+                                onClick = { overflowOpen = false; onOpenFolders() }
                             )
                             val sessionServerId = session?.serverId
                             val sessionLocked = !isEditableInContext(sessionServerId)
+                            if (!sessionLocked) {
+                                DropdownMenuItem(
+                                    text = { Text("Edit session") },
+                                    leadingIcon = {
+                                        Icon(Icons.Outlined.Edit, contentDescription = null)
+                                    },
+                                    modifier = Modifier.testTag("editSessionButton"),
+                                    onClick = { overflowOpen = false; onEdit() }
+                                )
+                            }
                             if (sessionServerId != null && !sessionLocked) {
                                 DropdownMenuItem(
                                     text = { Text("Manage access") },
@@ -205,17 +231,20 @@ fun SessionDetailScreen(
                                     onClick = { overflowOpen = false; onExportToProtocolsIO(sessionServerId) }
                                 )
                             }
-                            if (!sessionLocked) DropdownMenuItem(
-                                text = { Text("Delete session", color = MaterialTheme.colorScheme.error) },
-                                leadingIcon = {
-                                    Icon(
-                                        Icons.Outlined.Delete,
-                                        contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.error
-                                    )
-                                },
-                                onClick = { overflowOpen = false; viewModel.openDeleteDialog() }
-                            )
+                            if (!sessionLocked) {
+                                HorizontalDivider()
+                                DropdownMenuItem(
+                                    text = { Text("Delete session", color = MaterialTheme.colorScheme.error) },
+                                    leadingIcon = {
+                                        Icon(
+                                            Icons.Outlined.Delete,
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.error
+                                        )
+                                    },
+                                    onClick = { overflowOpen = false; viewModel.openDeleteDialog() }
+                                )
+                            }
                         }
                     }
                 }
