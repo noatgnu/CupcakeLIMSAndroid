@@ -6,6 +6,8 @@ import info.proteo.cupcakelims.metadata.data.FavouriteMetadataOptionEntity
 import info.proteo.cupcakelims.metadata.data.MetadataTableCacheStore
 import info.proteo.cupcakelims.metadata.data.MetadataTableDto
 import info.proteo.cupcakelims.protocol.data.ProtocolRatingEntity
+import info.proteo.cupcakelims.transcription.data.TranscriptionTermEntity
+import info.proteo.cupcakelims.transcription.data.TranscriptionTermScope
 import java.util.UUID
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
@@ -433,5 +435,73 @@ internal data class PortableNotebookProvenanceRecordV1(
                 lastName = entity.lastName,
                 isStaff = entity.isStaff
             ).also { it.validate() }
+    }
+}
+
+@Serializable
+internal data class PortableTranscriptionTermRecordV1(
+    val id: String,
+    val sourceServerId: String? = null,
+    val text: String,
+    val spokenForm: String,
+    val scope: String,
+    val projectId: String? = null,
+    val projectServerId: String? = null,
+    val protocolId: String? = null,
+    val protocolServerId: String? = null,
+    val canEdit: Boolean,
+    val pendingDeletion: Boolean,
+    val pendingUpdate: Boolean,
+    val createdAtUnixMs: Long
+) {
+    private fun validate() {
+        val serverIds = listOfNotNull(sourceServerId, projectServerId, protocolServerId)
+        require(
+            PortableRecordValuesV1.isLocalId(id) &&
+                projectId?.let(PortableRecordValuesV1::isLocalId) != false &&
+                protocolId?.let(PortableRecordValuesV1::isLocalId) != false &&
+                serverIds.all(PortableRecordValuesV1::isServerId) &&
+                createdAtUnixMs in PortableRecordValuesV1.timestampRange
+        ) { "Invalid transcription term ID" }
+        require(text.isNotBlank() && text.length <= 255 && spokenForm.length <= 255) { "Invalid transcription term text" }
+        val hasProject = projectId != null || projectServerId != null
+        val hasProtocol = protocolId != null || protocolServerId != null
+        val consistent = when (scope) {
+            TranscriptionTermScope.GLOBAL.wireValue -> !hasProject && !hasProtocol
+            TranscriptionTermScope.PROJECT.wireValue -> hasProject && !hasProtocol
+            TranscriptionTermScope.PROTOCOL.wireValue -> hasProtocol && !hasProject
+            else -> false
+        }
+        require(consistent) { "Transcription term scope does not match its parent" }
+    }
+
+    companion object {
+        private val json = Json { ignoreUnknownKeys = true }
+
+        fun decode(line: String): PortableTranscriptionTermRecordV1 =
+            json.decodeFromString<PortableTranscriptionTermRecordV1>(line).also { it.validate() }
+
+        fun from(
+            entity: TranscriptionTermEntity,
+            resolvedProjectId: String?,
+            resolvedProtocolId: String?
+        ): PortableTranscriptionTermRecordV1 {
+            val scope = entity.termScope
+            return PortableTranscriptionTermRecordV1(
+                id = PortableRecordValuesV1.canonicalId(entity.clientId),
+                sourceServerId = entity.serverId?.toString(),
+                text = entity.text,
+                spokenForm = entity.spokenForm,
+                scope = scope.wireValue,
+                projectId = resolvedProjectId.takeIf { scope == TranscriptionTermScope.PROJECT },
+                projectServerId = entity.projectServerId?.toString().takeIf { scope == TranscriptionTermScope.PROJECT },
+                protocolId = resolvedProtocolId.takeIf { scope == TranscriptionTermScope.PROTOCOL },
+                protocolServerId = entity.protocolServerId?.toString().takeIf { scope == TranscriptionTermScope.PROTOCOL },
+                canEdit = entity.canEdit,
+                pendingDeletion = entity.pendingDeletion,
+                pendingUpdate = entity.pendingUpdate,
+                createdAtUnixMs = entity.createdAt
+            ).also { it.validate() }
+        }
     }
 }

@@ -29,6 +29,18 @@ internal val recordAuthorsMigration = object : Migration(26, 27) {
     }
 }
 
+internal val transcriptionTermsMigration = object : Migration(27, 28) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS `transcription_terms` (`clientId` TEXT NOT NULL, `serverId` INTEGER, " +
+                "`text` TEXT NOT NULL, `spokenForm` TEXT NOT NULL, `scope` TEXT NOT NULL, `projectClientId` TEXT, " +
+                "`projectServerId` INTEGER, `protocolClientId` TEXT, `protocolServerId` INTEGER, `canEdit` INTEGER NOT NULL, " +
+                "`pendingDeletion` INTEGER NOT NULL, `pendingUpdate` INTEGER NOT NULL, `createdAt` INTEGER NOT NULL, " +
+                "PRIMARY KEY(`clientId`))"
+        )
+    }
+}
+
 internal val notebookMigrations = arrayOf(
     migration(6, 7,
         "ALTER TABLE jobs ADD COLUMN labGroupId INTEGER",
@@ -65,7 +77,8 @@ internal val notebookMigrations = arrayOf(
     ),
     projectMembershipMigration,
     jobProjectClientIdMigration,
-    recordAuthorsMigration
+    recordAuthorsMigration,
+    transcriptionTermsMigration
 )
 
 private fun migration(from: Int, to: Int, vararg statements: String): Migration = object : Migration(from, to) {

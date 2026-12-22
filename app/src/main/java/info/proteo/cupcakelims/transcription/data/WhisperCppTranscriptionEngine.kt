@@ -40,9 +40,7 @@ class WhisperCppTranscriptionEngine @Inject constructor(
 
         try {
             val whisperLanguage = languageCode.substringBefore('-').lowercase()
-            val prompt = vocabulary.takeIf { it.isNotEmpty() }
-                ?.joinToString(", ")
-                ?.take(MAX_PROMPT_CHARACTERS)
+            val prompt = TranscriptionHints.whisperPrompt(vocabulary, MAX_PROMPT_CHARACTERS)
             val status = WhisperNative.transcribe(
                 contextPtr,
                 samples,
@@ -111,6 +109,6 @@ class WhisperCppTranscriptionEngine @Inject constructor(
 
     private companion object {
         const val TARGET_SAMPLE_RATE = 16_000
-        const val MAX_PROMPT_CHARACTERS = 800
+        const val MAX_PROMPT_CHARACTERS = 560
     }
 }

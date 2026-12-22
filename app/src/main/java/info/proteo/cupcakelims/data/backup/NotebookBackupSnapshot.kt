@@ -9,6 +9,7 @@ import info.proteo.cupcakelims.bench.data.BenchChecklistStore
 import info.proteo.cupcakelims.bench.data.BenchSessionChecklistProgress
 import info.proteo.cupcakelims.data.db.CupcakeDatabase
 import info.proteo.cupcakelims.session.data.PendingAnnotationFileStorage
+import info.proteo.cupcakelims.transcription.data.TranscriptionTermScope
 import java.io.File
 import java.io.IOException
 import kotlinx.coroutines.Dispatchers
@@ -69,7 +70,8 @@ internal object NotebookBackupSnapshot {
                     records("time_keepers", contents.timeKeepers, staging, checkCancelled) { it.id },
                     records("pending_operations", contents.pendingOperations, staging, checkCancelled) {
                         it.sequence.padStart(19, '0') + it.id
-                    }
+                    },
+                    records("transcription_terms", contents.transcriptionTerms, staging, checkCancelled) { it.id }
                 ) + contents.attachments
                 val metadata = NotebookBackupPayload.Metadata(
                     NotebookBackupPayload.Platform.Android, appVersion, contents.schemaVersion, contents.excluded.sorted()
@@ -240,6 +242,19 @@ internal object NotebookBackupSnapshot {
         }
         uniqueIds(favouriteMetadataOptions.map { it.id })
 
+        val transcriptionTerms = database.transcriptionTermDao().all().mapNotNull { term ->
+            val projectId = term.projectClientId?.let(PortableRecordValuesV1::canonicalId)?.takeIf(exportedProjectIds::contains)
+                ?: term.projectServerId?.let(projectIdsByServerId::get)
+            val protocolId = term.protocolClientId?.let(PortableRecordValuesV1::canonicalId)?.takeIf(protocolIds::contains)
+                ?: term.protocolServerId?.let(protocolsByServerId::get)?.let(PortableRecordValuesV1::canonicalId)
+            when {
+                term.termScope == TranscriptionTermScope.PROJECT && projectId == null && term.projectServerId == null -> null
+                term.termScope == TranscriptionTermScope.PROTOCOL && protocolId == null && term.protocolServerId == null -> null
+                else -> PortableTranscriptionTermRecordV1.from(term, projectId, protocolId)
+            }
+        }
+        uniqueIds(transcriptionTerms.map { it.id })
+
         val protocolRatings = database.protocolRatingDao().all().map { rating ->
             PortableProtocolRatingRecordV1.from(
                 entity = rating,
@@ -305,7 +320,7 @@ internal object NotebookBackupSnapshot {
             database.openHelper.readableDatabase.version.toString(), provenance, projects, labGroups,
             storageObjects, storedReagents, reagentActions,
             instruments, instrumentUsages, instrumentJobs,
-            metadataTables, favouriteMetadataOptions,
+            metadataTables, favouriteMetadataOptions, transcriptionTerms,
             protocols, protocolRatings, sessions, reagents, links,
             annotations, timeKeepers, pendingOperations, attachments.sortedBy { it.identifier }, excluded
         )
@@ -343,6 +358,7 @@ internal object NotebookBackupSnapshot {
         val instrumentJobs: List<PortableInstrumentJobRecordV1>,
         val metadataTables: List<PortableMetadataTableRecordV1>,
         val favouriteMetadataOptions: List<PortableFavouriteMetadataOptionRecordV1>,
+        val transcriptionTerms: List<PortableTranscriptionTermRecordV1>,
         val protocols: List<PortableProtocolRecordV1>,
         val protocolRatings: List<PortableProtocolRatingRecordV1>,
         val sessions: List<PortableSessionRecordV1>,

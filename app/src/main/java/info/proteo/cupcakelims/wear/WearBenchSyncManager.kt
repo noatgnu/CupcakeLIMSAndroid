@@ -15,9 +15,12 @@ import info.proteo.cupcakelims.session.data.SessionRepository
 import info.proteo.cupcakelims.storage.data.ReagentRepository
 import info.proteo.cupcakelims.storage.data.StorageLocationEntity
 import info.proteo.cupcakelims.storage.data.StoredReagentEntity
+import info.proteo.cupcakelims.transcription.data.DictationTermContext
+import info.proteo.cupcakelims.transcription.data.ProtocolTranscriptionContext
 import info.proteo.cupcakelims.transcription.data.TranscriptionCoordinator
 import info.proteo.cupcakelims.transcription.data.TranscriptionOutcome
 import info.proteo.cupcakelims.ui.text.StepTemplateRenderer
+import info.proteo.cupcakelims.ui.text.htmlToPlainText
 import info.proteo.cupcakelims.wear.shared.WearBenchAction
 import info.proteo.cupcakelims.wear.shared.WearBenchActionDeduplicator
 import info.proteo.cupcakelims.wear.shared.WearBenchActionKind
@@ -381,8 +384,9 @@ class WearBenchSyncManager @Inject constructor(
                         val outcome = runCatching {
                             transcriptionCoordinator.transcribe(
                                 file = audioFile,
-                                contextVocabulary = emptyList(),
-                                clipDuration = kind.durationSeconds.coerceAtLeast(1.0)
+                                contextVocabulary = protocolVocabulary(instanceId, action.sessionClientId, stepId),
+                                clipDuration = kind.durationSeconds.coerceAtLeast(1.0),
+                                termContext = dictationTermContext(instanceId, action.sessionClientId)
                             )
                         }.getOrNull()
                         val webVtt = (outcome as? TranscriptionOutcome.OnDevice)?.webVtt
@@ -465,5 +469,34 @@ class WearBenchSyncManager @Inject constructor(
         private const val PREFS_NAME = "cupcake_wear_bench"
         private const val KEY_PINNED_IDS = "pinned_session_client_ids"
         private const val KEY_DEDUPLICATOR = "action_deduplicator_json"
+    }
+
+    private suspend fun dictationTermContext(instanceId: String?, sessionClientId: String): DictationTermContext {
+        val database = databaseProvider.databaseFor(instanceId)
+        val session = database.sessionDao().getByClientId(sessionClientId) ?: return DictationTermContext()
+        val protocols = session.protocolClientIds.mapNotNull { database.protocolDao().getByClientId(it) }
+        return DictationTermContext(
+            protocolClientIds = session.protocolClientIds.toSet(),
+            protocolServerIds = protocols.mapNotNull { it.serverId }.toSet(),
+            projectServerIds = session.projectIds.toSet()
+        )
+    }
+
+    private suspend fun protocolVocabulary(instanceId: String?, sessionClientId: String, stepClientId: String): List<String> {
+        val session = databaseProvider.databaseFor(instanceId).sessionDao().getByClientId(sessionClientId) ?: return emptyList()
+        val protocols = session.protocolClientIds.mapNotNull { protocolId ->
+            protocolRepository.observeProtocolWithSectionsAndSteps(instanceId, protocolId).first()
+        }
+        val steps = protocols.flatMap { proto ->
+            proto.sections.sortedBy { it.section.order }.flatMap { section -> section.steps.sortedBy { it.order } }
+        }
+        val currentStepReagentNames = protocolRepository.observeStepReagents(instanceId, stepClientId).first().map { it.reagentName }
+        return ProtocolTranscriptionContext.vocabulary(
+            protocolTitles = protocols.map { it.protocol.protocolTitle },
+            sectionDescriptions = protocols.flatMap { proto -> proto.sections.mapNotNull { it.section.sectionDescription } },
+            reagentNames = currentStepReagentNames,
+            stepDescriptions = steps.map { htmlToPlainText(it.stepDescription) },
+            currentStepText = steps.firstOrNull { it.clientId == stepClientId }?.let { htmlToPlainText(it.stepDescription) }
+        )
     }
 }

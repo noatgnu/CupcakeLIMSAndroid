@@ -1,5 +1,10 @@
 package info.proteo.cupcakelims.protocol.ui
 
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.outlined.RecordVoiceOver
+import info.proteo.cupcakelims.transcription.data.DictationTermParent
+import info.proteo.cupcakelims.transcription.ui.DictationTermsSection
 import info.proteo.cupcakelims.ui.restored.isEditableInContext
 import info.proteo.cupcakelims.ui.restored.RestoredReadOnlyNotice
 import androidx.compose.foundation.clickable
@@ -74,6 +79,7 @@ fun ProtocolDetailScreen(
     val isSignedIn by viewModel.isSignedIn.collectAsState()
 
     TutorialScreenEffect("protocolDetail:${clientId.lowercase()}")
+    var showDictationTerms by remember { mutableStateOf(false) }
 
     Scaffold(
         topBar = {
@@ -103,6 +109,14 @@ fun ProtocolDetailScreen(
                             Icon(Icons.Outlined.MoreVert, contentDescription = "More options")
                         }
                         DropdownMenu(expanded = overflowOpen, onDismissRequest = { overflowOpen = false }) {
+                            DropdownMenuItem(
+                                text = { Text("Dictation terms") },
+                                leadingIcon = {
+                                    Icon(Icons.Outlined.RecordVoiceOver, contentDescription = null)
+                                },
+                                onClick = { overflowOpen = false; showDictationTerms = true },
+                                modifier = Modifier.testTag("protocolDictationTermsButton")
+                            )
                             val protocolServerId = protocolWithSections?.protocol?.serverId
                             if (protocolServerId != null && !protocolLocked) {
                                 DropdownMenuItem(
@@ -227,6 +241,27 @@ fun ProtocolDetailScreen(
                     enabled = !viewModel.isStartingSession
                 ) { Text("Cancel") }
             }
+        )
+    }
+
+    if (showDictationTerms) {
+        val protocol = protocolWithSections?.protocol
+        AlertDialog(
+            onDismissRequest = { showDictationTerms = false },
+            title = { Text("Dictation Terms") },
+            text = {
+                if (protocol != null) {
+                    Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
+                        DictationTermsSection(
+                            parent = DictationTermParent.Protocol(protocol.clientId, protocol.serverId),
+                            title = "Protocol terms",
+                            footer = "Names to recognise when dictating notes in sessions that use this protocol. Everyone who can see the protocol shares these.",
+                            canAdd = isEditableInContext(protocol.serverId)
+                        )
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { showDictationTerms = false }) { Text("Done") } }
         )
     }
 

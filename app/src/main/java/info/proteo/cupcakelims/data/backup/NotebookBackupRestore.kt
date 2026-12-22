@@ -32,6 +32,7 @@ import info.proteo.cupcakelims.session.data.TimeKeeperEntity
 import info.proteo.cupcakelims.storage.data.ReagentActionEntity
 import info.proteo.cupcakelims.storage.data.StorageLocationEntity
 import info.proteo.cupcakelims.storage.data.StoredReagentEntity
+import info.proteo.cupcakelims.transcription.data.TranscriptionTermEntity
 import java.io.File
 import java.io.IOException
 import java.net.URI
@@ -97,7 +98,8 @@ internal object NotebookBackupRestore {
         "annotation_folders",
         "folder_annotations",
         "time_keepers",
-        "pending_operations"
+        "pending_operations",
+        "transcription_terms"
     )
 
     suspend fun restore(
@@ -284,6 +286,7 @@ internal object NotebookBackupRestore {
         val metadataTables: List<PortableMetadataTableRecordV1>,
         val metadataTableTemplates: List<PortableMetadataTableTemplateRecordV1>,
         val favouriteMetadataOptions: List<PortableFavouriteMetadataOptionRecordV1>,
+        val transcriptionTerms: List<PortableTranscriptionTermRecordV1>,
         val samplePools: List<PortableSamplePoolRecordV1>,
         val protocols: List<PortableProtocolRecordV1>,
         val protocolRatings: List<PortableProtocolRatingRecordV1>,
@@ -327,7 +330,8 @@ internal object NotebookBackupRestore {
                 "annotation_folders" to annotationFolders.size,
                 "folder_annotations" to folderAnnotations.size,
                 "time_keepers" to timeKeepers.size,
-                "pending_operations" to pendingOperations.size
+                "pending_operations" to pendingOperations.size,
+                "transcription_terms" to transcriptionTerms.size
             ).filter { it.second > 0 }.toMap()
     }
 
@@ -364,6 +368,7 @@ internal object NotebookBackupRestore {
         val folderAnnotations = readNdjson("folder_annotations", extractedDir, checkCancelled, PortableFolderAnnotationRecordV1::decode)
         val timeKeepers = readNdjson("time_keepers", extractedDir, checkCancelled, PortableTimeKeeperRecordV1::decode)
         val pendingOperations = readNdjson("pending_operations", extractedDir, checkCancelled, PortablePendingOperationV1::decode)
+        val transcriptionTerms = readNdjson("transcription_terms", extractedDir, checkCancelled, PortableTranscriptionTermRecordV1::decode)
 
         val projectIds = uniqueIds(projects.map { it.id })
         val labGroupIds = uniqueIds(labGroups.map { it.id })
@@ -394,6 +399,7 @@ internal object NotebookBackupRestore {
         uniqueIds(timeKeepers.map { it.id })
         uniqueIds(pendingOperations.map { it.id })
         uniqueIds(provenance.map { it.id })
+        uniqueIds(transcriptionTerms.map { it.id })
 
         val linksValid =
             labGroups.all { it.parentGroupId == null || it.parentGroupId in labGroupIds } &&
@@ -413,6 +419,9 @@ internal object NotebookBackupRestore {
                 metadataTables.all { table ->
                     table.sessionAnnotationId == null ||
                         annotations.any { it.id == table.sessionAnnotationId && it.stepId == null }
+                } &&
+                transcriptionTerms.all {
+                    (it.projectId == null || it.projectId in projectIds) && (it.protocolId == null || it.protocolId in protocolIds)
                 }
         if (!linksValid) {
             throw RestoreException(Failure.DanglingReference, "Backup contains dangling cross-record references")
@@ -456,6 +465,7 @@ internal object NotebookBackupRestore {
             metadataTables = metadataTables,
             metadataTableTemplates = metadataTableTemplates,
             favouriteMetadataOptions = favouriteMetadataOptions,
+            transcriptionTerms = transcriptionTerms,
             samplePools = samplePools,
             protocols = protocols,
             protocolRatings = protocolRatings,
@@ -776,6 +786,26 @@ internal object NotebookBackupRestore {
                     cacheKey = cacheKey,
                     tableId = tableId,
                     payloadJson = json.encodeToString(dto)
+                )
+            )
+        }
+
+        for (term in decoded.transcriptionTerms) {
+            db.transcriptionTermDao().upsert(
+                TranscriptionTermEntity(
+                    clientId = term.id,
+                    serverId = term.sourceServerId?.toLongOrNull(),
+                    text = term.text,
+                    spokenForm = term.spokenForm,
+                    scope = term.scope,
+                    projectClientId = term.projectId,
+                    projectServerId = term.projectServerId?.toLongOrNull(),
+                    protocolClientId = term.protocolId,
+                    protocolServerId = term.protocolServerId?.toLongOrNull(),
+                    canEdit = term.canEdit,
+                    pendingDeletion = term.pendingDeletion,
+                    pendingUpdate = term.pendingUpdate,
+                    createdAt = term.createdAtUnixMs
                 )
             )
         }

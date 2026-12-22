@@ -47,8 +47,10 @@ import info.proteo.cupcakelims.bench.data.BenchSLMModelStore
 import info.proteo.cupcakelims.bench.data.BenchWakeWordSensitivity
 import info.proteo.cupcakelims.storage.data.CupcakeQRLabelSpec
 import info.proteo.cupcakelims.storage.ui.QRLabelExportDialog
+import info.proteo.cupcakelims.transcription.data.DictationTermParent
 import info.proteo.cupcakelims.transcription.data.SpokenLanguages
 import info.proteo.cupcakelims.transcription.data.TranscriptionEngineKind
+import info.proteo.cupcakelims.transcription.ui.DictationTermsSection
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -58,7 +60,6 @@ fun TranscriptionSettingsScreen(
 ) {
     val engineKind by viewModel.engineKind.collectAsState()
     val spokenLanguage by viewModel.spokenLanguage.collectAsState()
-    val vocabulary by viewModel.customVocabulary.collectAsState()
     val activeInstanceId by viewModel.activeInstanceId.collectAsState()
     val instanceOverrideEnabled by viewModel.instanceOverrideEnabled.collectAsState()
     val instanceEngineKind by viewModel.instanceEngineKind.collectAsState()
@@ -149,7 +150,7 @@ fun TranscriptionSettingsScreen(
                     }
                 }
                 Text(
-                    "Custom vocabulary and spoken language are shared across all instances; only which engine is active can differ per instance.",
+                    "Spoken language is shared across all instances; only which engine is active can differ per instance. Dictation terms belong to each server account.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.secondary,
                     modifier = Modifier.padding(top = 4.dp)
@@ -383,38 +384,12 @@ fun TranscriptionSettingsScreen(
 
             HorizontalDivider(modifier = Modifier.padding(vertical = 12.dp))
 
-            Text("Custom Vocabulary", style = MaterialTheme.typography.titleSmall)
-            Text(
-                "Terms here bias the recognizer toward lab jargon. Protocol titles, section text and reagent names are added automatically.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.secondary,
-                modifier = Modifier.padding(bottom = 8.dp)
+            DictationTermsSection(
+                parent = DictationTermParent.Global,
+                title = "My Dictation Terms",
+                footer = "Your own terms, used in every session. They sync to your account on each server you sign in to. Protocol and project terms are managed on those screens, and protocol text and reagent names are added automatically.",
+                horizontalPadding = 0.dp
             )
-            Row(modifier = Modifier.fillMaxWidth()) {
-                OutlinedTextField(
-                    value = viewModel.newTerm,
-                    onValueChange = viewModel::onNewTermChange,
-                    label = { Text("Add term") },
-                    singleLine = true,
-                    modifier = Modifier.weight(1f)
-                )
-                TextButton(onClick = viewModel::addTerm, enabled = viewModel.newTerm.isNotBlank()) { Text("Add") }
-            }
-            if (vocabulary.isEmpty()) {
-                Text(
-                    "No custom terms yet.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.secondary,
-                    modifier = Modifier.padding(top = 8.dp)
-                )
-            } else {
-                vocabulary.forEach { term ->
-                    Row(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
-                        Text(term, modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
-                        TextButton(onClick = { viewModel.removeTerm(term) }) { Text("Remove") }
-                    }
-                }
-            }
         }
         }
     }

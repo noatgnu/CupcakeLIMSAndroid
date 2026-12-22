@@ -2,6 +2,7 @@ package info.proteo.cupcakelims.transcription.data
 
 import info.proteo.cupcakelims.auth.data.InstanceRepository
 import info.proteo.cupcakelims.core.storage.TranscriptionStore
+import info.proteo.cupcakelims.core.storage.instanceIdOrNull
 import info.proteo.cupcakelims.session.data.WebVTTFormatter
 import kotlinx.coroutines.flow.first
 import java.io.File
@@ -27,11 +28,12 @@ suspend fun transcribeWithUnprimedRetry(
     file: File,
     languageCode: String,
     vocabulary: List<String>,
-    clipDuration: Double
+    clipDuration: Double,
+    normalize: (String) -> String = { it }
 ): TranscriptionOutcome {
-    val primed = attemptTranscription(engine, file, languageCode, vocabulary, clipDuration, false)
+    val primed = attemptTranscription(engine, file, languageCode, vocabulary, clipDuration, false, normalize)
     if (primed is TranscriptionOutcome.OnDevice || vocabulary.isEmpty()) return primed
-    return attemptTranscription(engine, file, languageCode, emptyList(), clipDuration, true)
+    return attemptTranscription(engine, file, languageCode, emptyList(), clipDuration, true, normalize)
 }
 
 private suspend fun attemptTranscription(
@@ -40,18 +42,21 @@ private suspend fun attemptTranscription(
     languageCode: String,
     vocabulary: List<String>,
     clipDuration: Double,
-    usedUnprimedFallback: Boolean
+    usedUnprimedFallback: Boolean,
+    normalize: (String) -> String
 ): TranscriptionOutcome = try {
     val result = engine.transcribe(file, languageCode, vocabulary)
     if (result.text.isBlank()) {
         TranscriptionOutcome.DeferredToServer(SERVER_FALLBACK_MESSAGE)
     } else {
-        val webVtt = if (result.segments.isNotEmpty()) {
-            WebVTTFormatter.format(result.segments)
+        val text = normalize(result.text)
+        val segments = result.segments.map { it.copy(text = normalize(it.text)) }
+        val webVtt = if (segments.isNotEmpty()) {
+            WebVTTFormatter.format(segments)
         } else {
-            WebVTTFormatter.formatSingleCue(result.text, clipDuration)
+            WebVTTFormatter.formatSingleCue(text, clipDuration)
         }
-        TranscriptionOutcome.OnDevice(webVtt, result.text, result.languageCode, usedUnprimedFallback)
+        TranscriptionOutcome.OnDevice(webVtt, text, result.languageCode, usedUnprimedFallback)
     }
 } catch (error: TranscriptionError) {
     TranscriptionOutcome.DeferredToServer(SERVER_FALLBACK_MESSAGE)
@@ -65,7 +70,8 @@ class TranscriptionCoordinator @Inject constructor(
     private val transcriptionStore: TranscriptionStore,
     private val instanceRepository: InstanceRepository,
     private val deviceEngine: DeviceSpeechTranscriptionEngine,
-    private val whisperEngine: WhisperCppTranscriptionEngine
+    private val whisperEngine: WhisperCppTranscriptionEngine,
+    private val transcriptionTermRepository: TranscriptionTermRepository
 ) {
     private suspend fun activeEngineKind(): TranscriptionEngineKind =
         transcriptionStore.effectiveEngineKind(instanceRepository.activeContext.first()).first()
@@ -76,7 +82,12 @@ class TranscriptionCoordinator @Inject constructor(
         TranscriptionEngineKind.SERVER -> null
     }
 
-    suspend fun transcribe(file: File, contextVocabulary: List<String>, clipDuration: Double): TranscriptionOutcome {
+    suspend fun transcribe(
+        file: File,
+        contextVocabulary: List<String>,
+        clipDuration: Double,
+        termContext: DictationTermContext = DictationTermContext()
+    ): TranscriptionOutcome {
         val kind = activeEngineKind()
         val languageCode = transcriptionStore.spokenLanguage.first()
         val engine = engineFor(kind)
@@ -87,13 +98,13 @@ class TranscriptionCoordinator @Inject constructor(
                 }
             )
 
-        val vocabulary = ProtocolTranscriptionContext.vocabulary(
-            protocolTitles = emptyList(),
-            sectionDescriptions = emptyList(),
-            reagentNames = transcriptionStore.customVocabulary.first() + contextVocabulary
-        )
+        val instanceId = instanceRepository.activeContext.first().instanceIdOrNull()
+        val vocabulary = transcriptionTermRepository.vocabulary(instanceId, termContext, contextVocabulary)
+        val spokenForms = transcriptionTermRepository.spokenForms(instanceId)
 
-        return transcribeWithUnprimedRetry(engine, file, languageCode, vocabulary, clipDuration)
+        return transcribeWithUnprimedRetry(engine, file, languageCode, vocabulary, clipDuration) { text ->
+            SpokenTermNormalizer.normalize(text, vocabulary, spokenForms)
+        }
     }
 
     suspend fun supportsSelectedLanguageOnDevice(): Boolean {

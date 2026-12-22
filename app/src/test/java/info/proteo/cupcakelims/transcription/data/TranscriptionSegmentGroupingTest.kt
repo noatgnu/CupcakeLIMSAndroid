@@ -80,62 +80,6 @@ class TranscriptionSegmentGroupingTest {
     }
 
     @Test
-    fun `vocabulary keeps first occurrence order and drops case duplicates`() {
-        val terms = ProtocolTranscriptionContext.vocabulary(
-            protocolTitles = listOf("Lysis Protocol", "  ", "lysis protocol"),
-            sectionDescriptions = listOf("Spin at 4C"),
-            reagentNames = listOf("Tris base", "Tris Base"),
-            additionalContextText = null
-        )
-        assertEquals(listOf("Lysis Protocol", "Spin at 4C", "Tris base"), terms)
-    }
-
-    @Test
-    fun `vocabulary draws on every protocol source in order`() {
-        val terms = ProtocolTranscriptionContext.vocabulary(
-            protocolTitles = listOf("Western Blot"),
-            sectionDescriptions = listOf("Transfer"),
-            reagentNames = listOf("Tris-HCl", "SDS"),
-            stepDescriptions = listOf("Add 5 mL Tris-HCl to the gel", "Incubate 10 min")
-        )
-        assertEquals(
-            listOf(
-                "Western Blot",
-                "Transfer",
-                "Tris-HCl",
-                "SDS",
-                "Add 5 mL Tris-HCl to the gel",
-                "Incubate 10 min"
-            ),
-            terms
-        )
-    }
-
-    @Test
-    fun `a reagent name repeated in step text is not duplicated`() {
-        val terms = ProtocolTranscriptionContext.vocabulary(
-            protocolTitles = emptyList(),
-            sectionDescriptions = emptyList(),
-            reagentNames = listOf("Tris-HCl"),
-            stepDescriptions = listOf("tris-hcl")
-        )
-        assertEquals(listOf("Tris-HCl"), terms)
-    }
-
-    @Test
-    fun `additional context is truncated to 150 characters`() {
-        val long = "x".repeat(500)
-        val terms = ProtocolTranscriptionContext.vocabulary(
-            protocolTitles = emptyList(),
-            sectionDescriptions = emptyList(),
-            reagentNames = emptyList(),
-            additionalContextText = long
-        )
-        assertEquals(1, terms.size)
-        assertEquals(150, terms[0].length)
-    }
-
-    @Test
     fun `spoken language default prefers exact then language code then english`() {
         assertEquals("fr-FR", SpokenLanguages.defaultFor("fr-FR"))
         assertEquals("de-DE", SpokenLanguages.defaultFor("de-AT"))

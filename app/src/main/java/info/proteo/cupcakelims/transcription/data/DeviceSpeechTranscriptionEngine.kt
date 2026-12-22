@@ -111,11 +111,9 @@ class DeviceSpeechTranscriptionEngine @Inject constructor(
             putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE_CHANNEL_COUNT, pcm.channelCount)
             putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE_ENCODING, AudioFormat.ENCODING_PCM_16BIT)
             putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE_SAMPLING_RATE, pcm.sampleRate)
-            if (vocabulary.isNotEmpty()) {
-                putStringArrayListExtra(
-                    RecognizerIntent.EXTRA_BIASING_STRINGS,
-                    ArrayList(vocabulary.take(MAX_BIASING_STRINGS))
-                )
+            val biasingStrings = TranscriptionHints.deviceBiasingStrings(vocabulary)
+            if (biasingStrings.isNotEmpty()) {
+                putStringArrayListExtra(RecognizerIntent.EXTRA_BIASING_STRINGS, ArrayList(biasingStrings))
             }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
                 putExtra(RecognizerIntent.EXTRA_REQUEST_WORD_TIMING, true)
@@ -212,6 +210,5 @@ class DeviceSpeechTranscriptionEngine @Inject constructor(
 
     private companion object {
         const val SUPPORT_CHECK_TIMEOUT_MS = 5_000L
-        const val MAX_BIASING_STRINGS = 100
     }
 }

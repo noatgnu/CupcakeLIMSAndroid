@@ -26,6 +26,9 @@ internal fun operationLabel(operationType: String): String =
         OutboxOperationType.ADD_METADATA_COLUMN -> "Add metadata column"
         OutboxOperationType.CREATE_SESSION_TEXT_ANNOTATION -> "Add session note"
         OutboxOperationType.SET_SESSION_ANNOTATION_METADATA_VALUE -> "Set bench value"
+        OutboxOperationType.CREATE_TRANSCRIPTION_TERM -> "Add dictation term"
+        OutboxOperationType.UPDATE_TRANSCRIPTION_TERM -> "Edit dictation term"
+        OutboxOperationType.DELETE_TRANSCRIPTION_TERM -> "Remove dictation term"
         null -> "Pending change"
     }
 

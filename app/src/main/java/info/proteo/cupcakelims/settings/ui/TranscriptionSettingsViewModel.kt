@@ -227,12 +227,7 @@ class TranscriptionSettingsViewModel @Inject constructor(
     val spokenLanguage: StateFlow<String> = transcriptionStore.spokenLanguage
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), "en-US")
 
-    val customVocabulary: StateFlow<List<String>> = transcriptionStore.customVocabulary
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
-
     var onDeviceAvailable by mutableStateOf<Boolean?>(null)
-        private set
-    var newTerm by mutableStateOf("")
         private set
 
     fun refreshAvailability() {
@@ -259,22 +254,5 @@ class TranscriptionSettingsViewModel @Inject constructor(
             transcriptionStore.setSpokenLanguage(code)
             onDeviceAvailable = deviceEngine.supportsOnDeviceRecognition(code)
         }
-    }
-
-    fun onNewTermChange(value: String) {
-        newTerm = value
-    }
-
-    fun addTerm() {
-        val term = newTerm.trim()
-        if (term.isEmpty()) return
-        viewModelScope.launch {
-            transcriptionStore.addVocabularyTerm(term)
-            newTerm = ""
-        }
-    }
-
-    fun removeTerm(term: String) {
-        viewModelScope.launch { transcriptionStore.removeVocabularyTerm(term) }
     }
 }

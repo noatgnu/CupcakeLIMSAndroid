@@ -1,0 +1,15 @@
+{
+  "uniqueId": "net.aspell.wordlist:scowl",
+  "artifactVersion": "2020.12.07",
+  "name": "SCOWL word lists",
+  "description": "Common English word list used to pick out specialist protocol terms for transcription hints.",
+  "website": "http://wordlist.aspell.net/",
+  "developers": [
+    {
+      "name": "Kevin Atkinson"
+    }
+  ],
+  "licenses": [
+    "scowl"
+  ]
+}

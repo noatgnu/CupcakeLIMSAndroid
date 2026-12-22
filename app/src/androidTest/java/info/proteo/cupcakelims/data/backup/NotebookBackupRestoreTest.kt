@@ -35,6 +35,7 @@ import info.proteo.cupcakelims.session.data.TimeKeeperEntity
 import info.proteo.cupcakelims.storage.data.ReagentActionEntity
 import info.proteo.cupcakelims.storage.data.StorageLocationEntity
 import info.proteo.cupcakelims.storage.data.StoredReagentEntity
+import info.proteo.cupcakelims.transcription.data.TranscriptionTermEntity
 import java.io.File
 import java.nio.ByteBuffer
 import java.util.UUID
@@ -346,6 +347,83 @@ class NotebookBackupRestoreTest {
                 val dto = json.decodeFromString<MetadataTableDto>(restoredTable.payloadJson)
                 assertTrue(dto.id < 0)
                 assertEquals(listOf("pH" to "7.4"), dto.columns.map { it.name to it.value })
+            } finally {
+                restoredDb.close()
+            }
+        } finally {
+            stagedExport?.discard()
+            sourceDb.close()
+            context.deleteDatabase("cupcake-$sourceInstanceId.db")
+            restoreDbDir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun dictationTermsSurviveBackupAndRestoreWithTheirParentsAndQueuedChanges() = runBlocking {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val sourceInstanceId = "restore-terms-${UUID.randomUUID()}"
+        val provider = CupcakeDatabaseProvider(context)
+        val sourceDb = provider.databaseFor(sourceInstanceId)
+        val restoreDbDir = File(context.cacheDir, "restore-terms-${UUID.randomUUID()}").apply { mkdirs() }
+        var stagedExport: NotebookBackupExport.StagedExport? = null
+        try {
+            val projectId = UUID.randomUUID().toString()
+            val protocolId = UUID.randomUUID().toString()
+            val localTermId = UUID.randomUUID().toString()
+            sourceDb.projectDao().upsert(ProjectEntity(clientId = projectId, serverId = 101L, projectName = "LRRK2 study", createdAt = 1_700_000_000_000L))
+            sourceDb.protocolDao().upsert(ProtocolEntity(protocolId, null, "Rab10 blot", null, true, true, 1_700_000_000_000L, 1_700_000_000_000L))
+            val terms = sourceDb.transcriptionTermDao()
+            terms.upsert(TranscriptionTermEntity(serverId = 701L, text = "RAB8A", spokenForm = "rab eight a", scope = "global", createdAt = 1L))
+            terms.upsert(
+                TranscriptionTermEntity(
+                    serverId = 702L, text = "LRRK2", spokenForm = "lark two", scope = "project",
+                    projectServerId = 101L, canEdit = false, pendingUpdate = true, createdAt = 2L
+                )
+            )
+            terms.upsert(TranscriptionTermEntity(clientId = localTermId, text = "Superdex 75", scope = "protocol", protocolClientId = protocolId, createdAt = 3L))
+            terms.upsert(TranscriptionTermEntity(text = "Orphan", scope = "project", projectClientId = UUID.randomUUID().toString(), createdAt = 4L))
+            sourceDb.outboxDao().insert(
+                OutboxEntity(
+                    UUID.randomUUID().toString(),
+                    OutboxOperationType.CREATE_TRANSCRIPTION_TERM.wireValue,
+                    localTermId,
+                    null,
+                    "pending", 0, null, 1_700_000_002_000L, 1L
+                )
+            )
+
+            stagedExport = NotebookBackupExport.prepareVerified(
+                context = context,
+                database = sourceDb,
+                attachmentContextKey = PendingAnnotationFileStorage.contextKey(sourceInstanceId),
+                allowLegacyAttachmentFallback = false,
+                passphrase = "dictation terms passphrase",
+                appVersion = "1.0.0",
+                onStage = {}
+            )
+            val restored = NotebookBackupRestore.restore(
+                context = context,
+                backupFile = stagedExport.archiveFile,
+                passphrase = "dictation terms passphrase",
+                databaseDirectory = restoreDbDir
+            )
+            val pausedOp = restored.metadata.pausedPendingOperations.single()
+            assertEquals("createTranscriptionTerm", pausedOp.operation)
+            assertEquals(localTermId, pausedOp.relatedId)
+
+            val restoredDb = Room.databaseBuilder(context, CupcakeDatabase::class.java, restored.databaseFile.absolutePath).build()
+            try {
+                val byText = restoredDb.transcriptionTermDao().all().associateBy { it.text }
+                assertEquals(setOf("RAB8A", "LRRK2", "Superdex 75"), byText.keys)
+                assertEquals("rab eight a", byText.getValue("RAB8A").spokenForm)
+                assertEquals(701L, byText.getValue("RAB8A").serverId)
+                assertEquals(projectId, byText.getValue("LRRK2").projectClientId)
+                assertEquals(101L, byText.getValue("LRRK2").projectServerId)
+                assertEquals(false, byText.getValue("LRRK2").canEdit)
+                assertEquals(true, byText.getValue("LRRK2").pendingUpdate)
+                assertEquals(localTermId, byText.getValue("Superdex 75").clientId)
+                assertEquals(protocolId, byText.getValue("Superdex 75").protocolClientId)
+                assertEquals(null, byText.getValue("Superdex 75").serverId)
             } finally {
                 restoredDb.close()
             }

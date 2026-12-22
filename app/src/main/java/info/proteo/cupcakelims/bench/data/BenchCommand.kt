@@ -1,5 +1,7 @@
 package info.proteo.cupcakelims.bench.data
 
+import info.proteo.cupcakelims.transcription.data.TranscriptionHints
+
 enum class BenchFeedbackVerbosity(val wireValue: String, val label: String) {
     QUIET("quiet", "Quiet"),
     EARCONS_ONLY("earconsOnly", "Earcons Only"),
@@ -181,19 +183,9 @@ object BenchContextualVocabulary {
         protocolTerms: List<String>,
         storedReagentNames: List<String>,
         favouriteDisplayNames: List<String>,
-        ontologyTerms: List<String> = emptyList()
-    ): List<String> {
-        val seen = mutableSetOf<String>()
-        val result = mutableListOf<String>()
-        for (group in listOf(staticCommandTerms, protocolTerms, storedReagentNames, favouriteDisplayNames, ontologyTerms)) {
-            for (term in group) {
-                val trimmed = term.trim()
-                if (trimmed.isEmpty()) continue
-                if (seen.add(trimmed.lowercase())) {
-                    result.add(trimmed)
-                }
-            }
-        }
-        return result
-    }
+        ontologyTerms: List<String> = emptyList(),
+        limit: Int = TranscriptionHints.DEVICE_BIASING_LIMIT
+    ): List<String> = TranscriptionHints.deduplicated(
+        staticCommandTerms + protocolTerms + storedReagentNames + favouriteDisplayNames + ontologyTerms
+    ).take(limit)
 }

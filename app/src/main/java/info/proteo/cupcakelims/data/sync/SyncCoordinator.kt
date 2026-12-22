@@ -16,6 +16,7 @@ import info.proteo.cupcakelims.session.data.SessionRepository
 import info.proteo.cupcakelims.session.data.SetSessionAnnotationMetadataValuePayload
 import info.proteo.cupcakelims.storage.data.ReagentRepository
 import info.proteo.cupcakelims.storage.data.StorageLocationRepository
+import info.proteo.cupcakelims.transcription.data.TranscriptionTermRepository
 import kotlinx.serialization.json.Json
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -32,7 +33,8 @@ class SyncCoordinator @Inject constructor(
     private val storageLocationRepository: StorageLocationRepository,
     private val projectRepository: ProjectRepository,
     private val favouriteMetadataOptionRepository: FavouriteMetadataOptionRepository,
-    private val sessionNotesRepository: SessionNotesRepository
+    private val sessionNotesRepository: SessionNotesRepository,
+    private val transcriptionTermRepository: TranscriptionTermRepository
 ) {
     private val json = Json { ignoreUnknownKeys = true }
 
@@ -87,6 +89,14 @@ class SyncCoordinator @Inject constructor(
                     val serverId = entry.payloadJson?.toLongOrNull() ?: return@replayPending
                     favouriteMetadataOptionRepository.syncDeletedFavourite(instanceId, serverId)
                 }
+                OutboxOperationType.CREATE_TRANSCRIPTION_TERM ->
+                    transcriptionTermRepository.syncLocallyCreatedTerm(instanceId, entry.relatedClientId)
+                OutboxOperationType.UPDATE_TRANSCRIPTION_TERM ->
+                    transcriptionTermRepository.syncLocalUpdate(instanceId, entry.relatedClientId)
+                OutboxOperationType.DELETE_TRANSCRIPTION_TERM -> {
+                    val serverId = entry.payloadJson?.toLongOrNull() ?: return@replayPending
+                    transcriptionTermRepository.syncDeletedTerm(instanceId, serverId)
+                }
                 OutboxOperationType.ADD_METADATA_COLUMN -> {
                     val raw = entry.payloadJson ?: return@replayPending
                     val payload = json.decodeFromString<QueuedAddMetadataColumnPayload>(raw)
@@ -133,6 +143,8 @@ class SyncCoordinator @Inject constructor(
             labGroupRepository.refetchAll(instanceId)
             instrumentRepository.refetchAll(instanceId)
             projectRepository.refetchAll(instanceId)
+            runCatching { transcriptionTermRepository.refetchAll(instanceId) }
         }
+        runCatching { transcriptionTermRepository.importDeviceListIfNeeded(instanceId) }
     }
 }

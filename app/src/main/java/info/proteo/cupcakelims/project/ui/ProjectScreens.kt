@@ -8,6 +8,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.Add
@@ -36,6 +38,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.saveable.rememberSaveable
+import info.proteo.cupcakelims.transcription.data.DictationTermParent
+import info.proteo.cupcakelims.transcription.ui.DictationTermsSection
 import info.proteo.cupcakelims.ui.search.ListSearchField
 import info.proteo.cupcakelims.ui.search.filterBySearch
 import androidx.compose.ui.Modifier
@@ -186,7 +190,7 @@ fun ProjectDetailScreen(
             )
         }
     ) { padding ->
-        Column(modifier = Modifier.fillMaxSize().padding(padding)) {
+        Column(modifier = Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState())) {
             ListItem(
                 headlineContent = { Text(project?.projectName.orEmpty()) },
                 overlineContent = { Text("Name") }
@@ -203,6 +207,14 @@ fun ProjectDetailScreen(
                 headlineContent = { Text("${project?.sessionCount ?: 0}") },
                 overlineContent = { Text("Sessions") }
             )
+            HorizontalDivider()
+            project?.let { current ->
+                DictationTermsSection(
+                    parent = DictationTermParent.Project(current.clientId, current.serverId),
+                    title = "Dictation Terms",
+                    footer = "Names to recognise when dictating notes in this project's sessions. Everyone in the project shares these."
+                )
+            }
             viewModel.errorMessage?.let { message ->
                 Text(
                     message,

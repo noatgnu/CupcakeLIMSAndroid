@@ -186,4 +186,17 @@ class BenchCommandParserTest {
         assertTrue(vocab.contains("SDRF tool version"))
         assertEquals(1, vocab.count { it.equals("Trypsin Gold", ignoreCase = true) })
     }
+
+    @Test
+    fun contextualVocabularyKeepsCommandsAndCapsAtOneHundred() {
+        val vocab = BenchContextualVocabulary.build(
+            protocolTerms = (0 until 200).map { "Protocol$it" },
+            storedReagentNames = listOf("Stored reagent"),
+            favouriteDisplayNames = emptyList()
+        )
+        assertEquals(100, vocab.size)
+        assertTrue(BenchContextualVocabulary.staticCommandTerms.all { it in vocab })
+        assertTrue("Protocol0" in vocab)
+        assertTrue("Stored reagent" !in vocab)
+    }
 }

@@ -18,6 +18,7 @@ import info.proteo.cupcakelims.session.data.AnnotationFolderApi
 import info.proteo.cupcakelims.session.data.SessionApi
 import info.proteo.cupcakelims.storage.data.ReagentApi
 import info.proteo.cupcakelims.storage.data.StorageLocationApi
+import info.proteo.cupcakelims.transcription.data.TranscriptionTermApi
 import kotlinx.serialization.json.Json
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -69,6 +70,8 @@ class ApiClientProvider @Inject constructor(
     fun reagentApi(baseUrl: String): ReagentApi = retrofitFor(baseUrl).create(ReagentApi::class.java)
 
     fun metadataApi(baseUrl: String): MetadataApi = retrofitFor(baseUrl).create(MetadataApi::class.java)
+
+    fun transcriptionTermApi(baseUrl: String): TranscriptionTermApi = retrofitFor(baseUrl).create(TranscriptionTermApi::class.java)
 
     fun asyncTaskApi(baseUrl: String): AsyncTaskApi = retrofitFor(baseUrl).create(AsyncTaskApi::class.java)
 

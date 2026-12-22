@@ -24,6 +24,9 @@ import info.proteo.cupcakelims.bench.data.BenchCommand
 import info.proteo.cupcakelims.bench.data.BenchCommandParser
 import info.proteo.cupcakelims.bench.data.BenchCommandTrigger
 import info.proteo.cupcakelims.bench.data.BenchContextualVocabulary
+import info.proteo.cupcakelims.transcription.data.DictationTermContext
+import info.proteo.cupcakelims.transcription.data.ProtocolTranscriptionContext
+import info.proteo.cupcakelims.transcription.data.TranscriptionTermRepository
 import info.proteo.cupcakelims.bench.data.BenchEarconKind
 import info.proteo.cupcakelims.bench.data.BenchEntityResolver
 import info.proteo.cupcakelims.bench.data.BenchFavouriteCandidate
@@ -244,7 +247,8 @@ class BenchModeViewModel @AssistedInject constructor(
     val mediaButtonTrigger: BenchMediaButtonTrigger,
     val nfcController: CupcakeNFCController,
     val bleController: BenchBLEController,
-    private val wearBenchSyncManager: WearBenchSyncManager
+    private val wearBenchSyncManager: WearBenchSyncManager,
+    private val transcriptionTermRepository: TranscriptionTermRepository
 ) : ViewModel() {
 
     @AssistedFactory
@@ -1942,9 +1946,23 @@ class BenchModeViewModel @AssistedInject constructor(
     private suspend fun buildContextualVocabulary(): List<String> {
         val instanceId = activeContext.first().instanceIdOrNull()
         val db = databaseProvider.databaseFor(instanceId)
-        val protocolTerms = protocolsWithSections.value.flatMap { proto ->
-            listOf(proto.protocol.protocolTitle) + proto.sections.mapNotNull { it.section.sectionDescription }
-        } + currentStepReagents.map { it.reagentName }
+        val protocols = protocolsWithSections.value
+        val automaticTerms = ProtocolTranscriptionContext.vocabulary(
+            protocolTitles = protocols.map { it.protocol.protocolTitle },
+            sectionDescriptions = protocols.flatMap { proto -> proto.sections.mapNotNull { it.section.sectionDescription } },
+            reagentNames = currentStepReagents.map { it.reagentName },
+            stepDescriptions = protocols.flatMap { proto -> proto.sections.flatMap { section -> section.steps.map { it.stepDescription } } },
+            currentStepText = currentStep()?.stepDescription
+        )
+        val protocolTerms = transcriptionTermRepository.vocabulary(
+            instanceId,
+            DictationTermContext(
+                protocolClientIds = protocols.map { it.protocol.clientId }.toSet(),
+                protocolServerIds = protocols.mapNotNull { it.protocol.serverId }.toSet(),
+                projectServerIds = session.value?.projectIds.orEmpty().toSet()
+            ),
+            automaticTerms
+        )
         val storedNames = db.storedReagentDao().allReagentNames()
         val favNames = db.favouriteMetadataOptionDao().getAll()
             .filterNot { it.pendingDeletion }

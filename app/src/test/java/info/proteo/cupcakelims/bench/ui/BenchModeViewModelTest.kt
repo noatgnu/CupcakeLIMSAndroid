@@ -161,7 +161,8 @@ class BenchModeViewModelTest {
             mediaButtonTrigger = mockk<BenchMediaButtonTrigger>(relaxed = true),
             nfcController = mockk<CupcakeNFCController>(relaxed = true),
             bleController = bleController,
-            wearBenchSyncManager = mockk<info.proteo.cupcakelims.wear.WearBenchSyncManager>(relaxed = true)
+            wearBenchSyncManager = mockk<info.proteo.cupcakelims.wear.WearBenchSyncManager>(relaxed = true),
+            transcriptionTermRepository = mockk<info.proteo.cupcakelims.transcription.data.TranscriptionTermRepository>(relaxed = true)
         )
     }
 

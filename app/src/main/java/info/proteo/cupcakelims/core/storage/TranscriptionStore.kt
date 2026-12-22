@@ -14,6 +14,7 @@ import info.proteo.cupcakelims.transcription.data.SpokenLanguages
 import info.proteo.cupcakelims.transcription.data.TranscriptionEngineKind
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
 import java.util.Locale
@@ -39,6 +40,7 @@ class TranscriptionStore @Inject constructor(
         val BENCH_HAPTICS_ENABLED = booleanPreferencesKey("bench_haptics_enabled")
         val BENCH_SLM_MODEL_PATH = stringPreferencesKey("bench_slm_model_path")
         fun overrideEnabled(instanceId: String) = booleanPreferencesKey("engine_override_enabled_$instanceId")
+        fun vocabularyImported(storageKey: String) = booleanPreferencesKey("vocabulary_imported_$storageKey")
         fun instanceEngine(instanceId: String) = stringPreferencesKey("engine_override_$instanceId")
     }
 
@@ -90,6 +92,13 @@ class TranscriptionStore @Inject constructor(
                 preferences[Keys.VOCABULARY] = existing + trimmed
             }
         }
+    }
+
+    suspend fun isVocabularyImported(storageKey: String): Boolean =
+        context.transcriptionDataStore.data.first()[Keys.vocabularyImported(storageKey)] == true
+
+    suspend fun markVocabularyImported(storageKey: String) {
+        context.transcriptionDataStore.edit { it[Keys.vocabularyImported(storageKey)] = true }
     }
 
     suspend fun removeVocabularyTerm(term: String) {

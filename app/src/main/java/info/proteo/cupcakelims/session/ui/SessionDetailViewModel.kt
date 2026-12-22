@@ -35,6 +35,7 @@ import info.proteo.cupcakelims.session.data.PendingAnnotationFileStorage
 import info.proteo.cupcakelims.session.data.SessionEntity
 import info.proteo.cupcakelims.session.data.SessionRepository
 import info.proteo.cupcakelims.storage.data.ReagentRepository
+import info.proteo.cupcakelims.transcription.data.DictationTermContext
 import info.proteo.cupcakelims.transcription.data.ProtocolTranscriptionContext
 import info.proteo.cupcakelims.ui.text.htmlToPlainText
 import info.proteo.cupcakelims.wear.WearBenchSyncManager
@@ -520,12 +521,11 @@ class SessionDetailViewModel @AssistedInject constructor(
                     retranscribeNotice = "Couldn't download the recording to transcribe it."
                     return@launch
                 }
-                val reagentNames = protocolRepository.stepReagentNames(instanceId) +
-                    reagentRepository.cachedReagentNames(instanceId)
                 val outcome = transcriptionCoordinator.transcribe(
                     target,
-                    protocolVocabulary(reagentNames),
-                    clipDuration = 0.0
+                    protocolVocabulary(annotation.stepClientId),
+                    clipDuration = 0.0,
+                    termContext = dictationTermContext()
                 )
                 when (outcome) {
                     is TranscriptionOutcome.DeferredToServer -> retranscribeNotice = outcome.reason
@@ -598,26 +598,36 @@ class SessionDetailViewModel @AssistedInject constructor(
     suspend fun translateToEnglish(text: String, sourceLanguageCode: String): Result<String> =
         onDeviceTranslator.translateToEnglish(text, sourceLanguageCode)
 
-    suspend fun transcribeRecording(file: java.io.File, clipDuration: Double): TranscriptionOutcome {
-        val vocabularyInstanceId = activeContext.first().instanceIdOrNull()
-        val reagentNames = protocolRepository.stepReagentNames(vocabularyInstanceId) +
-            reagentRepository.cachedReagentNames(vocabularyInstanceId)
-        return transcriptionCoordinator.transcribe(file, protocolVocabulary(reagentNames), clipDuration)
+    suspend fun transcribeRecording(file: java.io.File, clipDuration: Double): TranscriptionOutcome =
+        transcriptionCoordinator.transcribe(file, protocolVocabulary(audioDialogStepClientId), clipDuration, dictationTermContext())
+
+    private fun dictationTermContext(): DictationTermContext {
+        val protocols = protocolsWithSections.value.map { it.protocol }
+        return DictationTermContext(
+            protocolClientIds = protocols.map { it.clientId }.toSet(),
+            protocolServerIds = protocols.mapNotNull { it.serverId }.toSet(),
+            projectServerIds = session.value?.projectIds.orEmpty().toSet()
+        )
     }
 
-    private fun protocolVocabulary(sessionReagentNames: List<String>): List<String> {
+    private fun protocolVocabulary(currentStepClientId: String?): List<String> {
         val protocols = protocolsWithSections.value
+        val steps = protocols.flatMap { withSections ->
+            withSections.sections.sortedBy { it.section.order }.flatMap { section -> section.steps.sortedBy { it.order } }
+        }
+        val reagentsByStep = stepReagents.value
+        val currentStepReagentNames = currentStepClientId?.let { id -> reagentsByStep[id].orEmpty().map { it.reagentName } }.orEmpty()
+        val otherReagentNames = steps
+            .filter { it.clientId != currentStepClientId }
+            .flatMap { step -> reagentsByStep[step.clientId].orEmpty().map { it.reagentName } }
         return ProtocolTranscriptionContext.vocabulary(
             protocolTitles = protocols.map { it.protocol.protocolTitle },
             sectionDescriptions = protocols.flatMap { withSections ->
                 withSections.sections.map { it.section.sectionDescription.orEmpty() }
             },
-            reagentNames = sessionReagentNames,
-            stepDescriptions = protocols.flatMap { withSections ->
-                withSections.sections.flatMap { section ->
-                    section.steps.map { htmlToPlainText(it.stepDescription) }
-                }
-            }
+            reagentNames = currentStepReagentNames + otherReagentNames,
+            stepDescriptions = steps.map { htmlToPlainText(it.stepDescription) },
+            currentStepText = steps.firstOrNull { it.clientId == currentStepClientId }?.let { htmlToPlainText(it.stepDescription) }
         )
     }
 

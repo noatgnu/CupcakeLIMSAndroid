@@ -12,6 +12,7 @@ import info.proteo.cupcakelims.metadata.data.CachedMetadataTableEntity
 import info.proteo.cupcakelims.metadata.data.MetadataTableCacheStore
 import info.proteo.cupcakelims.metadata.data.MetadataTableDto
 import info.proteo.cupcakelims.session.data.PendingAnnotationFileStorage
+import info.proteo.cupcakelims.transcription.data.TranscriptionTermScope
 import java.io.File
 import java.net.URI
 import kotlin.io.encoding.Base64
@@ -110,6 +111,8 @@ internal object NotebookReconciliation {
         OutboxOperationType.CREATE_REAGENT_ACTION,
         OutboxOperationType.CREATE_BOOKING,
         OutboxOperationType.DELETE_FAVOURITE_METADATA_OPTION,
+        OutboxOperationType.UPDATE_TRANSCRIPTION_TERM,
+        OutboxOperationType.DELETE_TRANSCRIPTION_TERM,
         OutboxOperationType.UPDATE_METADATA_COLUMN_VALUE,
         OutboxOperationType.ADD_METADATA_COLUMN,
         OutboxOperationType.SYNC_TIME_KEEPER_ACTION
@@ -648,6 +651,7 @@ internal object NotebookReconciliation {
             val reagentActions = restoredDb.reagentActionDao().all()
             val bookings = restoredDb.bookingDao().all()
             val favourites = restoredDb.favouriteMetadataOptionDao().getAll()
+            val transcriptionTerms = restoredDb.transcriptionTermDao().all()
 
             targetDb.withTransaction {
                 val selection = selectRecordsToCopy(
@@ -800,6 +804,20 @@ internal object NotebookReconciliation {
                     copiedRecords++
                 }
 
+                for (term in transcriptionTerms.filter { copies(it.clientId) }) {
+                    targetDb.transcriptionTermDao().upsert(
+                        term.copy(
+                            serverId = null,
+                            projectServerId = if (keepRefs) term.projectServerId else null,
+                            protocolServerId = if (keepRefs) term.protocolServerId else null,
+                            canEdit = true,
+                            pendingDeletion = false,
+                            pendingUpdate = false
+                        )
+                    )
+                    copiedRecords++
+                }
+
                 val existingOutbox = targetDb.outboxDao().fetchAll()
                 val existingOutboxIds = existingOutbox.map { it.id }.toMutableSet()
                 var nextSequence = (targetDb.outboxDao().maxSequence() ?: 0L) + 1L
@@ -948,6 +966,7 @@ internal object NotebookReconciliation {
             addAll(targetDb.reagentActionDao().all().map { it.clientId })
             addAll(targetDb.bookingDao().all().map { it.clientId })
             addAll(targetDb.favouriteMetadataOptionDao().getAll().map { it.clientId })
+            addAll(targetDb.transcriptionTermDao().all().map { it.clientId })
             if (sharesServer) {
                 targetDb.storageLocationDao().getAll().forEach { add(serverParentKey("storage", it.serverId)) }
                 targetDb.instrumentDao().all().forEach { add(serverParentKey("instrument", it.serverId)) }
@@ -978,6 +997,12 @@ internal object NotebookReconciliation {
                 add(RestoredRecord(it.clientId, it.serverId, listOf(serverParentKey("instrument", it.instrumentServerId))))
             }
             restoredDb.favouriteMetadataOptionDao().getAll().forEach { add(RestoredRecord(it.clientId, it.serverId)) }
+            restoredDb.transcriptionTermDao().all().forEach { term ->
+                val serverOnlyParent = (term.termScope == TranscriptionTermScope.PROJECT && term.projectClientId == null) ||
+                    (term.termScope == TranscriptionTermScope.PROTOCOL && term.protocolClientId == null)
+                val unlinkable = if (serverOnlyParent && !sharesServer) listOf(serverParentKey("unlinkable", 0)) else emptyList()
+                add(RestoredRecord(term.clientId, term.serverId, listOf(term.projectClientId, term.protocolClientId) + unlinkable))
+            }
         }
         return selectRecordsToCopy(targetIds, restored)
     }

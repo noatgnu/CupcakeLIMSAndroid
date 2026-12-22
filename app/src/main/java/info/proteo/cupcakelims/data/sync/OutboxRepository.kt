@@ -146,6 +146,8 @@ class OutboxRepository @Inject constructor(
             OutboxOperationType.SET_SESSION_ANNOTATION_METADATA_VALUE -> "SELECT clientId FROM step_annotations WHERE clientId = ?"
             OutboxOperationType.SYNC_TIME_KEEPER_ACTION -> "SELECT sessionClientId, stepClientId FROM time_keepers WHERE clientId = ?"
             OutboxOperationType.CREATE_SESSION -> "SELECT protocolClientIds FROM sessions WHERE clientId = ?"
+            OutboxOperationType.CREATE_TRANSCRIPTION_TERM ->
+                "SELECT projectClientId, protocolClientId FROM transcription_terms WHERE clientId = ?"
             else -> return emptyList()
         }
         val database = databaseProvider.databaseFor(instanceId).openHelper.readableDatabase

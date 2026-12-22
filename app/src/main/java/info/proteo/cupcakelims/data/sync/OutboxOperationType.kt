@@ -22,7 +22,10 @@ enum class OutboxOperationType(val wireValue: String) {
     UPDATE_METADATA_COLUMN_VALUE("updateMetadataColumnValue"),
     ADD_METADATA_COLUMN("addMetadataColumn"),
     CREATE_SESSION_TEXT_ANNOTATION("createSessionTextAnnotation"),
-    SET_SESSION_ANNOTATION_METADATA_VALUE("setSessionAnnotationMetadataValue");
+    SET_SESSION_ANNOTATION_METADATA_VALUE("setSessionAnnotationMetadataValue"),
+    CREATE_TRANSCRIPTION_TERM("createTranscriptionTerm"),
+    UPDATE_TRANSCRIPTION_TERM("updateTranscriptionTerm"),
+    DELETE_TRANSCRIPTION_TERM("deleteTranscriptionTerm");
 
     companion object {
         fun fromWireValue(value: String): OutboxOperationType =
