@@ -39,6 +39,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.foundation.layout.Box
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import info.proteo.cupcakelims.metadata.data.METADATA_COLUMN_TYPE_OPTIONS
 import info.proteo.cupcakelims.metadata.data.MetadataColumnDto
@@ -162,10 +165,22 @@ private fun MetadataColumnRow(
     onDelete: () -> Unit,
     onFindReplace: () -> Unit
 ) {
+    val rowActions = buildList {
+        if (canEdit) {
+            add(CustomAccessibilityAction("Edit value") { onClick(); true })
+            add(CustomAccessibilityAction("Find & Replace") { onFindReplace(); true })
+            add(CustomAccessibilityAction("Delete") { onDelete(); true })
+        }
+    }
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .then(if (canEdit) Modifier.clickable(onClick = onClick) else Modifier)
+            .semantics {
+                if (rowActions.isNotEmpty()) {
+                    customActions = rowActions
+                }
+            }
             .padding(vertical = 8.dp)
     ) {
         Column(modifier = Modifier.weight(1f)) {

@@ -57,7 +57,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
@@ -389,8 +391,21 @@ fun BackupSettingsScreen(
                 )
                 restoredNotebooks.forEach { notebook ->
                     val isActive = (activeContext as? ActiveContext.Restored)?.notebook?.id == notebook.id
+                    val notebookActions = buildList {
+                        if (!isActive) {
+                            add(CustomAccessibilityAction("Open") {
+                                viewModel.openRestoredNotebook(notebook, onSwitchToRestored)
+                                true
+                            })
+                        }
+                        add(CustomAccessibilityAction("Delete restored copy") {
+                            notebookPendingDelete = notebook
+                            true
+                        })
+                    }
                     Card(modifier = Modifier.fillMaxWidth()) {
                         ListItem(
+                            modifier = Modifier.semantics { customActions = notebookActions },
                             headlineContent = {
                                 Text(if (isActive) "${notebook.label} (Active)" else notebook.label)
                             },

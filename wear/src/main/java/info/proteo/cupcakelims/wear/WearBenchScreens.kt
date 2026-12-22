@@ -51,6 +51,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -464,8 +465,7 @@ private fun WearBenchStepScreen(
                         text = step.sectionTitle,
                         style = MaterialTheme.typography.caption2,
                         color = Color(0xFFB0B0B0),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                        textAlign = TextAlign.Center
                     )
                     Text(
                         text = "Step ${step.stepNumber} of ${session.steps.size}",
@@ -507,28 +507,56 @@ private fun WearBenchStepScreen(
                                 style = MaterialTheme.typography.caption3,
                                 color = if (isRunning) Color(0xFF34C759) else Color(0xFFB0B0B0)
                             )
-                            Row(
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                CompactChip(
-                                    onClick = { onToggleTimer(step) },
-                                    colors = ChipDefaults.chipColors(
-                                        backgroundColor = if (isRunning) Color(0xFFFF9F0A) else Color(0xFF34C759),
-                                        contentColor = Color.Black
-                                    ),
-                                    label = { Text(if (isRunning) "Pause" else "Start") }
-                                )
-                                Button(
-                                    onClick = { onResetTimer(step) },
-                                    modifier = Modifier.size(48.dp),
-                                    colors = ButtonDefaults.secondaryButtonColors()
+                            val stackControls = LocalDensity.current.fontScale >= 1.3f
+                            if (stackControls) {
+                                Column(
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.spacedBy(6.dp)
                                 ) {
-                                    Icon(
-                                        imageVector = Icons.Outlined.Refresh,
-                                        contentDescription = "Reset timer",
-                                        modifier = Modifier.size(20.dp)
+                                    CompactChip(
+                                        onClick = { onToggleTimer(step) },
+                                        colors = ChipDefaults.chipColors(
+                                            backgroundColor = if (isRunning) Color(0xFFFF9F0A) else Color(0xFF34C759),
+                                            contentColor = Color.Black
+                                        ),
+                                        label = { Text(if (isRunning) "Pause" else "Start") }
                                     )
+                                    Button(
+                                        onClick = { onResetTimer(step) },
+                                        modifier = Modifier.size(48.dp),
+                                        colors = ButtonDefaults.secondaryButtonColors()
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Outlined.Refresh,
+                                            contentDescription = "Reset timer",
+                                            modifier = Modifier.size(20.dp)
+                                        )
+                                    }
+                                }
+                            } else {
+                                Row(
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    CompactChip(
+                                        onClick = { onToggleTimer(step) },
+                                        colors = ChipDefaults.chipColors(
+                                            backgroundColor = if (isRunning) Color(0xFFFF9F0A) else Color(0xFF34C759),
+                                            contentColor = Color.Black
+                                        ),
+                                        label = { Text(if (isRunning) "Pause" else "Start") }
+                                    )
+                                    Button(
+                                        onClick = { onResetTimer(step) },
+                                        modifier = Modifier.size(48.dp),
+                                        colors = ButtonDefaults.secondaryButtonColors()
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Outlined.Refresh,
+                                            contentDescription = "Reset timer",
+                                            modifier = Modifier.size(20.dp)
+                                        )
+                                    }
                                 }
                             }
                         }

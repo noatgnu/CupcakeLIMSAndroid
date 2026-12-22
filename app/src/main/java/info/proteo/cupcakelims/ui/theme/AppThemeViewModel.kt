@@ -22,4 +22,19 @@ class AppThemeViewModel @Inject constructor(
     val appearance: StateFlow<String> = instanceRepository.activeContext
         .flatMapLatest { ctx -> appearanceStore.effectiveAppearance(ctx) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), "system")
+
+    val protocolLineSpacing: StateFlow<String> = appearanceStore.protocolLineSpacing
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), "normal")
+
+    val useAtkinsonHyperlegible: StateFlow<Boolean> = appearanceStore.useAtkinsonHyperlegible
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
+
+    val useFixedStepTextSize: StateFlow<Boolean> = appearanceStore.useFixedStepTextSize
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
+
+    val stepTextSize: StateFlow<Int> = appearanceStore.stepTextSize
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 16)
+
+    val largerTapTargets: StateFlow<Boolean> = appearanceStore.largerTapTargets
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
 }

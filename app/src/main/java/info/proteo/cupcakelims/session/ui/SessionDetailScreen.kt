@@ -1,6 +1,7 @@
 package info.proteo.cupcakelims.session.ui
 
 import info.proteo.cupcakelims.ui.restored.LocalLocksServerRecords
+import info.proteo.cupcakelims.ui.theme.LocalReadingComfort
 import info.proteo.cupcakelims.ui.restored.isEditableInContext
 import info.proteo.cupcakelims.ui.restored.RestoredReadOnlyNotice
 import info.proteo.cupcakelims.ui.components.MissingResourceBadge
@@ -84,6 +85,9 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import coil.compose.AsyncImage
@@ -313,10 +317,41 @@ fun SessionDetailScreen(
                                     append(duration)
                                 }
                             }
+                            var addSheetStep by remember { mutableStateOf<String?>(null) }
+                            val stepTimeKeeper = timeKeepers[step.clientId]
+                            val stepTimerEditable = isEditableInContext(stepTimeKeeper?.serverId)
+                            val stepCustomActions = buildList {
+                                add(CustomAccessibilityAction("Add annotation") {
+                                    addSheetStep = step.clientId
+                                    true
+                                })
+                                val stepDur = step.stepDuration?.takeIf { it > 0 }
+                                if (stepDur != null && stepTimerEditable) {
+                                    if (stepTimeKeeper?.started == true) {
+                                        add(CustomAccessibilityAction("Stop timer") {
+                                            viewModel.stopStepTimer(stepTimeKeeper.clientId)
+                                            true
+                                        })
+                                    } else {
+                                        add(CustomAccessibilityAction(if (stepTimeKeeper == null) "Start timer" else "Resume timer") {
+                                            viewModel.startStepTimer(step.clientId, stepDur)
+                                            true
+                                        })
+                                    }
+                                    if (stepTimeKeeper != null) {
+                                        add(CustomAccessibilityAction("Reset timer") {
+                                            viewModel.resetStepTimer(stepTimeKeeper.clientId)
+                                            true
+                                        })
+                                    }
+                                }
+                            }
                             Text(
                                 text = renderedStep,
-                                modifier = Modifier.padding(top = 4.dp, start = 8.dp),
-                                style = MaterialTheme.typography.bodyMedium
+                                modifier = Modifier
+                                    .padding(top = 4.dp, start = 8.dp)
+                                    .semantics { customActions = stepCustomActions },
+                                style = LocalReadingComfort.current.applyToProtocolStyle(MaterialTheme.typography.bodyMedium)
                             )
                             step.stepDuration?.takeIf { it > 0 }?.let { duration ->
                                 Box(
@@ -324,7 +359,7 @@ fun SessionDetailScreen(
                                 ) {
                                     StepTimerRow(
                                         stepDurationSeconds = duration,
-                                        timeKeeper = timeKeepers[step.clientId],
+                                        timeKeeper = stepTimeKeeper,
                                         onStart = { viewModel.startStepTimer(step.clientId, duration) },
                                         onStop = { tkClientId -> viewModel.stopStepTimer(tkClientId) },
                                         onReset = { tkClientId -> viewModel.resetStepTimer(tkClientId) }
@@ -347,7 +382,6 @@ fun SessionDetailScreen(
                                     addedBy = viewModel.addedBy(annotation, annotationAuthors)
                                 )
                             }
-                            var addSheetStep by remember { mutableStateOf<String?>(null) }
                             val isFirstTutorialStep = sectionWithSteps.section.clientId == firstSectionClientId && stepIndex == 0
                             val addButtonModifier = if (isFirstTutorialStep) {
                                 Modifier
@@ -602,8 +636,49 @@ private fun StepAnnotationRow(
         else -> annotation.annotationText.ifBlank { presentation.label }
     }
 
+    val annotationEditable = isEditableInContext(annotation.serverId)
+    val canEditCaptions = (annotation.annotationType == "audio" && annotation.fileUrl != null) ||
+        (annotation.annotationType == "video" && !annotation.transcription.isNullOrBlank())
+    val rowCustomActions = buildList {
+        if (annotation.annotationType == "sketch" && annotation.fileUrl != null) {
+            add(CustomAccessibilityAction("View sketch") {
+                onViewSketch(annotation.fileUrl)
+                true
+            })
+        }
+        if (canEditCaptions) {
+            add(CustomAccessibilityAction("Edit captions") {
+                onEditCaptions(annotation)
+                true
+            })
+            if (!isRetranscribing) {
+                add(CustomAccessibilityAction("Retranscribe") {
+                    onRetranscribe(annotation)
+                    true
+                })
+            }
+        }
+        if (annotationEditable) {
+            add(CustomAccessibilityAction(if (annotation.scratched) "Unscratch" else "Scratch") {
+                onToggleScratch()
+                true
+            })
+            add(CustomAccessibilityAction("Delete") {
+                onDelete()
+                true
+            })
+        }
+    }
+
     ListItem(
-        modifier = Modifier.fillMaxWidth().alpha(if (annotation.scratched) 0.5f else 1f),
+        modifier = Modifier
+            .fillMaxWidth()
+            .alpha(if (annotation.scratched) 0.5f else 1f)
+            .semantics {
+                if (rowCustomActions.isNotEmpty()) {
+                    customActions = rowCustomActions
+                }
+            },
         leadingContent = { Icon(presentation.icon, contentDescription = null) },
         headlineContent = { Text(headline) },
         supportingContent = {

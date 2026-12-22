@@ -46,6 +46,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import info.proteo.cupcakelims.protocol.data.ProtocolSectionEntity
@@ -342,6 +345,13 @@ private fun SectionRow(
         )
         section.sectionDuration?.let { append(" · ${it / 60} min") }
     }
+    val sectionEditable = isEditableInContext(section.serverId)
+    val rowActions = buildList {
+        if (sectionEditable) {
+            add(CustomAccessibilityAction("Edit section") { onEdit(); true })
+            add(CustomAccessibilityAction("Delete section") { onDelete(); true })
+        }
+    }
     ListItem(
         headlineContent = { Text(section.sectionDescription?.takeIf { it.isNotBlank() } ?: "Untitled Section") },
         supportingContent = { Text(subtitle) },
@@ -351,7 +361,6 @@ private fun SectionRow(
                 IconButton(onClick = { menuOpen = true }) {
                     Icon(Icons.Outlined.MoreVert, contentDescription = "Section actions")
                 }
-                val sectionEditable = isEditableInContext(section.serverId)
                 DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
                     DropdownMenuItem(
                         text = { Text("Edit section") },
@@ -377,5 +386,10 @@ private fun SectionRow(
             .fillMaxWidth()
             .tutorialAnchor("protocol.section.${section.clientId.lowercase()}")
             .clickable(onClick = onClick)
+            .semantics {
+                if (rowActions.isNotEmpty()) {
+                    customActions = rowActions
+                }
+            }
     )
 }

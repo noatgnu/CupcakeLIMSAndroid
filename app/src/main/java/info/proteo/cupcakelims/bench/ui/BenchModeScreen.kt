@@ -1,6 +1,9 @@
 package info.proteo.cupcakelims.bench.ui
 
+import androidx.compose.ui.platform.LocalDensity
+import info.proteo.cupcakelims.ui.theme.LocalReadingComfort
 import android.Manifest
+import android.view.InputDevice
 import android.view.KeyEvent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -13,10 +16,12 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -74,13 +79,13 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.KeyEventType
-import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalContext
@@ -99,13 +104,18 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.window.core.layout.WindowWidthSizeClass
+import info.proteo.cupcakelims.bench.data.AccessibleTapTargetMetrics
 import info.proteo.cupcakelims.bench.data.BenchBLEConnectionState
 import info.proteo.cupcakelims.bench.data.BenchBLEReading
 import info.proteo.cupcakelims.bench.data.BenchCommandTrigger
+import info.proteo.cupcakelims.bench.data.BenchConfigurableAction
 import info.proteo.cupcakelims.bench.data.BenchEarconKind
 import info.proteo.cupcakelims.bench.data.BenchFeedbackVerbosity
+import info.proteo.cupcakelims.bench.data.BenchInputConfiguration
+import info.proteo.cupcakelims.bench.data.BenchRemappableKey
 import info.proteo.cupcakelims.bench.data.BenchVisualCue
 import info.proteo.cupcakelims.bench.data.BenchWakeWordSensitivity
+import info.proteo.cupcakelims.session.ui.ActivityKeyShortcuts
 import info.proteo.cupcakelims.session.ui.StepTimerRow
 import info.proteo.cupcakelims.storage.data.CupcakeQRLabelSpec
 import info.proteo.cupcakelims.storage.data.CupcakeScanPayload
@@ -153,6 +163,11 @@ fun BenchModeScreen(
     val bleLatestReadings by viewModel.bleController.latestReadings.collectAsState()
     val lastCue by viewModel.audioFeedback.lastCue.collectAsState()
     val hapticsEnabled by viewModel.hapticsEnabled.collectAsState()
+    val benchInputConfig by viewModel.benchInputConfig.collectAsState()
+    val largerTapTargets = LocalReadingComfort.current.largerTapTargets
+    val primaryControlHeight = AccessibleTapTargetMetrics.benchPrimaryControlHeightDp(largerTapTargets).dp
+    val minTapTarget = AccessibleTapTargetMetrics.minimumTouchDp(largerTapTargets).dp
+    val controlSpacing = AccessibleTapTargetMetrics.spacingDp(largerTapTargets).dp
     val cueIdAtEntry = remember { viewModel.audioFeedback.lastCue.value?.id }
     var visualCue by remember { mutableStateOf<BenchVisualCue?>(null) }
     LaunchedEffect(lastCue) {
@@ -230,9 +245,10 @@ fun BenchModeScreen(
         viewModel.nfcController.activeBenchScanHandler = { raw ->
             viewModel.handleScannedPayload(raw)
         }
-        viewModel.mediaButtonTrigger.activate { trigger ->
-            viewModel.handleHardwareTrigger(trigger)
-        }
+        viewModel.mediaButtonTrigger.activate(
+            resolveTrigger = { keyCode -> viewModel.benchInputConfig.value.resolveMediaKeyCode(keyCode) },
+            onTrigger = { trigger -> viewModel.handleHardwareTrigger(trigger) }
+        )
         onDispose {
             view.keepScreenOn = false
             viewModel.setBenchActive(false)
@@ -249,48 +265,69 @@ fun BenchModeScreen(
     val focusManager = LocalFocusManager.current
     var isCommandFieldFocused by remember { mutableStateOf(false) }
 
-    Scaffold(
-        modifier = Modifier
-            .fillMaxSize()
-            .onPreviewKeyEvent { keyEvent ->
-                if (keyEvent.type == KeyEventType.KeyDown &&
-                    keyEvent.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_ESCAPE &&
-                    isCommandFieldFocused
-                ) {
-                    focusManager.clearFocus()
+    val latestConfig by rememberUpdatedState(benchInputConfig)
+    val latestCommandFieldFocused by rememberUpdatedState(isCommandFieldFocused)
+    val latestModalOpen by rememberUpdatedState(
+        viewModel.ocrCaptureMode != null || viewModel.showScanStand || viewModel.showBleSensors || showBenchQrDeck
+    )
+
+    DisposableEffect(Unit) {
+        val handler: (KeyEvent) -> Boolean = { native ->
+            if (native.action != KeyEvent.ACTION_DOWN || latestModalOpen) {
+                false
+            } else if (native.keyCode == KeyEvent.KEYCODE_ESCAPE && latestCommandFieldFocused) {
+                focusManager.clearFocus()
+                true
+            } else {
+                val isGamepadSource =
+                    (native.source and InputDevice.SOURCE_GAMEPAD) == InputDevice.SOURCE_GAMEPAD ||
+                        (native.source and InputDevice.SOURCE_JOYSTICK) == InputDevice.SOURCE_JOYSTICK
+                val trigger = latestConfig.resolveKeyEvent(
+                    keyCode = native.keyCode,
+                    isCtrlPressed = native.isCtrlPressed,
+                    isAltPressed = native.isAltPressed,
+                    isMetaPressed = native.isMetaPressed,
+                    isGamepadSource = isGamepadSource,
+                    isTextFieldFocused = latestCommandFieldFocused
+                )
+                if (trigger != null) {
+                    viewModel.handleHardwareTrigger(trigger)
                     true
                 } else {
                     false
                 }
             }
-            .onKeyEvent { keyEvent ->
-                if (keyEvent.type != KeyEventType.KeyDown || isCommandFieldFocused) return@onKeyEvent false
-                when (keyEvent.nativeKeyEvent.keyCode) {
-                    KeyEvent.KEYCODE_DPAD_RIGHT -> {
-                        viewModel.handleHardwareTrigger(BenchCommandTrigger.NEXT_STEP)
-                        true
-                    }
-                    KeyEvent.KEYCODE_DPAD_LEFT -> {
-                        viewModel.handleHardwareTrigger(BenchCommandTrigger.PREVIOUS_STEP)
-                        true
-                    }
-                    KeyEvent.KEYCODE_SPACE, KeyEvent.KEYCODE_ENTER -> {
-                        viewModel.handleHardwareTrigger(BenchCommandTrigger.PUSH_TO_TALK_TOGGLE)
-                        true
-                    }
-                    KeyEvent.KEYCODE_T -> {
-                        viewModel.handleHardwareTrigger(BenchCommandTrigger.TOGGLE_TIMER)
-                        true
-                    }
-                    KeyEvent.KEYCODE_C -> {
-                        viewModel.handleHardwareTrigger(BenchCommandTrigger.CONFIRM)
-                        true
-                    }
-                    KeyEvent.KEYCODE_ESCAPE -> {
-                        viewModel.handleHardwareTrigger(BenchCommandTrigger.CANCEL)
-                        true
-                    }
-                    else -> false
+        }
+        ActivityKeyShortcuts.register(handler)
+        onDispose { ActivityKeyShortcuts.unregister(handler) }
+    }
+
+    Scaffold(
+        modifier = Modifier
+            .fillMaxSize()
+            .onPreviewKeyEvent { keyEvent ->
+                if (keyEvent.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                val native = keyEvent.nativeKeyEvent
+                if (native.keyCode == KeyEvent.KEYCODE_ESCAPE && isCommandFieldFocused) {
+                    focusManager.clearFocus()
+                    return@onPreviewKeyEvent true
+                }
+                val isGamepadSource =
+                    (native.source and InputDevice.SOURCE_GAMEPAD) == InputDevice.SOURCE_GAMEPAD ||
+                        (native.source and InputDevice.SOURCE_JOYSTICK) == InputDevice.SOURCE_JOYSTICK
+                val trigger = benchInputConfig.resolveKeyEvent(
+                    keyCode = native.keyCode,
+                    isCtrlPressed = native.isCtrlPressed,
+                    isAltPressed = native.isAltPressed,
+                    isMetaPressed = native.isMetaPressed,
+                    isGamepadSource = isGamepadSource,
+                    isTextFieldFocused = isCommandFieldFocused
+                )
+                if (trigger != null) {
+                    viewModel.handleHardwareTrigger(trigger)
+                    true
+                } else {
+                    false
                 }
             },
         topBar = {
@@ -561,7 +598,7 @@ fun BenchModeScreen(
                                     onQuickLogBle = { viewModel.logBleSnapshotReadings(bleLatestReadings, "Quick log BLE") }
                                 )
                             }
-                            item { BenchHotkeysCard() }
+                            item { BenchHotkeysCard(config = benchInputConfig) }
                             if (stepNotes.isNotEmpty()) {
                                 item {
                                     Text(
@@ -752,7 +789,8 @@ fun BenchModeScreen(
                     )
                     Button(
                         onClick = { viewModel.submitManualCommand() },
-                        enabled = viewModel.manualCommandText.isNotBlank()
+                        enabled = viewModel.manualCommandText.isNotBlank(),
+                        modifier = Modifier.defaultMinSize(minWidth = minTapTarget, minHeight = minTapTarget)
                     ) {
                         Text("Run")
                     }
@@ -764,6 +802,7 @@ fun BenchModeScreen(
                                 audioPermLauncher.launch(Manifest.permission.RECORD_AUDIO)
                             }
                         },
+                        modifier = Modifier.heightIn(min = primaryControlHeight),
                         colors = ButtonDefaults.buttonColors(
                             containerColor = if (isListening) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
                         )
@@ -774,17 +813,24 @@ fun BenchModeScreen(
                     }
                     OutlinedButton(
                         onClick = { viewModel.openOCRCapture(BenchOCRCaptureMode.STATIC_DISPLAY) },
-                        modifier = Modifier.testTag("bench_ocr_button")
+                        modifier = Modifier
+                            .defaultMinSize(minWidth = minTapTarget, minHeight = primaryControlHeight)
+                            .testTag("bench_ocr_button")
                     ) {
                         Icon(Icons.Outlined.DocumentScanner, contentDescription = "Instrument Display OCR")
                     }
                     OutlinedButton(
                         onClick = { viewModel.openScanStand() },
-                        modifier = Modifier.testTag("bench_scan_stand_button")
+                        modifier = Modifier
+                            .defaultMinSize(minWidth = minTapTarget, minHeight = primaryControlHeight)
+                            .testTag("bench_scan_stand_button")
                     ) {
                         Icon(Icons.Outlined.QrCodeScanner, contentDescription = "Continuous Scan Stand")
                     }
-                    OutlinedButton(onClick = { launchCameraCapture() }) {
+                    OutlinedButton(
+                        onClick = { launchCameraCapture() },
+                        modifier = Modifier.defaultMinSize(minWidth = minTapTarget, minHeight = primaryControlHeight)
+                    ) {
                         Icon(Icons.Outlined.CameraAlt, contentDescription = "Take photo")
                     }
                 }
@@ -808,12 +854,13 @@ fun BenchModeScreen(
                         )
                         Button(
                             onClick = { viewModel.submitManualCommand() },
-                            enabled = viewModel.manualCommandText.isNotBlank()
+                            enabled = viewModel.manualCommandText.isNotBlank(),
+                            modifier = Modifier.defaultMinSize(minWidth = minTapTarget, minHeight = minTapTarget)
                         ) {
                             Text("Run")
                         }
                     }
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(controlSpacing)) {
                         Button(
                             onClick = {
                                 if (viewModel.speechController.hasRecordPermission()) {
@@ -822,7 +869,7 @@ fun BenchModeScreen(
                                     audioPermLauncher.launch(Manifest.permission.RECORD_AUDIO)
                                 }
                             },
-                            modifier = Modifier.weight(1f).height(54.dp),
+                            modifier = Modifier.weight(1f).height(primaryControlHeight),
                             colors = ButtonDefaults.buttonColors(
                                 containerColor = if (isListening) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
                             )
@@ -834,19 +881,19 @@ fun BenchModeScreen(
                         }
                         OutlinedButton(
                             onClick = { viewModel.openOCRCapture(BenchOCRCaptureMode.STATIC_DISPLAY) },
-                            modifier = Modifier.height(54.dp).testTag("bench_ocr_button")
+                            modifier = Modifier.height(primaryControlHeight).testTag("bench_ocr_button")
                         ) {
                             Icon(Icons.Outlined.DocumentScanner, contentDescription = "Instrument Display OCR")
                         }
                         OutlinedButton(
                             onClick = { viewModel.openScanStand() },
-                            modifier = Modifier.height(54.dp).testTag("bench_scan_stand_button")
+                            modifier = Modifier.height(primaryControlHeight).testTag("bench_scan_stand_button")
                         ) {
                             Icon(Icons.Outlined.QrCodeScanner, contentDescription = "Continuous Scan Stand")
                         }
                         OutlinedButton(
                             onClick = { launchCameraCapture() },
-                            modifier = Modifier.height(54.dp)
+                            modifier = Modifier.height(primaryControlHeight)
                         ) {
                             Icon(Icons.Outlined.CameraAlt, contentDescription = "Take photo")
                         }
@@ -1087,9 +1134,12 @@ private fun BenchVisualCueBanner(
                 )
             }
             if (cue.isDismissible) {
+                val minTap = AccessibleTapTargetMetrics.minimumTouchDp(LocalReadingComfort.current.largerTapTargets).dp
                 IconButton(
                     onClick = onDismiss,
-                    modifier = Modifier.testTag("benchDismissVisualCueButton")
+                    modifier = Modifier
+                        .defaultMinSize(minWidth = minTap, minHeight = minTap)
+                        .testTag("benchDismissVisualCueButton")
                 ) {
                     Icon(
                         imageVector = Icons.Outlined.Close,
@@ -1110,33 +1160,90 @@ private fun BenchStepHeader(
     onPrevious: () -> Unit,
     onNext: () -> Unit
 ) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween
-    ) {
-        Column(modifier = Modifier.weight(1f)) {
+    val readingComfort = LocalReadingComfort.current
+    val useStackedLayout = LocalDensity.current.fontScale >= 1.5f
+    val stepBtnSize = AccessibleTapTargetMetrics.benchStepButtonSizeDp(readingComfort.largerTapTargets).dp
+    val btnSpacing = AccessibleTapTargetMetrics.spacingDp(readingComfort.largerTapTargets).dp
+    val titleColor = if (readingComfort.isHighContrast) {
+        MaterialTheme.colorScheme.onSurface
+    } else {
+        MaterialTheme.colorScheme.secondary
+    }
+    if (useStackedLayout) {
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
             Text(
                 sectionTitle,
                 style = MaterialTheme.typography.labelLarge,
-                color = MaterialTheme.colorScheme.secondary
+                color = titleColor
             )
             Text(
                 "Step ${stepIndex + 1} of $totalSteps",
                 style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Bold
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier.testTag("benchStepCounter")
             )
-        }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedButton(onClick = onPrevious, enabled = stepIndex > 0) {
-                Icon(Icons.AutoMirrored.Outlined.KeyboardArrowLeft, contentDescription = "Previous step")
+            Row(horizontalArrangement = Arrangement.spacedBy(btnSpacing)) {
+                OutlinedButton(
+                    onClick = onPrevious,
+                    enabled = stepIndex > 0,
+                    modifier = Modifier
+                        .defaultMinSize(minWidth = stepBtnSize, minHeight = stepBtnSize)
+                        .testTag("benchPreviousStepButton")
+                ) {
+                    Icon(Icons.AutoMirrored.Outlined.KeyboardArrowLeft, contentDescription = "Previous step")
+                }
+                OutlinedButton(
+                    onClick = onNext,
+                    enabled = stepIndex < totalSteps - 1,
+                    modifier = Modifier
+                        .defaultMinSize(minWidth = stepBtnSize, minHeight = stepBtnSize)
+                        .tutorialAnchor("bench.nextStep")
+                ) {
+                    Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, contentDescription = "Next step")
+                }
             }
-            OutlinedButton(
-                onClick = onNext,
-                enabled = stepIndex < totalSteps - 1,
-                modifier = Modifier.tutorialAnchor("bench.nextStep")
-            ) {
-                Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, contentDescription = "Next step")
+        }
+    } else {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    sectionTitle,
+                    style = MaterialTheme.typography.labelLarge,
+                    color = titleColor
+                )
+                Text(
+                    "Step ${stepIndex + 1} of $totalSteps",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.testTag("benchStepCounter")
+                )
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(btnSpacing)) {
+                OutlinedButton(
+                    onClick = onPrevious,
+                    enabled = stepIndex > 0,
+                    modifier = Modifier
+                        .defaultMinSize(minWidth = stepBtnSize, minHeight = stepBtnSize)
+                        .testTag("benchPreviousStepButton")
+                ) {
+                    Icon(Icons.AutoMirrored.Outlined.KeyboardArrowLeft, contentDescription = "Previous step")
+                }
+                OutlinedButton(
+                    onClick = onNext,
+                    enabled = stepIndex < totalSteps - 1,
+                    modifier = Modifier
+                        .defaultMinSize(minWidth = stepBtnSize, minHeight = stepBtnSize)
+                        .tutorialAnchor("bench.nextStep")
+                ) {
+                    Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, contentDescription = "Next step")
+                }
             }
         }
     }
@@ -1147,17 +1254,23 @@ private fun BenchInstructionsCard(
     instructions: androidx.compose.ui.text.AnnotatedString,
     isWide: Boolean
 ) {
+    val readingComfort = LocalReadingComfort.current
+    val baseStyle = if (isWide) MaterialTheme.typography.headlineSmall else MaterialTheme.typography.titleLarge
+    val instructionStyle = readingComfort.applyToProtocolStyle(baseStyle, applyFixedTextSize = false)
     Surface(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(12.dp),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        border = BorderStroke(
+            width = if (readingComfort.isHighContrast) 1.5.dp else 1.dp,
+            color = if (readingComfort.isHighContrast) MaterialTheme.colorScheme.outline else MaterialTheme.colorScheme.outlineVariant
+        ),
         color = MaterialTheme.colorScheme.surface
     ) {
         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(
                 "INSTRUCTIONS",
                 style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.secondary,
+                color = if (readingComfort.isHighContrast) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.secondary,
                 modifier = Modifier.semantics { heading() }
             )
             if (instructions.text.isBlank()) {
@@ -1165,12 +1278,13 @@ private fun BenchInstructionsCard(
                     "No instructions provided",
                     style = MaterialTheme.typography.bodyLarge,
                     fontStyle = FontStyle.Italic,
-                    color = MaterialTheme.colorScheme.secondary
+                    color = if (readingComfort.isHighContrast) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.secondary
                 )
             } else {
                 Text(
                     text = instructions,
-                    style = if (isWide) MaterialTheme.typography.headlineSmall else MaterialTheme.typography.titleLarge
+                    style = instructionStyle,
+                    color = MaterialTheme.colorScheme.onSurface
                 )
             }
         }
@@ -1179,12 +1293,21 @@ private fun BenchInstructionsCard(
 
 @Composable
 private fun BenchReagentsCard(reagents: List<info.proteo.cupcakelims.protocol.data.StepReagentEntity>) {
-    Card(modifier = Modifier.fillMaxWidth()) {
+    val readingComfort = LocalReadingComfort.current
+    val secondaryColor = if (readingComfort.isHighContrast) {
+        MaterialTheme.colorScheme.onSurface
+    } else {
+        MaterialTheme.colorScheme.secondary
+    }
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        border = if (readingComfort.isHighContrast) BorderStroke(1.5.dp, MaterialTheme.colorScheme.outline) else null
+    ) {
         Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text(
                 "REAGENTS REQUIRED",
                 style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.secondary,
+                color = secondaryColor,
                 modifier = Modifier.semantics { heading() }
             )
             reagents.forEach { sr ->
@@ -1193,7 +1316,7 @@ private fun BenchReagentsCard(reagents: List<info.proteo.cupcakelims.protocol.da
                     Text(
                         "Quantity: ${StepTemplateRenderer.formatQuantity(sr.quantity)} ${sr.reagentUnit}",
                         style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.secondary
+                        color = secondaryColor
                     )
                     if (sr.scalable) {
                         val scaled = sr.quantity * sr.scalableFactor
@@ -1332,11 +1455,17 @@ private fun BenchConfirmationCard(
                 )
             }
 
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            val largerTargets = LocalReadingComfort.current.largerTapTargets
+            val confirmBtnHeight = AccessibleTapTargetMetrics.minimumTouchDp(largerTargets).dp
+            val confirmSpacing = AccessibleTapTargetMetrics.spacingDp(largerTargets).dp
+            Row(horizontalArrangement = Arrangement.spacedBy(confirmSpacing)) {
                 Button(
                     onClick = onConfirm,
                     enabled = confirmEnabled,
-                    modifier = Modifier.weight(1f).testTag("benchConfirmButton")
+                    modifier = Modifier
+                        .weight(1f)
+                        .defaultMinSize(minHeight = confirmBtnHeight)
+                        .testTag("benchConfirmButton")
                 ) {
                     Icon(Icons.Outlined.Check, contentDescription = null)
                     Spacer(Modifier.width(6.dp))
@@ -1344,7 +1473,9 @@ private fun BenchConfirmationCard(
                 }
                 OutlinedButton(
                     onClick = onCancel,
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier
+                        .weight(1f)
+                        .defaultMinSize(minHeight = confirmBtnHeight),
                     colors = ButtonDefaults.outlinedButtonColors(
                         contentColor = MaterialTheme.colorScheme.onTertiaryContainer
                     ),
@@ -1495,19 +1626,52 @@ private fun BenchStatusCard(
 }
 
 @Composable
-private fun BenchHotkeysCard() {
+private fun BenchHotkeysCard(config: BenchInputConfiguration) {
+    val activeFunctionKeys = config.activeFunctionKeyBindings()
+    val timerLabel = config.timerShortcutDisplay ?: "Off"
+    val confirmLabel = config.confirmShortcutDisplay?.let { "$it / Esc" } ?: "Esc"
+    val leftAction = config.actionFor(BenchRemappableKey.LEFT_ARROW)
+    val rightAction = config.actionFor(BenchRemappableKey.RIGHT_ARROW)
+    val pageUpAction = config.actionFor(BenchRemappableKey.PAGE_UP)
+    val pageDownAction = config.actionFor(BenchRemappableKey.PAGE_DOWN)
+
     Card(modifier = Modifier.fillMaxWidth()) {
         Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text(
-                "HOTKEYS",
+                "HOTKEYS & CONTROLLERS",
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.secondary,
                 modifier = Modifier.semantics { heading() }
             )
-            BenchHotkeyRow("← / →", "Previous / Next step")
+            if (leftAction == BenchConfigurableAction.PREVIOUS_STEP && rightAction == BenchConfigurableAction.NEXT_STEP) {
+                BenchHotkeyRow("← / →", "Previous / Next step")
+            } else {
+                if (leftAction != BenchConfigurableAction.DISABLED) {
+                    BenchHotkeyRow("←", leftAction.title)
+                }
+                if (rightAction != BenchConfigurableAction.DISABLED) {
+                    BenchHotkeyRow("→", rightAction.title)
+                }
+            }
+            if (pageUpAction == BenchConfigurableAction.PREVIOUS_STEP && pageDownAction == BenchConfigurableAction.NEXT_STEP) {
+                BenchHotkeyRow("PgUp / PgDn", "Previous / Next step")
+            } else {
+                if (pageUpAction != BenchConfigurableAction.DISABLED) {
+                    BenchHotkeyRow("PgUp", pageUpAction.title)
+                }
+                if (pageDownAction != BenchConfigurableAction.DISABLED) {
+                    BenchHotkeyRow("PgDn", pageDownAction.title)
+                }
+            }
             BenchHotkeyRow("Space", "Start / Stop voice")
-            BenchHotkeyRow("T", "Start / Pause timer")
-            BenchHotkeyRow("C / Esc", "Confirm / Cancel")
+            BenchHotkeyRow(timerLabel, "Start / Pause timer")
+            BenchHotkeyRow(confirmLabel, "Confirm / Cancel")
+            if (activeFunctionKeys.isNotEmpty()) {
+                HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
+                activeFunctionKeys.forEach { (key, action) ->
+                    BenchHotkeyRow(key.shortLabel, action.title)
+                }
+            }
         }
     }
 }

@@ -101,10 +101,10 @@ class StorageLocationViewModel @AssistedInject constructor(
         viewModelScope.launch {
             val instanceId = activeContext.first { it is ActiveContext.Instance }.instanceIdOrNull()
             if (!refreshed) {
+                val baseUrl = locationRepository.baseUrl(instanceId)
+                serverBaseUrl = baseUrl
                 if (parentServerId != null) {
                     currentLocation = locationRepository.getLocation(instanceId, parentServerId)
-                    val baseUrl = locationRepository.baseUrl(instanceId)
-                    serverBaseUrl = baseUrl
                     shareUrl = CupcakeScanPayloadParser.shareUrlForStorageObject(baseUrl, parentServerId)
                     reagentRepository.refetchStoredReagents(instanceId, parentServerId)
                 }

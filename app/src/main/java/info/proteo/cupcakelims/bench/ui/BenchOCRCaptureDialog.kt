@@ -38,6 +38,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -58,6 +59,7 @@ import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.DocumentScanner
 import androidx.compose.material.icons.outlined.FiberManualRecord
 import androidx.compose.material.icons.outlined.FolderOpen
+import androidx.compose.material.icons.outlined.Remove
 import androidx.compose.material.icons.outlined.Stop
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -694,6 +696,7 @@ fun BenchOCRCaptureDialog(
                             }
                         }
                         rois.forEachIndexed { idx, roi ->
+                            val roiName = roi.label.ifBlank { "ROI ${idx + 1}" }
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 OutlinedTextField(
                                     value = roi.label,
@@ -704,11 +707,38 @@ fun BenchOCRCaptureDialog(
                                     singleLine = true,
                                     modifier = Modifier.weight(1f)
                                 )
+                                IconButton(
+                                    onClick = {
+                                        val updated = roi.copy(width = roi.width - 0.05, height = roi.height - 0.05).clamped()
+                                        rois = rois.toMutableList().apply { set(idx, updated) }
+                                        selectedRoiId = roi.id
+                                    },
+                                    modifier = Modifier
+                                        .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                                        .testTag("benchOcrShrinkRoi_${roi.id}")
+                                ) {
+                                    Icon(Icons.Outlined.Remove, contentDescription = "Shrink $roiName")
+                                }
+                                IconButton(
+                                    onClick = {
+                                        val updated = roi.copy(width = roi.width + 0.05, height = roi.height + 0.05).clamped()
+                                        rois = rois.toMutableList().apply { set(idx, updated) }
+                                        selectedRoiId = roi.id
+                                    },
+                                    modifier = Modifier
+                                        .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                                        .testTag("benchOcrExpandRoi_${roi.id}")
+                                ) {
+                                    Icon(Icons.Outlined.Add, contentDescription = "Expand $roiName")
+                                }
                                 if (rois.size > 1) {
-                                    IconButton(onClick = {
-                                        rois = rois.filterNot { it.id == roi.id }
-                                    }) {
-                                        Icon(Icons.Outlined.Delete, contentDescription = "Remove ROI")
+                                    IconButton(
+                                        onClick = {
+                                            rois = rois.filterNot { it.id == roi.id }
+                                        },
+                                        modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                                    ) {
+                                        Icon(Icons.Outlined.Delete, contentDescription = "Remove $roiName")
                                     }
                                 }
                             }

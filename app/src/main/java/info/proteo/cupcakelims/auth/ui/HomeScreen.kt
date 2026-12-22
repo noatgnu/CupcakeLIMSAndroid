@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.AccessibilityNew
 import androidx.compose.material.icons.outlined.AccountCircle
 import androidx.compose.material.icons.outlined.Assignment
 import androidx.compose.material.icons.outlined.Biotech
@@ -77,6 +78,7 @@ fun HomeScreen(
     onOpenProtocolsIOAccount: () -> Unit,
     onOpenStorage: () -> Unit,
     onOpenAppearance: () -> Unit,
+    onOpenAccessibility: () -> Unit = {},
     onOpenBackupSettings: () -> Unit = {},
     onOpenTranscription: () -> Unit,
     onOpenHelp: () -> Unit = {},
@@ -184,6 +186,7 @@ fun HomeScreen(
             SectionHeader("Settings")
             SettingsRow(Icons.Outlined.Lock, "Backup & Restore", onClick = onOpenBackupSettings)
             SettingsRow(Icons.Outlined.Contrast, "Appearance", onClick = onOpenAppearance)
+            SettingsRow(Icons.Outlined.AccessibilityNew, "Accessibility", onClick = onOpenAccessibility)
             SettingsRow(Icons.Outlined.Biotech, "Ontology Browser", onClick = onOpenOntologyBrowser)
             SettingsRow(Icons.Outlined.Dataset, "Metadata", onClick = onOpenMetadataSettings)
             SettingsRow(Icons.Outlined.GraphicEq, "Transcription", onClick = onOpenTranscription)

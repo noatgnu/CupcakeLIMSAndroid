@@ -45,7 +45,10 @@ import androidx.compose.material.icons.outlined.Science
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.ui.platform.testTag
 import androidx.compose.foundation.selection.toggleable
+import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -59,6 +62,7 @@ import info.proteo.cupcakelims.protocol.data.StepReagentEntity
 import info.proteo.cupcakelims.tutorial.ui.TutorialScreenEffect
 import info.proteo.cupcakelims.tutorial.ui.tutorialAnchor
 import info.proteo.cupcakelims.ui.text.StepTemplateRenderer
+import info.proteo.cupcakelims.ui.theme.LocalReadingComfort
 import kotlinx.coroutines.flow.emptyFlow
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -103,6 +107,19 @@ fun SectionDetailScreen(
                         lookupMissing = viewModel::lookupMissingStepReagents
                     )
                     reagents.forEach { reagent ->
+                        val reagentEditable = isEditableInContext(reagent.serverId)
+                        val reagentActions = buildList {
+                            if (reagentEditable) {
+                                add(CustomAccessibilityAction("Edit reagent") {
+                                    viewModel.openEditReagentDialog(reagent)
+                                    true
+                                })
+                                add(CustomAccessibilityAction("Remove reagent") {
+                                    viewModel.detachReagent(reagent.clientId)
+                                    true
+                                })
+                            }
+                        }
                         ListItem(
                             headlineContent = {
                                 Text(reagent.reagentName, style = MaterialTheme.typography.bodyMedium)
@@ -126,7 +143,7 @@ fun SectionDetailScreen(
                                 Icon(Icons.Outlined.Science, contentDescription = null)
                             },
                             trailingContent = {
-                                if (isEditableInContext(reagent.serverId)) {
+                                if (reagentEditable) {
                                     IconButton(onClick = { viewModel.detachReagent(reagent.clientId) }) {
                                         Icon(
                                             Icons.Outlined.Close,
@@ -139,7 +156,12 @@ fun SectionDetailScreen(
                             modifier = Modifier
                                 .padding(start = 24.dp)
                                 .tutorialAnchor("step.reagent.${reagent.clientId.lowercase()}")
-                                .clickable(enabled = isEditableInContext(reagent.serverId)) { viewModel.openEditReagentDialog(reagent) }
+                                .clickable(enabled = reagentEditable) { viewModel.openEditReagentDialog(reagent) }
+                                .semantics {
+                                    if (reagentActions.isNotEmpty()) {
+                                        customActions = reagentActions
+                                    }
+                                }
                                 .testTag("stepReagent_${reagent.reagentName}")
                         )
                     }
@@ -287,8 +309,6 @@ private fun ReagentTokenOption(title: String, token: String, onInsert: (String) 
             token,
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
             modifier = Modifier.padding(start = 8.dp)
         )
     }
@@ -490,8 +510,23 @@ private fun StepRow(
         )
         step.stepDuration?.let { append(" · ${it / 60} min") }
     }
+    val readingComfort = LocalReadingComfort.current
+    val stepEditable = isEditableInContext(step.serverId)
+    val stepActions = buildList {
+        add(CustomAccessibilityAction("Attach reagent") { onAttachReagent(); true })
+        if (stepEditable) {
+            add(CustomAccessibilityAction("Edit step") { onEdit(); true })
+            add(CustomAccessibilityAction("Delete step") { onDelete(); true })
+        }
+    }
     ListItem(
-        headlineContent = { Text(StepTemplateRenderer.renderAnnotated(step.stepDescription, reagents)) },
+        modifier = Modifier.semantics { customActions = stepActions },
+        headlineContent = {
+            Text(
+                text = StepTemplateRenderer.renderAnnotated(step.stepDescription, reagents),
+                style = readingComfort.applyToProtocolStyle(MaterialTheme.typography.bodyLarge)
+            )
+        },
         supportingContent = {
             Column {
                 Text(subtitle)

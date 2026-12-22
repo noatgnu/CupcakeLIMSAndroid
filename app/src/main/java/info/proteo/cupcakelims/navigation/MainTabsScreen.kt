@@ -95,6 +95,7 @@ fun MainTabsScreen(
     onOpenApiTokens: () -> Unit,
     onOpenProtocolsIOAccount: () -> Unit,
     onOpenAppearance: () -> Unit,
+    onOpenAccessibility: () -> Unit = {},
     onOpenBackupSettings: () -> Unit,
     onOpenTranscription: () -> Unit,
     onOpenHelp: () -> Unit = {},
@@ -224,6 +225,7 @@ fun MainTabsScreen(
                         onOpenProtocolsIOAccount = onOpenProtocolsIOAccount,
                         onOpenStorage = {},
                         onOpenAppearance = onOpenAppearance,
+                        onOpenAccessibility = onOpenAccessibility,
                         onOpenBackupSettings = onOpenBackupSettings,
                         onOpenTranscription = onOpenTranscription,
                         onOpenHelp = onOpenHelp

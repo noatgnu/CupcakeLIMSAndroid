@@ -14,7 +14,10 @@ class BenchMediaButtonTrigger @Inject constructor(
 ) {
     private var mediaSession: MediaSession? = null
 
-    fun activate(onTrigger: (BenchCommandTrigger) -> Unit) {
+    fun activate(
+        resolveTrigger: (Int) -> BenchCommandTrigger? = { BenchInputConfiguration.DEFAULT.resolveMediaKeyCode(it) },
+        onTrigger: (BenchCommandTrigger) -> Unit
+    ) {
         if (mediaSession != null) return
         val session = MediaSession(context, "CupcakeBenchMode")
         session.setCallback(object : MediaSession.Callback() {
@@ -27,31 +30,9 @@ class BenchMediaButtonTrigger @Inject constructor(
                 } ?: return false
 
                 if (event.action != KeyEvent.ACTION_DOWN) return true
-                return when (event.keyCode) {
-                    KeyEvent.KEYCODE_HEADSETHOOK,
-                    KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> {
-                        onTrigger(BenchCommandTrigger.PUSH_TO_TALK_TOGGLE)
-                        true
-                    }
-                    KeyEvent.KEYCODE_MEDIA_PLAY -> {
-                        onTrigger(BenchCommandTrigger.PUSH_TO_TALK_START)
-                        true
-                    }
-                    KeyEvent.KEYCODE_MEDIA_PAUSE,
-                    KeyEvent.KEYCODE_MEDIA_STOP -> {
-                        onTrigger(BenchCommandTrigger.PUSH_TO_TALK_STOP)
-                        true
-                    }
-                    KeyEvent.KEYCODE_MEDIA_NEXT -> {
-                        onTrigger(BenchCommandTrigger.NEXT_STEP)
-                        true
-                    }
-                    KeyEvent.KEYCODE_MEDIA_PREVIOUS -> {
-                        onTrigger(BenchCommandTrigger.PREVIOUS_STEP)
-                        true
-                    }
-                    else -> false
-                }
+                val trigger = resolveTrigger(event.keyCode) ?: return false
+                onTrigger(trigger)
+                return true
             }
         })
         val state = PlaybackState.Builder()
@@ -59,6 +40,7 @@ class BenchMediaButtonTrigger @Inject constructor(
                 PlaybackState.ACTION_PLAY_PAUSE or
                     PlaybackState.ACTION_PLAY or
                     PlaybackState.ACTION_PAUSE or
+                    PlaybackState.ACTION_STOP or
                     PlaybackState.ACTION_SKIP_TO_NEXT or
                     PlaybackState.ACTION_SKIP_TO_PREVIOUS
             )
@@ -75,5 +57,10 @@ class BenchMediaButtonTrigger @Inject constructor(
             mediaSession?.release()
         }
         mediaSession = null
+    }
+
+    companion object {
+        fun resolveMediaButton(keyCode: Int): BenchMediaButton? =
+            BenchMediaButton.fromKeyCode(keyCode)
     }
 }

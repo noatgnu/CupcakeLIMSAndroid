@@ -87,6 +87,12 @@ data object AccountSettingsRoute
 data object AppearanceSettingsRoute
 
 @Serializable
+data object AccessibilitySettingsRoute
+
+@Serializable
+data object BenchInputSettingsRoute
+
+@Serializable
 data object BackupSettingsRoute
 
 @Serializable

@@ -26,6 +26,7 @@ import info.proteo.cupcakelims.bench.data.BenchEarconKind
 import info.proteo.cupcakelims.bench.data.BenchEntityResolver
 import info.proteo.cupcakelims.bench.data.BenchFavouriteCandidate
 import info.proteo.cupcakelims.bench.data.BenchFeedbackVerbosity
+import info.proteo.cupcakelims.bench.data.BenchInputConfiguration
 import info.proteo.cupcakelims.bench.data.BenchLiveSpeechController
 import info.proteo.cupcakelims.bench.data.BenchMediaButtonTrigger
 import info.proteo.cupcakelims.bench.data.BenchMetadataColumnCandidate
@@ -42,6 +43,7 @@ import info.proteo.cupcakelims.bench.data.BenchWakeWordEngine
 import info.proteo.cupcakelims.bench.data.BenchWakeWordModelStore
 import info.proteo.cupcakelims.bench.data.BenchWakeWordSensitivity
 import info.proteo.cupcakelims.core.storage.ActiveContext
+import info.proteo.cupcakelims.core.storage.AppearanceStore
 import info.proteo.cupcakelims.core.storage.TranscriptionStore
 import info.proteo.cupcakelims.core.storage.instanceIdOrNull
 import info.proteo.cupcakelims.data.db.CupcakeDatabaseProvider
@@ -220,6 +222,7 @@ class BenchModeViewModel @AssistedInject constructor(
     private val databaseProvider: CupcakeDatabaseProvider,
     private val ontologySuggester: MetadataOntologySuggester,
     private val offlineOntologySearch: OfflineOntologySearch,
+    private val appearanceStore: AppearanceStore,
     private val transcriptionStore: TranscriptionStore,
     private val wakeWordModelStore: BenchWakeWordModelStore,
     private val benchSlmEngine: BenchSLMEngine,
@@ -400,6 +403,9 @@ class BenchModeViewModel @AssistedInject constructor(
 
     val hapticsEnabled: StateFlow<Boolean> = transcriptionStore.benchHapticsEnabled
         .stateIn(viewModelScope, SharingStarted.Eagerly, true)
+
+    val benchInputConfig: StateFlow<BenchInputConfiguration> = appearanceStore.benchInputConfig
+        .stateIn(viewModelScope, SharingStarted.Eagerly, BenchInputConfiguration.DEFAULT)
 
     val wakeWordPhrase: StateFlow<String> = transcriptionStore.wakeWordPhrase
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), BenchWakeWordModelStore.DEFAULT_PHRASE)
@@ -1058,6 +1064,25 @@ class BenchModeViewModel @AssistedInject constructor(
             BenchCommandTrigger.PREVIOUS_STEP -> goToPreviousStep()
             BenchCommandTrigger.TOGGLE_TIMER -> toggleCurrentTimer()
             BenchCommandTrigger.TAKE_PHOTO -> photoCaptureRequested = true
+            BenchCommandTrigger.LOG_BLE_READING -> {
+                val readings = bleController.latestReadings.value
+                if (readings.isNotEmpty()) {
+                    logBleSnapshotReadings(readings, "External controller")
+                } else {
+                    val message = "No BLE sensor reading available to log."
+                    statusBanner = message
+                    audioFeedback.playEarcon(BenchEarconKind.ERROR, verbosity)
+                    audioFeedback.speak(message, verbosity)
+                    recordAudit("External controller", message, isError = true)
+                }
+            }
+            BenchCommandTrigger.CAPTURE_OCR -> {
+                openOCRCapture(BenchOCRCaptureMode.STATIC_DISPLAY)
+                statusBanner = "Instrument OCR ready"
+                audioFeedback.playEarcon(BenchEarconKind.CAPTURED, verbosity)
+                audioFeedback.speak("Instrument display reader ready.", verbosity)
+                recordAudit("External controller", "Opened display OCR reader.")
+            }
             BenchCommandTrigger.CONFIRM -> commitPendingConfirmation()
             BenchCommandTrigger.CANCEL -> cancelPendingConfirmation()
         }

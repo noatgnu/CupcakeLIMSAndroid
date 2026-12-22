@@ -33,6 +33,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -88,34 +89,50 @@ internal fun WearLiveBLEBanner(
                     text = deviceName,
                     style = MaterialTheme.typography.caption2,
                     fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f)
                 )
             }
             if (primary != null) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Text(
-                        text = primary.formattedValue,
-                        fontSize = 15.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = Color(0xFF34C759),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f)
-                    )
-                    CompactChip(
-                        onClick = onLog,
-                        colors = ChipDefaults.chipColors(
-                            backgroundColor = Color(0xFF34C759),
-                            contentColor = Color.Black
-                        ),
-                        label = { Text("Log") }
-                    )
+                val stackReading = LocalDensity.current.fontScale >= 1.3f
+                if (stackReading) {
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text(
+                            text = primary.formattedValue,
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = Color(0xFF34C759)
+                        )
+                        CompactChip(
+                            onClick = onLog,
+                            colors = ChipDefaults.chipColors(
+                                backgroundColor = Color(0xFF34C759),
+                                contentColor = Color.Black
+                            ),
+                            label = { Text("Log") }
+                        )
+                    }
+                } else {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            text = primary.formattedValue,
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = Color(0xFF34C759),
+                            modifier = Modifier.weight(1f)
+                        )
+                        CompactChip(
+                            onClick = onLog,
+                            colors = ChipDefaults.chipColors(
+                                backgroundColor = Color(0xFF34C759),
+                                contentColor = Color.Black
+                            ),
+                            label = { Text("Log") }
+                        )
+                    }
                 }
             } else {
                 Text(
@@ -193,9 +210,7 @@ internal fun WearBLESensorScreen(
                                 Text(
                                     text = connectionState.connectedDeviceName ?: "BLE Lab Sensor",
                                     style = MaterialTheme.typography.caption2,
-                                    fontWeight = FontWeight.SemiBold,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
+                                    fontWeight = FontWeight.SemiBold
                                 )
                             }
                             if (latestReadings.isNotEmpty()) {
@@ -211,9 +226,7 @@ internal fun WearBLESensorScreen(
                                     Text(
                                         text = secondary,
                                         style = MaterialTheme.typography.caption2,
-                                        color = Color(0xFF81C784),
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
+                                        color = Color(0xFF81C784)
                                     )
                                 }
                             } else {
@@ -370,7 +383,7 @@ internal fun WearBLESensorScreen(
                         checked = showAllDevices,
                         onCheckedChange = { bleController.toggleShowAllDevices(it) },
                         modifier = Modifier.fillMaxWidth(),
-                        label = { Text("Show All BLE", maxLines = 1) },
+                        label = { Text("Show All BLE") },
                         toggleControl = {
                             Icon(
                                 imageVector = ToggleChipDefaults.switchIcon(checked = showAllDevices),
@@ -392,14 +405,14 @@ internal fun WearBLESensorScreen(
                             label = {
                                 Text(
                                     text = device.name,
-                                    maxLines = 1,
+                                    maxLines = 2,
                                     overflow = TextOverflow.Ellipsis
                                 )
                             },
                             secondaryLabel = {
                                 Text(
                                     text = "${device.profileHint ?: "BLE Device"} · ${device.rssi} dBm",
-                                    maxLines = 1,
+                                    maxLines = 2,
                                     overflow = TextOverflow.Ellipsis
                                 )
                             }

@@ -57,8 +57,10 @@ import info.proteo.cupcakelims.project.ui.ProjectsTwoPane
 import info.proteo.cupcakelims.protocol.ui.ProtocolsTwoPane
 import info.proteo.cupcakelims.protocol.ui.SectionDetailScreen
 import info.proteo.cupcakelims.settings.ui.AccountSettingsScreen
+import info.proteo.cupcakelims.settings.ui.AccessibilitySettingsScreen
 import info.proteo.cupcakelims.settings.ui.AppearanceSettingsScreen
 import info.proteo.cupcakelims.settings.ui.BackupSettingsScreen
+import info.proteo.cupcakelims.settings.ui.BenchInputSettingsScreen
 import info.proteo.cupcakelims.settings.ui.TranscriptionSettingsScreen
 import info.proteo.cupcakelims.settings.ui.DeviceTokensScreen
 import info.proteo.cupcakelims.protocolsio.ui.ProtocolsIOAccountSettingsScreen
@@ -197,6 +199,7 @@ fun CupcakeNavHost(
                 onOpenApiTokens = { navController.navigate(DeviceTokensRoute) },
                 onOpenProtocolsIOAccount = { navController.navigate(ProtocolsIOAccountSettingsRoute) },
                 onOpenAppearance = { navController.navigate(AppearanceSettingsRoute) },
+                onOpenAccessibility = { navController.navigate(AccessibilitySettingsRoute) },
                 onOpenBackupSettings = { navController.navigate(BackupSettingsRoute) },
                 onOpenTranscription = { navController.navigate(TranscriptionSettingsRoute) },
                 onOpenHelp = { navController.navigate(HelpSettingsRoute) },
@@ -505,6 +508,17 @@ fun CupcakeNavHost(
 
         composable<AppearanceSettingsRoute> {
             AppearanceSettingsScreen(onBack = { navController.popBackStack() })
+        }
+
+        composable<AccessibilitySettingsRoute> {
+            AccessibilitySettingsScreen(
+                onBack = { navController.popBackStack() },
+                onOpenBenchInputSettings = { navController.navigate(BenchInputSettingsRoute) }
+            )
+        }
+
+        composable<BenchInputSettingsRoute> {
+            BenchInputSettingsScreen(onBack = { navController.popBackStack() })
         }
 
         composable<DeviceTokensRoute> {

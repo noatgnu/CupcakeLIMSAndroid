@@ -49,6 +49,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import info.proteo.cupcakelims.instrument.data.BookingEntity
@@ -473,7 +476,21 @@ private fun MaintenanceLogRow(
     } ?: "No date"
     val statusLabel = log.status.replace('_', ' ').replaceFirstChar { it.uppercase() }
 
-    Row(modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
+    val logActions = buildList {
+        if (log.status != "completed") {
+            add(CustomAccessibilityAction("Complete") { onComplete(); true })
+        }
+    }
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .semantics {
+                if (logActions.isNotEmpty()) {
+                    customActions = logActions
+                }
+            }
+            .padding(vertical = 8.dp)
+    ) {
         Column(modifier = Modifier.weight(1f)) {
             Text(title)
             Text("$dateLabel · $statusLabel", color = MaterialTheme.colorScheme.secondary)

@@ -53,6 +53,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -60,8 +63,10 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import info.proteo.cupcakelims.data.backup.TutorialNotebook
 import info.proteo.cupcakelims.storage.data.CupcakeNDEFCodec
 import info.proteo.cupcakelims.storage.data.CupcakeQRLabelSpec
+import info.proteo.cupcakelims.storage.data.CupcakeScanPayloadParser
 import info.proteo.cupcakelims.storage.data.StorageLocationEntity
 import info.proteo.cupcakelims.storage.data.StoredReagentEntity
+import info.proteo.cupcakelims.ui.restored.isEditableInContext
 import info.proteo.cupcakelims.tutorial.ui.TutorialScreenEffect
 import info.proteo.cupcakelims.tutorial.ui.TutorialSimulatedLabel
 import info.proteo.cupcakelims.tutorial.ui.TutorialSimulatedScannerDialog
@@ -113,6 +118,10 @@ fun StorageLocationScreen(
     var bindBarcodeTarget by remember { mutableStateOf<String?>(null) }
     var showQrLabelDialog by remember { mutableStateOf(false) }
     var showNfcWriteDialog by remember { mutableStateOf(false) }
+    var rowQrLocationTarget by remember { mutableStateOf<StorageLocationEntity?>(null) }
+    var rowNfcLocationTarget by remember { mutableStateOf<StorageLocationEntity?>(null) }
+    var rowQrReagentTarget by remember { mutableStateOf<StoredReagentEntity?>(null) }
+    var rowNfcReagentTarget by remember { mutableStateOf<StoredReagentEntity?>(null) }
     var showLocationMoreMenu by remember { mutableStateOf(false) }
     var unmatchedBarcode by remember { mutableStateOf<String?>(null) }
 
@@ -304,7 +313,24 @@ fun StorageLocationScreen(
             }
             LazyColumn(modifier = Modifier.fillMaxWidth().weight(1f)) {
                 items(visibleChildren, key = { "loc-${it.serverId}" }) { location ->
-                    StorageLocationRow(location, onClick = { onOpenLocation(location.serverId) })
+                    val locationEditable = isEditableInContext(location.serverId)
+                    val shareLink = viewModel.serverBaseUrl?.let { base ->
+                        CupcakeScanPayloadParser.shareUrlForStorageObject(base, location.serverId)
+                    }
+                    StorageLocationRow(
+                        location = location,
+                        onClick = { onOpenLocation(location.serverId) },
+                        onEdit = if (locationEditable) ({ onEditLocation(location.parentId, location.serverId) }) else null,
+                        onCopyShareLink = shareLink?.let { link ->
+                            {
+                                val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                clipboard.setPrimaryClip(ClipData.newPlainText("Storage Link", link))
+                                scope.launch { snackbarHostState.showSnackbar("Share link copied to clipboard") }
+                            }
+                        },
+                        onExportQrLabel = { rowQrLocationTarget = location },
+                        onWriteNfc = if (viewModel.nfcController.isNfcAvailable) ({ rowNfcLocationTarget = location }) else null
+                    )
                     HorizontalDivider()
                 }
                 if (viewModel.parentServerId != null || searchQuery.isNotBlank()) {
@@ -330,7 +356,28 @@ fun StorageLocationScreen(
                         ) {
                             locationBreadcrumbs[reagent.storageLocationServerId]
                         } else null
-                        StoredReagentRow(reagent, path, onClick = { onOpenReagent(reagent.clientId) })
+                        val reagentServerId = reagent.serverId
+                        val shareLink = if (reagentServerId != null && viewModel.serverBaseUrl != null) {
+                            CupcakeScanPayloadParser.shareUrlForStoredReagent(
+                                viewModel.serverBaseUrl,
+                                reagentServerId,
+                                reagent.storageLocationServerId
+                            )
+                        } else null
+                        StoredReagentRow(
+                            reagent = reagent,
+                            storagePath = path,
+                            onClick = { onOpenReagent(reagent.clientId) },
+                            onCopyShareLink = shareLink?.let { link ->
+                                {
+                                    val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                    clipboard.setPrimaryClip(ClipData.newPlainText("Reagent Link", link))
+                                    scope.launch { snackbarHostState.showSnackbar("Share link copied to clipboard") }
+                                }
+                            },
+                            onExportQrLabel = if (reagentServerId != null) ({ rowQrReagentTarget = reagent }) else null,
+                            onWriteNfc = if (reagentServerId != null && viewModel.nfcController.isNfcAvailable) ({ rowNfcReagentTarget = reagent }) else null
+                        )
                         HorizontalDivider()
                     }
                 }
@@ -479,6 +526,86 @@ fun StorageLocationScreen(
         )
     }
 
+    rowQrLocationTarget?.let { target ->
+        QRLabelExportDialog(
+            documentTitle = "QR Label: ${target.name}",
+            filenameBase = "storage_${target.serverId}_${target.name}",
+            specsBuilder = { mode ->
+                listOf(
+                    CupcakeQRLabelSpec.forStorageLocation(
+                        name = target.name,
+                        objectType = target.objectType,
+                        serverId = target.serverId,
+                        breadcrumb = locationBreadcrumbs[target.serverId],
+                        serverBaseUrl = viewModel.serverBaseUrl,
+                        mode = mode
+                    )
+                )
+            },
+            onDismiss = { rowQrLocationTarget = null }
+        )
+    }
+
+    rowNfcLocationTarget?.let { target ->
+        BindNFCTagDialog(
+            entityDescription = target.name,
+            nfcController = viewModel.nfcController,
+            uriBuilder = { mode ->
+                CupcakeNDEFCodec.uriForStorageObject(
+                    serverId = target.serverId,
+                    serverBaseUrl = viewModel.serverBaseUrl,
+                    mode = mode
+                )
+            },
+            onDismiss = { rowNfcLocationTarget = null }
+        )
+    }
+
+    rowQrReagentTarget?.let { target ->
+        val serverId = target.serverId
+        if (serverId != null) {
+            val qtySummary = "${target.currentQuantity ?: target.quantity} ${target.reagentUnit}".trim()
+            QRLabelExportDialog(
+                documentTitle = "QR Label: ${target.reagentName}",
+                filenameBase = "reagent_${serverId}_${target.reagentName}",
+                specsBuilder = { mode ->
+                    listOf(
+                        CupcakeQRLabelSpec.forStoredReagent(
+                            name = target.reagentName,
+                            serverId = serverId,
+                            storageObjectServerId = target.storageLocationServerId,
+                            storageLocationName = locationBreadcrumbs[target.storageLocationServerId],
+                            barcode = target.barcode,
+                            quantitySummary = qtySummary,
+                            serverBaseUrl = viewModel.serverBaseUrl,
+                            mode = mode
+                        )
+                    )
+                },
+                onDismiss = { rowQrReagentTarget = null }
+            )
+        }
+    }
+
+    rowNfcReagentTarget?.let { target ->
+        val serverId = target.serverId
+        if (serverId != null) {
+            BindNFCTagDialog(
+                entityDescription = target.reagentName,
+                nfcController = viewModel.nfcController,
+                uriBuilder = { mode ->
+                    CupcakeNDEFCodec.uriForStoredReagent(
+                        serverId = serverId,
+                        storageObjectServerId = target.storageLocationServerId,
+                        serverBaseUrl = viewModel.serverBaseUrl,
+                        mode = mode
+                    )
+                },
+                onDismiss = { rowNfcReagentTarget = null }
+            )
+        }
+    }
+
     if (viewModel.showAccessDialog && current != null) {
         StorageAccessDialog(
             location = current,
@@ -528,7 +655,28 @@ fun StorageLocationScreen(
 }
 
 @Composable
-private fun StorageLocationRow(location: StorageLocationEntity, onClick: () -> Unit) {
+private fun StorageLocationRow(
+    location: StorageLocationEntity,
+    onClick: () -> Unit,
+    onEdit: (() -> Unit)? = null,
+    onCopyShareLink: (() -> Unit)? = null,
+    onExportQrLabel: (() -> Unit)? = null,
+    onWriteNfc: (() -> Unit)? = null
+) {
+    val rowActions = buildList {
+        onEdit?.let { action ->
+            add(CustomAccessibilityAction("Edit location") { action(); true })
+        }
+        onCopyShareLink?.let { action ->
+            add(CustomAccessibilityAction("Copy share link") { action(); true })
+        }
+        onExportQrLabel?.let { action ->
+            add(CustomAccessibilityAction("Print / Export QR label") { action(); true })
+        }
+        onWriteNfc?.let { action ->
+            add(CustomAccessibilityAction("Write NFC tag") { action(); true })
+        }
+    }
     ListItem(
         headlineContent = { Text(location.name) },
         leadingContent = { Icon(Icons.Outlined.Inventory2, contentDescription = null) },
@@ -536,6 +684,11 @@ private fun StorageLocationRow(location: StorageLocationEntity, onClick: () -> U
         modifier = Modifier
             .fillMaxWidth()
             .clickable(onClick = onClick)
+            .semantics {
+                if (rowActions.isNotEmpty()) {
+                    customActions = rowActions
+                }
+            }
             .tutorialAnchor("storage.location.${location.serverId}")
     )
 }
@@ -544,7 +697,10 @@ private fun StorageLocationRow(location: StorageLocationEntity, onClick: () -> U
 private fun StoredReagentRow(
     reagent: StoredReagentEntity,
     storagePath: String?,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    onCopyShareLink: (() -> Unit)? = null,
+    onExportQrLabel: (() -> Unit)? = null,
+    onWriteNfc: (() -> Unit)? = null
 ) {
     val subtitle = buildString {
         append("${reagent.quantity} ${reagent.reagentUnit}")
@@ -556,6 +712,17 @@ private fun StoredReagentRow(
         MaterialTheme.colorScheme.tertiary
     } else {
         MaterialTheme.colorScheme.secondary
+    }
+    val rowActions = buildList {
+        onCopyShareLink?.let { action ->
+            add(CustomAccessibilityAction("Copy share link") { action(); true })
+        }
+        onExportQrLabel?.let { action ->
+            add(CustomAccessibilityAction("Print / Export QR label") { action(); true })
+        }
+        onWriteNfc?.let { action ->
+            add(CustomAccessibilityAction("Write NFC tag") { action(); true })
+        }
     }
     ListItem(
         headlineContent = { Text(reagent.reagentName) },
@@ -574,6 +741,11 @@ private fun StoredReagentRow(
         modifier = Modifier
             .fillMaxWidth()
             .clickable(onClick = onClick)
+            .semantics {
+                if (rowActions.isNotEmpty()) {
+                    customActions = rowActions
+                }
+            }
             .tutorialAnchor("storage.reagent.${reagent.clientId.lowercase()}")
     )
 }

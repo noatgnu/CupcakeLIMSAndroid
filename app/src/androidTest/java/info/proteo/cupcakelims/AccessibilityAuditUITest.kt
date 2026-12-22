@@ -1,5 +1,7 @@
 package info.proteo.cupcakelims
 
+import android.view.KeyEvent as AndroidKeyEvent
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.isRoot
@@ -17,6 +19,8 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.tryPerformAccessibilityChecks
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.height
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.hilt.work.HiltWorkerFactory
@@ -29,6 +33,7 @@ import com.google.android.apps.common.testing.accessibility.framework.integratio
 import dagger.hilt.android.testing.HiltAndroidRule
 import dagger.hilt.android.testing.HiltAndroidTest
 import info.proteo.cupcakelims.auth.data.InstanceRepository
+import info.proteo.cupcakelims.core.storage.AppearanceStore
 import info.proteo.cupcakelims.core.storage.KnownInstanceStore
 import info.proteo.cupcakelims.core.storage.OntologyPreferencesStore
 import info.proteo.cupcakelims.data.backup.TutorialNotebook
@@ -81,6 +86,8 @@ class AccessibilityAuditUITest {
                 pendingStorage.removeContext(TutorialNotebook.attachmentContextKey())
                 databaseProvider.deleteNotebookFiles(null)
                 pendingStorage.removeContext(PendingAnnotationFileStorage.contextKey(null))
+                appearanceStore.setLargerTapTargets(false)
+                appearanceStore.resetBenchInputConfig()
                 instanceRepository.leaveActiveContext()
             }
         }
@@ -107,6 +114,9 @@ class AccessibilityAuditUITest {
     @Inject
     lateinit var pendingStorage: PendingAnnotationFileStorage
 
+    @Inject
+    lateinit var appearanceStore: AppearanceStore
+
     @Before
     fun configureAccessibilityChecks() {
         val validator = AccessibilityValidator()
@@ -129,6 +139,22 @@ class AccessibilityAuditUITest {
         clickTab("tab.more")
         composeRule.onNodeWithText("Appearance").await()
         auditCurrentScreen("MoreSettings", allFailures)
+
+        composeRule.onNodeWithText("Appearance").performScrollTo().performClick()
+        composeRule.onNodeWithText("Step Text Size").await()
+        auditCurrentScreen("AppearanceSettings", allFailures)
+        composeRule.onNodeWithContentDescription("Back").await().performClick()
+
+        composeRule.onNodeWithText("Accessibility").await().performScrollTo().performClick()
+        composeRule.onNodeWithTag("protocolLineSpacingPicker").await()
+        auditCurrentScreen("AccessibilitySettings", allFailures)
+
+        composeRule.onNodeWithTag("benchInputSettingsLink").await().performScrollTo().performClick()
+        composeRule.onNodeWithTag("singleKeyShortcutsToggle").await()
+        auditCurrentScreen("BenchInputSettings", allFailures)
+        composeRule.onNodeWithContentDescription("Back").await().performClick()
+
+        composeRule.onNodeWithContentDescription("Back").await().performClick()
 
         composeRule.onNodeWithText("Help").await().performScrollTo().performClick()
         composeRule.onNodeWithTag("settingsTutorialButton").await().performClick()
@@ -192,6 +218,91 @@ class AccessibilityAuditUITest {
         if (allFailures.isNotEmpty()) {
             fail("Android accessibility audit failures:\n" + allFailures.joinToString("\n"))
         }
+    }
+
+    @Test
+    fun benchModeRemappedControlsAndLargerTapTargetsDriveSession() {
+        composeRule.onNodeWithText("Continue Offline").await().performClick()
+        composeRule.onNodeWithTag("tab.more").await()
+        clickTab("tab.more")
+
+        composeRule.onNodeWithText("Accessibility").await().performScrollTo().performClick()
+        composeRule.onNodeWithTag("largerTapTargetsToggle").await().performScrollTo().performClick()
+
+        composeRule.onNodeWithTag("benchInputSettingsLink").await().performScrollTo().performClick()
+        composeRule.onNodeWithTag("benchInputSettingsList").await()
+            .performScrollToNode(hasTestTag("remappableKeysHeader"))
+        composeRule.onNodeWithTag("remappableKeysHeader").await().performClick()
+        composeRule.onNodeWithTag("benchInputSettingsList").await()
+            .performScrollToNode(hasTestTag("keyBinding_f21"))
+        composeRule.onNodeWithTag("keyBinding_f21").await().performClick()
+        composeRule.onNodeWithTag("actionOption_captureOCR").await().performClick()
+
+        composeRule.onNodeWithContentDescription("Back").await().performClick()
+        composeRule.onNodeWithContentDescription("Back").await().performClick()
+
+        composeRule.onNodeWithText("Help").await().performScrollTo().performClick()
+        composeRule.onNodeWithTag("settingsTutorialButton").await().performClick()
+        composeRule.onNode(hasScrollAction()).await()
+            .performScrollToNode(hasTestTag("tutorialStartButton_find-your-way-around"))
+        composeRule.onNodeWithTag("tutorialStartButton_find-your-way-around").await().performClick()
+        composeRule.onNodeWithTag("tutorialStepTitle").await()
+
+        repeat(10) {
+            if (runCatching { composeRule.onNodeWithTag("tutorialFinishKeepExploringButton").fetchSemanticsNode() }.isSuccess) {
+                return@repeat
+            }
+            val nextNode = composeRule.onNodeWithTag("tutorialNextButton")
+            val skipNode = composeRule.onNodeWithTag("tutorialSkipButton")
+            when {
+                runCatching { nextNode.fetchSemanticsNode() }.isSuccess -> nextNode.performClick()
+                runCatching { skipNode.fetchSemanticsNode() }.isSuccess -> skipNode.performClick()
+            }
+            composeRule.waitUntil(5_000) {
+                runCatching { composeRule.onNodeWithTag("tutorialFinishKeepExploringButton").fetchSemanticsNode() }.isSuccess ||
+                    runCatching { composeRule.onNodeWithTag("tutorialStepTitle").fetchSemanticsNode() }.isSuccess
+            }
+            composeRule.waitForIdle()
+        }
+        composeRule.onNodeWithTag("tutorialFinishKeepExploringButton").await().performClick()
+
+        clickTab("tab.sessions")
+        composeRule.onNode(hasText(SEEDED_SESSION_NAME) and !hasTestTag("tutorialStepBody")).await().performClick()
+        composeRule.onNodeWithContentDescription("Bench Mode").await().performClick()
+        composeRule.onNodeWithTag("benchCommandField").await()
+
+        val nextStepBounds = composeRule.onNodeWithTag("bench.nextStep").await().getUnclippedBoundsInRoot()
+        org.junit.Assert.assertTrue(
+            "Expected larger tap target >= 56dp, got ${nextStepBounds.height}",
+            nextStepBounds.height >= 56.dp
+        )
+
+        composeRule.onNode(hasTestTag("benchStepCounter") and hasText("Step 1 of", substring = true)).await()
+        composeRule.onNodeWithTag("benchCommandField").await().performClick()
+        composeRule.activityRule.scenario.onActivity { activity ->
+            activity.dispatchKeyEvent(AndroidKeyEvent(AndroidKeyEvent.ACTION_DOWN, AndroidKeyEvent.KEYCODE_F15))
+        }
+        composeRule.onNode(hasTestTag("benchStepCounter") and hasText("Step 2 of", substring = true)).await()
+
+        composeRule.activityRule.scenario.onActivity { activity ->
+            activity.dispatchKeyEvent(AndroidKeyEvent(AndroidKeyEvent.ACTION_DOWN, AndroidKeyEvent.KEYCODE_F13))
+        }
+        composeRule.onNode(hasTestTag("benchStepCounter") and hasText("Step 1 of", substring = true)).await()
+
+        composeRule.activityRule.scenario.onActivity { activity ->
+            activity.dispatchKeyEvent(AndroidKeyEvent(AndroidKeyEvent.ACTION_DOWN, AndroidKeyEvent.KEYCODE_ESCAPE))
+        }
+        composeRule.waitForIdle()
+
+        composeRule.activityRule.scenario.onActivity { activity ->
+            activity.dispatchKeyEvent(AndroidKeyEvent(AndroidKeyEvent.ACTION_DOWN, AndroidKeyEvent.KEYCODE_PAGE_DOWN))
+        }
+        composeRule.onNode(hasTestTag("benchStepCounter") and hasText("Step 2 of", substring = true)).await()
+
+        composeRule.activityRule.scenario.onActivity { activity ->
+            activity.dispatchKeyEvent(AndroidKeyEvent(AndroidKeyEvent.ACTION_DOWN, AndroidKeyEvent.KEYCODE_F21))
+        }
+        composeRule.onNodeWithTag("bench_ocr_read_display").await()
     }
 
     private fun auditCurrentScreen(screen: String, failures: MutableList<String>, inTopmostWindow: Boolean = false) {

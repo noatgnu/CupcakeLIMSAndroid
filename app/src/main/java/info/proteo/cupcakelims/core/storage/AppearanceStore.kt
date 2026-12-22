@@ -7,6 +7,7 @@ import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import dagger.hilt.android.qualifiers.ApplicationContext
+import info.proteo.cupcakelims.bench.data.BenchInputConfiguration
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flatMapLatest
@@ -26,6 +27,10 @@ class AppearanceStore @Inject constructor(
         val USE_FIXED_STEP_TEXT_SIZE = booleanPreferencesKey("use_fixed_step_text_size")
         val STEP_TEXT_SIZE = intPreferencesKey("step_text_size")
         val KEEP_SCREEN_ON = booleanPreferencesKey("keep_screen_on")
+        val PROTOCOL_LINE_SPACING = stringPreferencesKey("protocol_line_spacing")
+        val USE_ATKINSON_HYPERLEGIBLE = booleanPreferencesKey("use_atkinson_hyperlegible")
+        val LARGER_TAP_TARGETS = booleanPreferencesKey("larger_tap_targets")
+        val BENCH_INPUT_CONFIG_JSON = stringPreferencesKey("bench_input_config_json")
         fun overrideEnabled(instanceId: String) = booleanPreferencesKey("appearance_override_enabled_$instanceId")
         fun instanceAppearance(instanceId: String) = stringPreferencesKey("appearance_override_$instanceId")
     }
@@ -70,6 +75,38 @@ class AppearanceStore @Inject constructor(
 
     suspend fun setKeepScreenOn(value: Boolean) {
         context.appearanceDataStore.edit { it[Keys.KEEP_SCREEN_ON] = value }
+    }
+
+    val protocolLineSpacing: Flow<String> =
+        context.appearanceDataStore.data.map { it[Keys.PROTOCOL_LINE_SPACING] ?: "normal" }
+
+    suspend fun setProtocolLineSpacing(value: String) {
+        context.appearanceDataStore.edit { it[Keys.PROTOCOL_LINE_SPACING] = value }
+    }
+
+    val useAtkinsonHyperlegible: Flow<Boolean> =
+        context.appearanceDataStore.data.map { it[Keys.USE_ATKINSON_HYPERLEGIBLE] ?: false }
+
+    suspend fun setUseAtkinsonHyperlegible(value: Boolean) {
+        context.appearanceDataStore.edit { it[Keys.USE_ATKINSON_HYPERLEGIBLE] = value }
+    }
+
+    val largerTapTargets: Flow<Boolean> =
+        context.appearanceDataStore.data.map { it[Keys.LARGER_TAP_TARGETS] ?: false }
+
+    suspend fun setLargerTapTargets(value: Boolean) {
+        context.appearanceDataStore.edit { it[Keys.LARGER_TAP_TARGETS] = value }
+    }
+
+    val benchInputConfig: Flow<BenchInputConfiguration> =
+        context.appearanceDataStore.data.map { BenchInputConfiguration.decodeFromJson(it[Keys.BENCH_INPUT_CONFIG_JSON]) }
+
+    suspend fun setBenchInputConfig(config: BenchInputConfiguration) {
+        context.appearanceDataStore.edit { it[Keys.BENCH_INPUT_CONFIG_JSON] = config.encodeToJson() }
+    }
+
+    suspend fun resetBenchInputConfig() {
+        context.appearanceDataStore.edit { it.remove(Keys.BENCH_INPUT_CONFIG_JSON) }
     }
 
     fun effectiveAppearance(activeContext: ActiveContext): Flow<String> {

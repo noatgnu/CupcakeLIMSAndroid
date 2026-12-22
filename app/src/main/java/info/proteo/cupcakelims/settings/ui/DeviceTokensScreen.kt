@@ -35,6 +35,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import info.proteo.cupcakelims.auth.data.DeviceTokenDto
@@ -181,7 +184,18 @@ private fun DeviceTokenRow(
     onToggleEnabled: () -> Unit,
     onDelete: () -> Unit
 ) {
-    Column(modifier = Modifier.fillMaxWidth().padding(16.dp)) {
+    val rowActions = listOf(
+        CustomAccessibilityAction(if (isRevealed) "Hide token" else "Reveal token") { onToggleReveal(); true },
+        CustomAccessibilityAction("Rotate") { onRotate(); true },
+        CustomAccessibilityAction(if (token.enabled) "Disable" else "Enable") { onToggleEnabled(); true },
+        CustomAccessibilityAction("Delete") { onDelete(); true }
+    )
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .semantics { customActions = rowActions }
+            .padding(16.dp)
+    ) {
         Text(token.label, style = MaterialTheme.typography.titleSmall)
         val badges = buildString {
             if (!token.enabled) append(" · Disabled")

@@ -9,6 +9,7 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.fromHtml
 import androidx.compose.ui.text.style.TextOverflow
+import info.proteo.cupcakelims.ui.theme.LocalReadingComfort
 
 private val TAG_PATTERN = Regex("<[^>]+>")
 
@@ -78,10 +79,11 @@ fun HtmlText(
     overflow: TextOverflow = TextOverflow.Clip
 ) {
     val annotated = remember(html) { htmlToAnnotatedString(html) }
+    val resolvedStyle = LocalReadingComfort.current.applyToProtocolStyle(style)
     Text(
         text = annotated,
         modifier = modifier,
-        style = style,
+        style = resolvedStyle,
         maxLines = maxLines,
         overflow = overflow
     )

@@ -44,6 +44,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -182,6 +185,15 @@ private fun AsyncTaskRow(
     onCancelOrDelete: () -> Unit,
     onDownload: () -> Unit
 ) {
+    val taskActions = buildList {
+        if (task.status == "SUCCESS" && !isDownloading && downloadEnabled) {
+            add(CustomAccessibilityAction("Download result") { onDownload(); true })
+        }
+        add(CustomAccessibilityAction(if (task.isTerminal) "Delete task" else "Cancel task") {
+            onCancelOrDelete()
+            true
+        })
+    }
     ListItem(
         headlineContent = {
             Row(
@@ -248,7 +260,10 @@ private fun AsyncTaskRow(
                 }
             }
         },
-        modifier = Modifier.fillMaxWidth().testTag("asyncTaskRow_${task.id}")
+        modifier = Modifier
+            .fillMaxWidth()
+            .semantics { customActions = taskActions }
+            .testTag("asyncTaskRow_${task.id}")
     )
 }
 

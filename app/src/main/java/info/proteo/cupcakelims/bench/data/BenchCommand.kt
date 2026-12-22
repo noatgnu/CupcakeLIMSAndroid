@@ -28,6 +28,8 @@ enum class BenchCommandTrigger {
     PREVIOUS_STEP,
     TOGGLE_TIMER,
     TAKE_PHOTO,
+    LOG_BLE_READING,
+    CAPTURE_OCR,
     CONFIRM,
     CANCEL
 }

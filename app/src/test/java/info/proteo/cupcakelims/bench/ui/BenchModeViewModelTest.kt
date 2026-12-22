@@ -6,6 +6,8 @@ import info.proteo.cupcakelims.bench.data.BenchBLEConnectionState
 import info.proteo.cupcakelims.bench.data.BenchBLEController
 import info.proteo.cupcakelims.bench.data.BenchBLEInstrumentCategory
 import info.proteo.cupcakelims.bench.data.BenchBLEReading
+import info.proteo.cupcakelims.bench.data.BenchCommandTrigger
+import info.proteo.cupcakelims.bench.data.BenchInputConfiguration
 import info.proteo.cupcakelims.bench.data.BenchLiveSpeechController
 import info.proteo.cupcakelims.bench.data.BenchMediaButtonTrigger
 import info.proteo.cupcakelims.bench.data.BenchSLMEngine
@@ -16,6 +18,7 @@ import info.proteo.cupcakelims.bench.data.BenchWakeWordEngine
 import info.proteo.cupcakelims.bench.data.BenchWakeWordModelStore
 import info.proteo.cupcakelims.bench.data.BenchWakeWordSensitivity
 import info.proteo.cupcakelims.core.storage.ActiveContext
+import info.proteo.cupcakelims.core.storage.AppearanceStore
 import info.proteo.cupcakelims.core.storage.KnownInstance
 import info.proteo.cupcakelims.core.storage.TranscriptionStore
 import info.proteo.cupcakelims.data.db.CupcakeDatabase
@@ -113,6 +116,10 @@ class BenchModeViewModelTest {
             every { activeContext } returns flowOf(ActiveContext.Instance(instance))
             every { currentContext() } returns ActiveContext.Instance(instance)
         }
+        val appearanceStore = mockk<AppearanceStore>(relaxed = true) {
+            every { benchInputConfig } returns flowOf(BenchInputConfiguration.DEFAULT)
+            every { largerTapTargets } returns flowOf(false)
+        }
         val transcriptionStore = mockk<TranscriptionStore>(relaxed = true) {
             every { wakeWordEnabled } returns flowOf(false)
             every { wakeWordPhrase } returns flowOf(BenchWakeWordModelStore.DEFAULT_PHRASE)
@@ -138,6 +145,7 @@ class BenchModeViewModelTest {
             databaseProvider = databaseProvider,
             ontologySuggester = mockk<MetadataOntologySuggester>(relaxed = true),
             offlineOntologySearch = mockk<OfflineOntologySearch>(relaxed = true),
+            appearanceStore = appearanceStore,
             transcriptionStore = transcriptionStore,
             wakeWordModelStore = mockk<BenchWakeWordModelStore>(relaxed = true),
             benchSlmEngine = benchSlmEngine,
@@ -607,6 +615,30 @@ class BenchModeViewModelTest {
         coVerify(exactly = 1) { notes.recordBenchValue("inst-1", "sess-1", null, "Temperature", kind.value) }
         assertEquals("note-new", viewModel.valuesTargetClientId)
         collector.cancel()
+    }
+
+    @Test
+    fun `handleHardwareTrigger CAPTURE_OCR opens static display OCR capture`() = runTest(testDispatcher) {
+        val viewModel = buildViewModel(reagentRepository = mockk(relaxed = true))
+        advanceUntilIdle()
+
+        viewModel.handleHardwareTrigger(BenchCommandTrigger.CAPTURE_OCR)
+        advanceUntilIdle()
+
+        assertEquals(BenchOCRCaptureMode.STATIC_DISPLAY, viewModel.ocrCaptureMode)
+        assertEquals("Instrument OCR ready", viewModel.statusBanner)
+    }
+
+    @Test
+    fun `handleHardwareTrigger LOG_BLE_READING reports error when no readings are connected`() = runTest(testDispatcher) {
+        val viewModel = buildViewModel(reagentRepository = mockk(relaxed = true))
+        advanceUntilIdle()
+
+        viewModel.handleHardwareTrigger(BenchCommandTrigger.LOG_BLE_READING)
+        advanceUntilIdle()
+
+        assertEquals("No BLE sensor reading available to log.", viewModel.statusBanner)
+        assertTrue(viewModel.auditLog.first().isError)
     }
 
     @Test

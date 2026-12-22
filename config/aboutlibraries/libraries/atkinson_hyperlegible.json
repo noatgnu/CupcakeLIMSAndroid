@@ -1,0 +1,9 @@
+{
+  "uniqueId": "org.brailleinstitute:atkinson-hyperlegible",
+  "artifactVersion": "1.006",
+  "name": "Atkinson Hyperlegible",
+  "description": "High-legibility typeface designed by the Braille Institute of America for low-vision readers.",
+  "website": "https://www.brailleinstitute.org/freefont/",
+  "developers": [{ "name": "Braille Institute of America, Inc." }],
+  "licenses": ["OFL-1.1"]
+}
