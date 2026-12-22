@@ -9,9 +9,12 @@ import info.proteo.cupcakelims.storage.data.ReagentActionEntity
 import info.proteo.cupcakelims.storage.data.StoredReagentEntity
 import info.proteo.cupcakelims.storage.data.StorageLocationEntity
 import info.proteo.cupcakelims.core.storage.KnownInstance
+import info.proteo.cupcakelims.bench.data.BenchChecklistStore
 import info.proteo.cupcakelims.protocol.data.ProtocolStepEntity
 import info.proteo.cupcakelims.protocol.data.ProtocolSectionEntity
 import info.proteo.cupcakelims.protocol.data.ProtocolEntity
+import info.proteo.cupcakelims.protocol.data.StepReagentEntity
+import info.proteo.cupcakelims.session.data.PendingAnnotationFileStorage
 import androidx.room.Room
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -449,6 +452,109 @@ class NotebookReconciliationParentsTest {
             assertEquals(emptyList<String>(), db.bookingDao().all().map { it.clientId })
             assertEquals(listOf(favouriteId), db.favouriteMetadataOptionDao().getAll().map { it.clientId })
         } finally {
+            restoredDb.close()
+            context.deleteDatabase(restoredName)
+        }
+    }
+
+    @Test
+    fun reconciliationRemapsChecklistProgressForRecreatedSessionAndRenumberedRecords() = runBlocking {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val checklistStore = BenchChecklistStore(context)
+        val restoredId = UUID.randomUUID().toString()
+        val restoredName = "cupcake-reconcile-checklist-$restoredId.db"
+        val restoredFile = context.getDatabasePath(restoredName)
+        val restoredDb = Room.databaseBuilder(context, CupcakeDatabase::class.java, restoredFile.absolutePath).build()
+        val protocolId = UUID.randomUUID().toString()
+        val restoredSectionId = UUID.randomUUID().toString()
+        val targetSectionId = UUID.randomUUID().toString()
+        val restoredStepId = UUID.randomUUID().toString()
+        val targetStepId = UUID.randomUUID().toString()
+        val unmappedStepId = UUID.randomUUID().toString()
+        val restoredStepReagentId = UUID.randomUUID().toString()
+        val targetStepReagentId = UUID.randomUUID().toString()
+        val originalSessionId = UUID.randomUUID().toString()
+        val noteId = UUID.randomUUID().toString()
+
+        val metadata = RestoredNotebookMetadata(
+            id = restoredId,
+            label = "Restored",
+            databaseFileName = restoredName,
+            restoredAtEpochMillis = 0,
+            sourcePlatform = NotebookBackupPayload.Platform.Android,
+            sourceAppVersion = "1.3.0",
+            sourceSchemaVersion = "25",
+            sourceBaseUrl = "https://lab.example.org",
+            sourceUsername = "jane.doe",
+            pausedPendingOperations = emptyList()
+        )
+        val restoredContextKey = PendingAnnotationFileStorage.contextKey(metadata.summary.storageKey)
+        val target = KnownInstance(id = UUID.randomUUID().toString(), label = "Lab", baseUrl = "https://lab.example.org", lastUsername = "jane.doe")
+        val targetContextKey = PendingAnnotationFileStorage.contextKey(target.id)
+
+        try {
+            restoredDb.instanceMetadataDao().upsert(InstanceMetadataEntity(id = 0, currentUserId = 42L, baseUrlString = "https://lab.example.org", username = "jane.doe"))
+            restoredDb.protocolDao().upsert(ProtocolEntity(clientId = protocolId, serverId = 9, protocolTitle = "Lysis", createdAt = 0, updatedAt = 0))
+            restoredDb.protocolSectionDao().upsert(ProtocolSectionEntity(clientId = restoredSectionId, serverId = 19, protocolClientId = protocolId))
+            restoredDb.protocolStepDao().upsert(ProtocolStepEntity(clientId = restoredStepId, serverId = 29, sectionClientId = restoredSectionId, stepDescription = "Spin"))
+            restoredDb.protocolStepDao().upsert(ProtocolStepEntity(clientId = unmappedStepId, serverId = 30, sectionClientId = restoredSectionId, stepDescription = "Removed"))
+            restoredDb.stepReagentDao().upsert(StepReagentEntity(clientId = restoredStepReagentId, serverId = 50, stepClientId = restoredStepId, reagentServerId = 40, reagentName = "Buffer", reagentUnit = "mL", quantity = 5.0))
+            restoredDb.sessionDao().upsert(SessionEntity(clientId = originalSessionId, serverId = 501, name = "Original", protocolServerIds = listOf(9L), protocolClientIds = listOf(protocolId), createdAt = 0))
+            restoredDb.stepAnnotationDao().upsert(StepAnnotationEntity(clientId = noteId, sessionClientId = originalSessionId, stepClientId = restoredStepId, annotationText = "Done", createdAt = 0))
+
+            db.protocolDao().upsert(ProtocolEntity(clientId = protocolId, serverId = 9, protocolTitle = "Lysis", createdAt = 0, updatedAt = 0))
+            db.protocolSectionDao().upsert(ProtocolSectionEntity(clientId = targetSectionId, serverId = 19, protocolClientId = protocolId))
+            db.protocolStepDao().upsert(ProtocolStepEntity(clientId = targetStepId, serverId = 29, sectionClientId = targetSectionId, stepDescription = "Spin"))
+            db.stepReagentDao().upsert(StepReagentEntity(clientId = targetStepReagentId, serverId = 50, stepClientId = targetStepId, reagentServerId = 40, reagentName = "Buffer", reagentUnit = "mL", quantity = 5.0))
+
+            checklistStore.setStepCompleted(restoredContextKey, originalSessionId, restoredStepId, true)
+            checklistStore.setStepCompleted(restoredContextKey, originalSessionId, unmappedStepId, true)
+            checklistStore.setReagentCompleted(restoredContextKey, originalSessionId, restoredStepReagentId, true)
+
+            val noteOp = PortablePendingOperationV1(
+                id = UUID.randomUUID().toString(),
+                sourcePlatform = NotebookBackupPayload.Platform.Android,
+                operation = OutboxOperationType.CREATE_TEXT_ANNOTATION.wireValue,
+                targetKind = PortablePendingOperationV1.TargetKind.Local,
+                relatedId = noteId,
+                sourceState = PortablePendingOperationV1.SourceState.Pending,
+                dispatch = PortablePendingOperationV1.Dispatch.Paused,
+                retryCount = 0,
+                createdAtUnixMs = 0,
+                sequence = "1"
+            )
+            val updatedMeta = metadata.copy(pausedPendingOperations = listOf(noteOp))
+            updatedMeta.save(restoredFile)
+
+            val recreation = NotebookReconciliation.recreation(metadata.summary.storageKey, originalSessionId, "Original")
+            val gone = NotebookReconciliation.ServerParent("session", 501, needsChange = true)
+            val relink = NotebookReconciliation.Relink(
+                parentClientId = recreation.newSessionClientId,
+                parent = NotebookReconciliation.ServerParent("session", 501, needsChange = false),
+                label = "New Session: ${recreation.name}",
+                replacedParent = gone,
+                recreation = recreation
+            )
+
+            val result = NotebookReconciliation.apply(
+                context = context,
+                restoredMetadata = updatedMeta,
+                restoredDbFile = restoredFile,
+                restoredDb = restoredDb,
+                targetInstance = target,
+                targetDb = db,
+                approvedOperationIds = setOf(noteOp.id, recreation.operationId),
+                relinks = mapOf(noteOp.id to relink),
+                checklistStore = checklistStore
+            )
+            assertEquals(1, result.recreatedSessionCount)
+
+            val mapped = checklistStore.currentForSession(targetContextKey, recreation.newSessionClientId)
+            assertEquals(setOf(targetStepId.lowercase()), mapped.completedStepIds)
+            assertEquals(setOf(targetStepReagentId.lowercase()), mapped.completedReagentIds)
+        } finally {
+            checklistStore.clearContext(restoredContextKey)
+            checklistStore.clearContext(targetContextKey)
             restoredDb.close()
             context.deleteDatabase(restoredName)
         }

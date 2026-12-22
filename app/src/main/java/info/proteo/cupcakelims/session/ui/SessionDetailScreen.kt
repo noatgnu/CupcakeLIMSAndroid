@@ -1,6 +1,19 @@
 package info.proteo.cupcakelims.session.ui
 
+import android.view.InputDevice
+import android.view.KeyEvent
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.material.icons.outlined.CheckCircle
+import androidx.compose.material.icons.outlined.RadioButtonUnchecked
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextDecoration
+import info.proteo.cupcakelims.bench.data.AccessibleTapTargetMetrics
+import info.proteo.cupcakelims.bench.data.BenchCommandTrigger
 import info.proteo.cupcakelims.ui.restored.LocalLocksServerRecords
+import info.proteo.cupcakelims.ui.theme.LocalBenchInputConfig
 import info.proteo.cupcakelims.ui.theme.LocalReadingComfort
 import info.proteo.cupcakelims.ui.restored.isEditableInContext
 import info.proteo.cupcakelims.ui.restored.RestoredReadOnlyNotice
@@ -82,6 +95,9 @@ import info.proteo.cupcakelims.ui.text.HtmlText
 import info.proteo.cupcakelims.ui.text.htmlToPlainText
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
@@ -130,6 +146,11 @@ fun SessionDetailScreen(
     val transcribingServerIds by viewModel.transcribingServerIds.collectAsState()
     val timeKeepers by viewModel.timeKeepers.collectAsState()
     val isPinnedToWear by viewModel.isPinnedToWear.collectAsState()
+    val checklistProgress by viewModel.checklistProgress.collectAsState()
+    var timerPendingResetClientId by remember { mutableStateOf<String?>(null) }
+    val largerTapTargets = LocalReadingComfort.current.largerTapTargets
+    val benchInputConfig = LocalBenchInputConfig.current
+    val minTapDp = AccessibleTapTargetMetrics.minimumTouchDp(largerTapTargets).dp
 
     LaunchedEffect(session?.serverId) { viewModel.refreshTimeKeepers() }
 
@@ -152,7 +173,43 @@ fun SessionDetailScreen(
         )
     }
 
-    val shortcutHandler by rememberUpdatedState { event: android.view.KeyEvent ->
+    val shortcutHandler by rememberUpdatedState { event: KeyEvent ->
+        val pendingDelete = viewModel.annotationPendingDelete
+        val pendingTimerReset = timerPendingResetClientId
+        if ((pendingDelete != null || pendingTimerReset != null) && event.action == KeyEvent.ACTION_DOWN) {
+            val isGamepadSource =
+                (event.source and InputDevice.SOURCE_GAMEPAD) == InputDevice.SOURCE_GAMEPAD ||
+                    (event.source and InputDevice.SOURCE_JOYSTICK) == InputDevice.SOURCE_JOYSTICK
+            when (
+                benchInputConfig.resolveKeyEvent(
+                    keyCode = event.keyCode,
+                    isCtrlPressed = event.isCtrlPressed,
+                    isAltPressed = event.isAltPressed,
+                    isMetaPressed = event.isMetaPressed,
+                    isGamepadSource = isGamepadSource,
+                    isTextFieldFocused = false
+                )
+            ) {
+                BenchCommandTrigger.CONFIRM -> {
+                    if (pendingDelete != null) {
+                        viewModel.confirmDeleteAnnotation()
+                    } else if (pendingTimerReset != null) {
+                        timerPendingResetClientId = null
+                        viewModel.resetStepTimer(pendingTimerReset)
+                    }
+                    return@rememberUpdatedState true
+                }
+                BenchCommandTrigger.CANCEL -> {
+                    if (pendingDelete != null) {
+                        viewModel.dismissDeleteAnnotation()
+                    } else if (pendingTimerReset != null) {
+                        timerPendingResetClientId = null
+                    }
+                    return@rememberUpdatedState true
+                }
+                else -> Unit
+            }
+        }
         when (sessionShortcutFor(event)) {
             SessionShortcut.HIDE_SCRATCHED -> { viewModel.toggleHideScratched(); true }
             SessionShortcut.BENCH_MODE -> {
@@ -318,9 +375,14 @@ fun SessionDetailScreen(
                                 }
                             }
                             var addSheetStep by remember { mutableStateOf<String?>(null) }
+                            val isStepDone = checklistProgress.isStepCompleted(step.clientId)
                             val stepTimeKeeper = timeKeepers[step.clientId]
                             val stepTimerEditable = isEditableInContext(stepTimeKeeper?.serverId)
                             val stepCustomActions = buildList {
+                                add(CustomAccessibilityAction(if (isStepDone) "Mark step not done" else "Mark step done") {
+                                    viewModel.toggleStepCompleted(step.clientId)
+                                    true
+                                })
                                 add(CustomAccessibilityAction("Add annotation") {
                                     addSheetStep = step.clientId
                                     true
@@ -340,19 +402,92 @@ fun SessionDetailScreen(
                                     }
                                     if (stepTimeKeeper != null) {
                                         add(CustomAccessibilityAction("Reset timer") {
-                                            viewModel.resetStepTimer(stepTimeKeeper.clientId)
+                                            timerPendingResetClientId = stepTimeKeeper.clientId
                                             true
                                         })
                                     }
                                 }
                             }
-                            Text(
-                                text = renderedStep,
-                                modifier = Modifier
-                                    .padding(top = 4.dp, start = 8.dp)
-                                    .semantics { customActions = stepCustomActions },
-                                style = LocalReadingComfort.current.applyToProtocolStyle(MaterialTheme.typography.bodyMedium)
-                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+                                verticalAlignment = Alignment.Top,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                IconButton(
+                                    onClick = { viewModel.toggleStepCompleted(step.clientId) },
+                                    modifier = Modifier
+                                        .defaultMinSize(minWidth = minTapDp, minHeight = minTapDp)
+                                        .testTag("sessionStepCheck_${step.clientId.lowercase()}")
+                                ) {
+                                    Icon(
+                                        if (isStepDone) Icons.Outlined.CheckCircle else Icons.Outlined.RadioButtonUnchecked,
+                                        contentDescription = if (isStepDone) {
+                                            "Step ${stepIndex + 1} done, tap to mark not done"
+                                        } else {
+                                            "Mark step ${stepIndex + 1} done"
+                                        },
+                                        tint = if (isStepDone) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                Text(
+                                    text = renderedStep,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .padding(top = 12.dp)
+                                        .semantics { customActions = stepCustomActions },
+                                    style = LocalReadingComfort.current.applyToProtocolStyle(MaterialTheme.typography.bodyMedium)
+                                )
+                            }
+                            if (reagents.isNotEmpty()) {
+                                Column(
+                                    modifier = Modifier.fillMaxWidth().padding(start = 48.dp, top = 2.dp),
+                                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                                ) {
+                                    reagents.forEach { sr ->
+                                        val reagentDone = checklistProgress.isReagentCompleted(sr.clientId)
+                                        val qtyLabel = "${info.proteo.cupcakelims.ui.text.StepTemplateRenderer.formatQuantity(sr.quantity)} ${sr.reagentUnit}"
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .defaultMinSize(minHeight = minTapDp)
+                                                .clickable(role = Role.Checkbox) { viewModel.toggleReagentCompleted(sr.clientId) }
+                                                .padding(vertical = 4.dp)
+                                                .testTag("sessionReagentCheck_${sr.clientId.lowercase()}")
+                                                .semantics(mergeDescendants = true) {
+                                                    contentDescription = "${sr.reagentName}, $qtyLabel, ${if (reagentDone) "done" else "not done"}"
+                                                    customActions = listOf(
+                                                        CustomAccessibilityAction(if (reagentDone) "Mark not done" else "Mark done") {
+                                                            viewModel.toggleReagentCompleted(sr.clientId)
+                                                            true
+                                                        }
+                                                    )
+                                                },
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                        ) {
+                                            Icon(
+                                                if (reagentDone) Icons.Outlined.CheckCircle else Icons.Outlined.RadioButtonUnchecked,
+                                                contentDescription = null,
+                                                tint = if (reagentDone) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                            Text(
+                                                "${sr.reagentName} ($qtyLabel)",
+                                                modifier = Modifier.weight(1f),
+                                                style = MaterialTheme.typography.bodySmall,
+                                                textDecoration = if (reagentDone) TextDecoration.LineThrough else TextDecoration.None
+                                            )
+                                            if (reagentDone) {
+                                                Text(
+                                                    "Done",
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    color = MaterialTheme.colorScheme.primary
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
                             step.stepDuration?.takeIf { it > 0 }?.let { duration ->
                                 Box(
                                     modifier = Modifier.tutorialAnchor("session.stepTimer.${step.clientId.lowercase()}")
@@ -481,13 +616,48 @@ fun SessionDetailScreen(
     viewModel.annotationPendingDelete?.let {
         AlertDialog(
             onDismissRequest = viewModel::dismissDeleteAnnotation,
+            modifier = Modifier.onPreviewKeyEvent { keyEvent ->
+                if (keyEvent.type == KeyEventType.KeyDown) shortcutHandler(keyEvent.nativeKeyEvent) else false
+            },
             title = { Text("Delete Note?") },
             text = { Text("This can't be undone.") },
             confirmButton = {
-                TextButton(onClick = viewModel::confirmDeleteAnnotation) { Text("Delete") }
+                TextButton(
+                    onClick = viewModel::confirmDeleteAnnotation,
+                    modifier = Modifier.testTag("confirmDeleteNoteButton")
+                ) { Text("Delete") }
             },
             dismissButton = {
-                TextButton(onClick = viewModel::dismissDeleteAnnotation) { Text("Cancel") }
+                TextButton(
+                    onClick = viewModel::dismissDeleteAnnotation,
+                    modifier = Modifier.testTag("cancelDeleteNoteButton")
+                ) { Text("Cancel") }
+            }
+        )
+    }
+
+    timerPendingResetClientId?.let { pendingId ->
+        AlertDialog(
+            onDismissRequest = { timerPendingResetClientId = null },
+            modifier = Modifier.onPreviewKeyEvent { keyEvent ->
+                if (keyEvent.type == KeyEventType.KeyDown) shortcutHandler(keyEvent.nativeKeyEvent) else false
+            },
+            title = { Text("Reset Timer?") },
+            text = { Text("Reset this step timer back to its original duration?") },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        timerPendingResetClientId = null
+                        viewModel.resetStepTimer(pendingId)
+                    },
+                    modifier = Modifier.testTag("confirmResetTimerAlertButton")
+                ) { Text("Reset Timer") }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { timerPendingResetClientId = null },
+                    modifier = Modifier.testTag("cancelResetTimerAlertButton")
+                ) { Text("Cancel") }
             }
         )
     }

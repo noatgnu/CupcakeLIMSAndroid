@@ -6,6 +6,8 @@ import android.content.Context
 import androidx.room.Room
 import androidx.room.RoomDatabase
 import androidx.room.withTransaction
+import info.proteo.cupcakelims.bench.data.BenchChecklistStore
+import info.proteo.cupcakelims.bench.data.BenchSessionChecklistProgress
 import info.proteo.cupcakelims.data.db.CupcakeDatabase
 import info.proteo.cupcakelims.data.db.InstanceMetadataEntity
 import info.proteo.cupcakelims.instrument.data.BookingEntity
@@ -105,7 +107,8 @@ internal object NotebookBackupRestore {
         databaseDirectory: File = context.getDatabasePath("cupcake-standalone.db").parentFile
             ?: File(context.filesDir, "databases"),
         label: String? = null,
-        maximumPlaintextBytes: Long = 4L * 1024 * 1024 * 1024
+        maximumPlaintextBytes: Long = 4L * 1024 * 1024 * 1024,
+        checklistStore: BenchChecklistStore = BenchChecklistStore(context)
     ): Result = withContext(Dispatchers.IO) {
         val checkCancelled: () -> Unit = { ensureActive() }
         if (!backupFile.isFile) {
@@ -216,15 +219,50 @@ internal object NotebookBackupRestore {
                 recordCounts = decoded.counts
             )
             metadata.save(finalDatabaseFile)
+            restoreChecklistProgress(decoded, attachmentContextKey, checklistStore)
             published = true
             Result(finalDatabaseFile, metadata)
         } finally {
             stagingRoot.deleteRecursively()
             if (!published) {
                 attachmentStorage.removeContext(attachmentContextKey)
+                checklistStore.clearContext(attachmentContextKey)
                 finalDatabaseFile.delete()
                 deleteSQLiteCompanions(finalDatabaseFile)
                 RestoredNotebookMetadata.sidecarFile(finalDatabaseFile).delete()
+            }
+        }
+    }
+
+    private suspend fun restoreChecklistProgress(
+        decoded: DecodedNotebook,
+        contextKey: String,
+        checklistStore: BenchChecklistStore
+    ) {
+        val validStepIds = decoded.protocols
+            .flatMap { it.sections }
+            .flatMap { it.steps }
+            .mapTo(mutableSetOf()) { PortableRecordValuesV1.canonicalId(it.id) }
+        val validReagentIds = decoded.stepReagents
+            .mapTo(mutableSetOf()) { PortableRecordValuesV1.canonicalId(it.id) }
+        for (session in decoded.sessions) {
+            val steps = session.completedStepIds
+                .orEmpty()
+                .map(PortableRecordValuesV1::canonicalId)
+                .filterTo(mutableSetOf()) { it in validStepIds }
+            val reagents = session.completedStepReagentIds
+                .orEmpty()
+                .map(PortableRecordValuesV1::canonicalId)
+                .filterTo(mutableSetOf()) { it in validReagentIds }
+            if (steps.isNotEmpty() || reagents.isNotEmpty()) {
+                checklistStore.setProgress(
+                    contextKey = contextKey,
+                    sessionClientId = session.id,
+                    progress = BenchSessionChecklistProgress(
+                        completedStepIds = steps,
+                        completedReagentIds = reagents
+                    )
+                )
             }
         }
     }

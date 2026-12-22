@@ -2,6 +2,8 @@ package info.proteo.cupcakelims.data.backup
 
 import android.content.Context
 import androidx.room.withTransaction
+import info.proteo.cupcakelims.bench.data.BenchChecklistStore
+import info.proteo.cupcakelims.bench.data.BenchSessionChecklistProgress
 import info.proteo.cupcakelims.core.storage.KnownInstance
 import info.proteo.cupcakelims.data.db.CupcakeDatabase
 import info.proteo.cupcakelims.data.sync.OutboxEntity
@@ -605,7 +607,8 @@ internal object NotebookReconciliation {
         discardedOperationIds: Set<String> = emptySet(),
         accountApprovedOperationIds: Set<String> = emptySet(),
         parentBlockReasons: Map<String, String> = emptyMap(),
-        relinks: Map<String, Relink> = emptyMap()
+        relinks: Map<String, Relink> = emptyMap(),
+        checklistStore: BenchChecklistStore = BenchChecklistStore(context)
     ): ReconciliationApplySummary = withContext(Dispatchers.IO) {
         val plan = evaluate(context, restoredMetadata, restoredDb, targetInstance, targetDb, accountApprovedOperationIds, parentBlockReasons, relinks)
         val eligibleIds = plan.candidates.filter { it.isEligibleForReplay }.map { it.id }.toSet()
@@ -849,6 +852,16 @@ internal object NotebookReconciliation {
         val updatedMetadata = withPausedOperations(restoredMetadata, remainingOps)
         updatedMetadata.save(restoredDbFile)
 
+        transferChecklistProgress(
+            restoredDb = restoredDb,
+            targetDb = targetDb,
+            recreations = recreationsToCreate,
+            sharesServer = plan.serverMatch.sharesServer,
+            sourceContextKey = restoredContextKey,
+            targetContextKey = targetContextKey,
+            checklistStore = checklistStore
+        )
+
         val actualDiscarded = (discardedOperationIds - enqueuedIds).count { id ->
             restoredMetadata.pausedPendingOperations.any { it.id == id }
         }
@@ -1001,5 +1014,87 @@ internal object NotebookReconciliation {
         target.cachedMetadataTableDao().upsert(
             CachedMetadataTableEntity(cacheKey = key, tableId = tableId, payloadJson = noteTableJson.encodeToString(copy))
         )
+    }
+
+    private suspend fun transferChecklistProgress(
+        restoredDb: CupcakeDatabase,
+        targetDb: CupcakeDatabase,
+        recreations: List<SessionRecreation>,
+        sharesServer: Boolean,
+        sourceContextKey: String,
+        targetContextKey: String,
+        checklistStore: BenchChecklistStore
+    ) {
+        val sourceProgress = checklistStore.currentForContext(sourceContextKey)
+        if (sourceProgress.isEmpty()) return
+
+        val restoredSessions = restoredDb.sessionDao().all()
+        val targetSessions = targetDb.sessionDao().all()
+        val targetSessionIds = targetSessions.mapTo(mutableSetOf()) { PortableRecordValuesV1.canonicalId(it.clientId) }
+        val targetSessionByServerId = targetSessions
+            .mapNotNull { s -> s.serverId?.let { it to PortableRecordValuesV1.canonicalId(s.clientId) } }
+            .toMap()
+
+        val restoredSteps = restoredDb.protocolDao().allWithSectionsAndSteps()
+            .flatMap { it.sections }
+            .flatMap { it.steps }
+        val targetSteps = targetDb.protocolDao().allWithSectionsAndSteps()
+            .flatMap { it.sections }
+            .flatMap { it.steps }
+        val targetStepIds = targetSteps.mapTo(mutableSetOf()) { PortableRecordValuesV1.canonicalId(it.clientId) }
+        val targetStepByServerId = targetSteps
+            .mapNotNull { s -> s.serverId?.let { it to PortableRecordValuesV1.canonicalId(s.clientId) } }
+            .toMap()
+        val stepIdMap = buildMap {
+            for (step in restoredSteps) {
+                val srcKey = PortableRecordValuesV1.canonicalId(step.clientId)
+                when {
+                    srcKey in targetStepIds -> put(srcKey, srcKey)
+                    sharesServer && step.serverId != null -> targetStepByServerId[step.serverId]?.let { put(srcKey, it) }
+                }
+            }
+        }
+
+        val restoredStepReagents = restoredDb.stepReagentDao().all()
+        val targetStepReagents = targetDb.stepReagentDao().all()
+        val targetReagentIds = targetStepReagents.mapTo(mutableSetOf()) { PortableRecordValuesV1.canonicalId(it.clientId) }
+        val targetReagentByServerId = targetStepReagents
+            .mapNotNull { sr -> sr.serverId?.let { it to PortableRecordValuesV1.canonicalId(sr.clientId) } }
+            .toMap()
+        val reagentIdMap = buildMap {
+            for (sr in restoredStepReagents) {
+                val srcKey = PortableRecordValuesV1.canonicalId(sr.clientId)
+                when {
+                    srcKey in targetReagentIds -> put(srcKey, srcKey)
+                    sharesServer && sr.serverId != null -> targetReagentByServerId[sr.serverId]?.let { put(srcKey, it) }
+                }
+            }
+        }
+
+        val recreatedTargetByOriginal = recreations.associate {
+            PortableRecordValuesV1.canonicalId(it.originalSessionClientId) to PortableRecordValuesV1.canonicalId(it.newSessionClientId)
+        }
+
+        for (session in restoredSessions) {
+            val srcKey = PortableRecordValuesV1.canonicalId(session.clientId)
+            val progress = sourceProgress[srcKey] ?: continue
+            val mappedSteps = progress.completedStepIds.mapNotNullTo(mutableSetOf()) { stepIdMap[it.lowercase()] }
+            val mappedReagents = progress.completedReagentIds.mapNotNullTo(mutableSetOf()) { reagentIdMap[it.lowercase()] }
+            if (mappedSteps.isEmpty() && mappedReagents.isEmpty()) continue
+            val mappedProgress = BenchSessionChecklistProgress(
+                completedStepIds = mappedSteps,
+                completedReagentIds = mappedReagents
+            )
+            val targetIds = buildSet {
+                recreatedTargetByOriginal[srcKey]?.takeIf { it in targetSessionIds }?.let(::add)
+                if (srcKey in targetSessionIds) add(srcKey)
+                if (sharesServer && session.serverId != null) {
+                    targetSessionByServerId[session.serverId]?.let(::add)
+                }
+            }
+            for (targetSessionId in targetIds) {
+                checklistStore.mergeProgress(targetContextKey, targetSessionId, mappedProgress)
+            }
+        }
     }
 }

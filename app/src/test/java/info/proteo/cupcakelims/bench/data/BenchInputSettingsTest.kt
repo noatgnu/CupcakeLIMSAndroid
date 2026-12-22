@@ -62,9 +62,11 @@ class BenchInputSettingsTest {
         assertEquals(BenchCommandTrigger.CANCEL, defaults.resolveKeyEvent(KeyEvent.KEYCODE_F18, isTextFieldFocused = true))
         assertEquals(BenchCommandTrigger.LOG_BLE_READING, defaults.resolveKeyEvent(KeyEvent.KEYCODE_F19, isTextFieldFocused = true))
         assertEquals(BenchCommandTrigger.CAPTURE_OCR, defaults.resolveKeyEvent(KeyEvent.KEYCODE_F20, isTextFieldFocused = true))
-        assertNull(defaults.resolveKeyEvent(KeyEvent.KEYCODE_F21, isTextFieldFocused = false))
+        assertEquals(BenchCommandTrigger.TOGGLE_STEP_COMPLETE, defaults.resolveKeyEvent(KeyEvent.KEYCODE_F21, isTextFieldFocused = true))
+        assertEquals(BenchCommandTrigger.MARK_REAGENT_DONE, defaults.resolveKeyEvent(KeyEvent.KEYCODE_F22, isTextFieldFocused = true))
+        assertEquals(BenchCommandTrigger.TOGGLE_FOCUS_MODE, defaults.resolveKeyEvent(KeyEvent.KEYCODE_F23, isTextFieldFocused = true))
         assertNull(defaults.resolveKeyEvent(KeyEvent.KEYCODE_F24, isTextFieldFocused = false))
-        assertEquals(8, defaults.activeFunctionKeyBindings().size)
+        assertEquals(11, defaults.activeFunctionKeyBindings().size)
 
         val remapped = defaults
             .withAction(BenchRemappableKey.RIGHT_ARROW, BenchConfigurableAction.NEXT_STEP)

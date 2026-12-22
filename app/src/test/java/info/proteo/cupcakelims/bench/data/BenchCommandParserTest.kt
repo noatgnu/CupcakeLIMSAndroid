@@ -99,10 +99,34 @@ class BenchCommandParserTest {
     fun confirmationFlagsAndUnknownFallback() {
         assertFalse(BenchCommand.NextStep.requiresConfirmation)
         assertFalse(BenchCommand.StartTimer.requiresConfirmation)
+        assertTrue(BenchCommand.ResetTimer.requiresConfirmation)
+        assertFalse(BenchCommand.ToggleStepComplete(true).requiresConfirmation)
+        assertFalse(BenchCommand.MarkReagentDone(null).requiresConfirmation)
+        assertFalse(BenchCommand.ToggleFocusMode(true).requiresConfirmation)
         assertTrue(BenchCommand.DeductReagent(20.0, "µg", "Trypsin").requiresConfirmation)
         assertTrue(BenchCommand.SetMetadata("instrument", "Velos").requiresConfirmation)
         assertTrue(BenchCommand.AddVariation("25 min").requiresConfirmation)
         assertEquals(BenchCommand.Unknown("hello bench"), BenchCommandParser.parse("hello bench"))
+    }
+
+    @Test
+    fun parsesChecklistAndFocusCommands() {
+        assertEquals(BenchCommand.ToggleStepComplete(true), BenchCommandParser.parse("Check off step"))
+        assertEquals(BenchCommand.ToggleStepComplete(true), BenchCommandParser.parse("Mark step done"))
+        assertEquals(BenchCommand.ToggleStepComplete(false), BenchCommandParser.parse("Uncheck step"))
+        assertEquals(BenchCommand.ToggleStepComplete(false), BenchCommandParser.parse("Mark step not done"))
+        assertEquals(BenchCommand.ToggleStepComplete(null), BenchCommandParser.parse("Toggle step"))
+        assertEquals(BenchCommand.MarkReagentDone(null), BenchCommandParser.parse("Mark reagent done"))
+        assertEquals(BenchCommand.MarkReagentDone(null), BenchCommandParser.parse("Check off reagent"))
+        assertEquals(BenchCommand.MarkReagentDone("LB Broth"), BenchCommandParser.parse("Mark LB Broth done"))
+        assertEquals(BenchCommand.MarkReagentDone("Kanamycin"), BenchCommandParser.parse("Check off Kanamycin"))
+        assertEquals(BenchCommand.Unknown("Check step 3 done"), BenchCommandParser.parse("Check step 3 done"))
+        assertEquals(BenchCommand.Unknown("Mark step 2 complete"), BenchCommandParser.parse("Mark step 2 complete"))
+        assertEquals(BenchCommand.Unknown("Check off step 1"), BenchCommandParser.parse("Check off step 1"))
+        assertEquals(BenchCommand.ToggleFocusMode(null), BenchCommandParser.parse("Focus mode"))
+        assertEquals(BenchCommand.ToggleFocusMode(true), BenchCommandParser.parse("Enter focus mode"))
+        assertEquals(BenchCommand.ToggleFocusMode(false), BenchCommandParser.parse("Exit focus mode"))
+        assertEquals(BenchCommand.ToggleFocusMode(false), BenchCommandParser.parse("Leave focus mode"))
     }
 
     @Test
@@ -156,6 +180,9 @@ class BenchCommandParserTest {
             favouriteDisplayNames = listOf("SDRF tool version")
         )
         assertTrue(vocab.contains("Next step"))
+        assertTrue(vocab.contains("Check off step"))
+        assertTrue(vocab.contains("Mark reagent done"))
+        assertTrue(vocab.contains("Focus mode"))
         assertTrue(vocab.contains("SDRF tool version"))
         assertEquals(1, vocab.count { it.equals("Trypsin Gold", ignoreCase = true) })
     }

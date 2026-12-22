@@ -40,17 +40,18 @@ class TutorialModelsTest {
                 "scan-a-reagent",
                 "bench-mode",
                 "bench-mode-commands",
+                "accessible-bench",
                 "explore-instruments",
                 "project-and-job",
                 "describe-job-samples"
             ),
             tutorials.map { it.id }
         )
-        assertEquals(listOf(6, 4, 8, 5, 5, 5, 5, 6, 5, 5, 6, 5, 5, 6, 4, 5, 4), tutorials.map { it.steps.size })
+        assertEquals(listOf(6, 4, 8, 5, 5, 5, 5, 6, 5, 5, 6, 5, 5, 6, 5, 4, 5, 4), tutorials.map { it.steps.size })
         assertEquals("tab.storage", tutorials[9].steps.first().resolvedAnchor)
         assertEquals("Open the Storage tab to browse your lab's storage locations.", tutorials[9].steps.first().resolvedBody)
-        assertEquals("more.projects", tutorials[15].steps.first().resolvedAnchor)
-        assertEquals("more.instruments", tutorials[14].steps.first().resolvedAnchor)
+        assertEquals("more.projects", tutorials[16].steps.first().resolvedAnchor)
+        assertEquals("more.instruments", tutorials[15].steps.first().resolvedAnchor)
         val endsWithOverview = setOf(
             "project-and-job",
             "template-reagents",
@@ -58,6 +59,7 @@ class TutorialModelsTest {
             "lab-annotations",
             "manage-inventory",
             "bench-mode-commands",
+            "accessible-bench",
             "explore-instruments",
             "rich-media-notes",
             "active-timers"
@@ -87,7 +89,7 @@ class TutorialModelsTest {
         val ids = { query: String -> tutorials.filter { it.matchesSearch(query) }.map { it.id } }
         assertEquals(tutorials.size, ids("").size)
         assertEquals(tutorials.size, ids("   ").size)
-        assertEquals(listOf("bench-mode", "bench-mode-commands"), ids("bench mode"))
+        assertEquals(listOf("bench-mode", "bench-mode-commands", "accessible-bench"), ids("bench mode"))
         assertEquals(listOf("lab-annotations"), ids("MOLARITY"))
         assertEquals(listOf("use-a-reagent"), ids("stock kanamycin"))
         assertTrue(ids("instruments").contains("explore-instruments"))

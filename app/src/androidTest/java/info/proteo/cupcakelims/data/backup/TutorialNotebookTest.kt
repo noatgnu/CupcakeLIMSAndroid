@@ -5,6 +5,7 @@ import android.content.ContextWrapper
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import info.proteo.cupcakelims.auth.data.InstanceRepository
+import info.proteo.cupcakelims.bench.data.BenchChecklistStore
 import info.proteo.cupcakelims.core.network.ApiClientProvider
 import info.proteo.cupcakelims.core.network.ForceOfflineController
 import info.proteo.cupcakelims.core.network.ForceOfflineInterceptor
@@ -73,7 +74,8 @@ class TutorialNotebookTest {
             databaseProvider = databaseProvider,
             secureTokenStore = secureTokenStore,
             pendingAnnotationFileStorage = pendingStorage,
-            forceOfflineController = forceOfflineController
+            forceOfflineController = forceOfflineController,
+            benchChecklistStore = BenchChecklistStore(context)
         )
         databaseProvider.deleteNotebookFiles(TutorialNotebook.STORAGE_KEY)
         pendingStorage.removeContext(TutorialNotebook.attachmentContextKey())

@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -400,6 +401,7 @@ fun TutorialOverlayHost(
                             onClick = { runTutorialAction { engine.finishStartNextTutorial() } },
                             modifier = Modifier
                                 .fillMaxWidth()
+                                .defaultMinSize(minHeight = 48.dp)
                                 .testTag("tutorialFinishStartNextButton")
                         ) {
                             Text("Start next tutorial: ${nextTutorial.title}")
@@ -409,6 +411,7 @@ fun TutorialOverlayHost(
                         onClick = engine::finishKeepExploring,
                         modifier = Modifier
                             .fillMaxWidth()
+                            .defaultMinSize(minHeight = 48.dp)
                             .testTag("tutorialFinishKeepExploringButton")
                     ) {
                         Text("Keep exploring")
@@ -426,6 +429,7 @@ fun TutorialOverlayHost(
                         },
                         modifier = Modifier
                             .fillMaxWidth()
+                            .defaultMinSize(minHeight = 48.dp)
                             .testTag("tutorialFinishBackToNotebookButton")
                     ) {
                         Text("Back to my notebook")
@@ -514,7 +518,7 @@ private fun TutorialCalloutCard(
                 TextButton(
                     onClick = onBack,
                     enabled = stepIndex > 0,
-                    modifier = Modifier.testTag("tutorialBackButton")
+                    modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp).testTag("tutorialBackButton")
                 ) {
                     Text("Back")
                 }
@@ -522,21 +526,21 @@ private fun TutorialCalloutCard(
                 if (step.completion is TutorialCompletion.Manual) {
                     Button(
                         onClick = onCompleteManual,
-                        modifier = Modifier.testTag("tutorialNextButton")
+                        modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp).testTag("tutorialNextButton")
                     ) {
                         Text(if (stepIndex + 1 == tutorial.steps.size) "Finish" else "Next")
                     }
                 } else {
                     TextButton(
                         onClick = onSkip,
-                        modifier = Modifier.testTag("tutorialSkipButton")
+                        modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp).testTag("tutorialSkipButton")
                     ) {
                         Text("Skip step")
                     }
                 }
                 TextButton(
                     onClick = onExit,
-                    modifier = Modifier.testTag("tutorialExitButton")
+                    modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp).testTag("tutorialExitButton")
                 ) {
                     Text("Exit")
                 }

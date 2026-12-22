@@ -40,4 +40,35 @@ class PortableSessionRecordV1Test {
             PortableSessionRecordV1.decode(json.replace("\"42\"", "\"042\""))
         }
     }
+
+    @Test
+    fun encodesAndValidatesOptionalChecklistProgressFields() {
+        val stepId = "10000000-0000-4000-8000-000000000015"
+        val reagentId = "10000000-0000-4000-8000-000000000019"
+        val session = SessionEntity(
+            clientId = "00000000-0000-4000-8000-000000000001",
+            name = "Checklist Session",
+            enabled = true,
+            status = "active",
+            createdAt = 1_500
+        )
+
+        val emptyRecord = PortableSessionRecordV1.from(session)
+        assertNull(emptyRecord.completedStepIds)
+        assertNull(emptyRecord.completedStepReagentIds)
+
+        val populated = PortableSessionRecordV1.from(
+            session = session,
+            completedStepIds = listOf(stepId.uppercase()),
+            completedStepReagentIds = listOf(reagentId)
+        )
+        assertEquals(listOf(stepId), populated.completedStepIds)
+        assertEquals(listOf(reagentId), populated.completedStepReagentIds)
+        assertEquals(populated, PortableSessionRecordV1.decode(Json.encodeToString(populated)))
+
+        val badJson = """{"id":"00000000-0000-4000-8000-000000000001","enabled":true,"status":"active","createdAtUnixMs":0,"protocolIds":[],"completedStepIds":["not-a-uuid"],"source":{"protocolServerIds":[]}}"""
+        assertThrows(IllegalArgumentException::class.java) {
+            PortableSessionRecordV1.decode(badJson)
+        }
+    }
 }

@@ -15,6 +15,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.isSpecified
 import androidx.compose.ui.unit.sp
 import info.proteo.cupcakelims.R
+import info.proteo.cupcakelims.bench.data.BenchInputConfiguration
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.pow
@@ -86,6 +87,8 @@ data class ReadingComfortConfig(
 }
 
 val LocalReadingComfort = compositionLocalOf { ReadingComfortConfig() }
+
+val LocalBenchInputConfig = compositionLocalOf { BenchInputConfiguration.DEFAULT }
 
 object HighContrastColors {
     val LightPrimary = Color(0xFF003B8E)

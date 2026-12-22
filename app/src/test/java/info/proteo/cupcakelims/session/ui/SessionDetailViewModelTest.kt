@@ -1,6 +1,8 @@
 package info.proteo.cupcakelims.session.ui
 
 import info.proteo.cupcakelims.auth.data.InstanceRepository
+import info.proteo.cupcakelims.bench.data.BenchChecklistStore
+import info.proteo.cupcakelims.bench.data.BenchSessionChecklistProgress
 import info.proteo.cupcakelims.core.network.NotificationSocket
 import info.proteo.cupcakelims.core.network.TimeKeeperEvent
 import info.proteo.cupcakelims.core.storage.ActiveContext
@@ -81,6 +83,9 @@ class SessionDetailViewModelTest {
                 every { pinnedSessionIds } returns kotlinx.coroutines.flow.MutableStateFlow(emptyList())
             },
             backupReplayRepository = mockk<info.proteo.cupcakelims.data.backup.BackupReplayRepository>(relaxed = true),
+            benchChecklistStore = mockk<BenchChecklistStore>(relaxed = true) {
+                every { observeSession(any(), "sess-1") } returns flowOf(BenchSessionChecklistProgress())
+            },
             appearanceStore = mockk<AppearanceStore>(relaxed = true)
         )
         advanceUntilIdle()

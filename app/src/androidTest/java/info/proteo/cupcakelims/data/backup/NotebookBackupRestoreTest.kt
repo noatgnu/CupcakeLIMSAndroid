@@ -5,6 +5,7 @@ import info.proteo.cupcakelims.data.db.record
 import androidx.room.Room
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import info.proteo.cupcakelims.bench.data.BenchChecklistStore
 import info.proteo.cupcakelims.data.db.CupcakeDatabase
 import info.proteo.cupcakelims.data.db.CupcakeDatabaseProvider
 import info.proteo.cupcakelims.data.db.InstanceMetadataEntity
@@ -699,6 +700,75 @@ class NotebookBackupRestoreTest {
             }
         } finally {
             restoredContextKey?.let(storage::removeContext)
+            restoreDbDir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun exportsAndRestoresBenchChecklistProgressAndDropsUnknownIdentifiers() = runBlocking {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val sourceInstanceId = "checklist-src-${UUID.randomUUID()}"
+        val provider = CupcakeDatabaseProvider(context)
+        val sourceDb = provider.databaseFor(sourceInstanceId)
+        val sourceContextKey = PendingAnnotationFileStorage.contextKey(sourceInstanceId)
+        val checklistStore = BenchChecklistStore(context)
+        val storage = PendingAnnotationFileStorage(context)
+        val restoreDbDir = File(context.cacheDir, "checklist-restore-${UUID.randomUUID()}").apply { mkdirs() }
+
+        val protocolId = UUID.randomUUID().toString()
+        val sectionId = UUID.randomUUID().toString()
+        val stepId = UUID.randomUUID().toString()
+        val strayStepId = UUID.randomUUID().toString()
+        val stepReagentId = UUID.randomUUID().toString()
+        val strayReagentId = UUID.randomUUID().toString()
+        val sessionId = UUID.randomUUID().toString()
+
+        var stagedExport: NotebookBackupExport.StagedExport? = null
+        var restoredContextKey: String? = null
+        try {
+            sourceDb.protocolDao().upsert(ProtocolEntity(protocolId, null, "Prep", "Desc", true, true, 1_700_000_000_000L, 1_700_000_000_000L))
+            sourceDb.protocolSectionDao().upsert(ProtocolSectionEntity(sectionId, null, protocolId, "Sec 1", 0, null))
+            sourceDb.protocolStepDao().upsert(ProtocolStepEntity(stepId, null, sectionId, "Mix", 0, null))
+            sourceDb.stepReagentDao().upsert(StepReagentEntity(stepReagentId, null, stepId, null, "Tris", "mL", 5.0, false, 1.0))
+            sourceDb.sessionDao().upsert(SessionEntity(sessionId, null, "Run 1", true, "active", emptyList(), listOf(protocolId), true, 1_700_000_000_000L))
+
+            checklistStore.setStepCompleted(sourceContextKey, sessionId, stepId, true)
+            checklistStore.setStepCompleted(sourceContextKey, sessionId, strayStepId, true)
+            checklistStore.setReagentCompleted(sourceContextKey, sessionId, stepReagentId, true)
+            checklistStore.setReagentCompleted(sourceContextKey, sessionId, strayReagentId, true)
+
+            stagedExport = NotebookBackupExport.prepareVerified(
+                context = context,
+                database = sourceDb,
+                attachmentContextKey = sourceContextKey,
+                allowLegacyAttachmentFallback = false,
+                passphrase = "checklist-passphrase",
+                appVersion = "1.3.0",
+                onStage = {}
+            )
+
+            val restored = NotebookBackupRestore.restore(
+                context = context,
+                backupFile = stagedExport.archiveFile,
+                passphrase = "checklist-passphrase",
+                databaseDirectory = restoreDbDir,
+                checklistStore = checklistStore
+            )
+            restoredContextKey = PendingAnnotationFileStorage.contextKey(restored.metadata.summary.storageKey)
+
+            val restoredProgress = checklistStore.currentForSession(restoredContextKey, sessionId)
+            assertTrue(restoredProgress.isStepCompleted(stepId))
+            assertTrue(!restoredProgress.isStepCompleted(strayStepId))
+            assertTrue(restoredProgress.isReagentCompleted(stepReagentId))
+            assertTrue(!restoredProgress.isReagentCompleted(strayReagentId))
+        } finally {
+            stagedExport?.discard()
+            checklistStore.clearContext(sourceContextKey)
+            restoredContextKey?.let {
+                checklistStore.clearContext(it)
+                storage.removeContext(it)
+            }
+            provider.deleteNotebookFiles(sourceInstanceId)
             restoreDbDir.deleteRecursively()
         }
     }

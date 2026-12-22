@@ -45,6 +45,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import info.proteo.cupcakelims.protocol.data.StepReagentEntity
+import info.proteo.cupcakelims.tutorial.ui.TutorialScreenEffect
 import info.proteo.cupcakelims.ui.text.StepTemplateRenderer
 import info.proteo.cupcakelims.ui.theme.LocalReadingComfort
 import info.proteo.cupcakelims.ui.theme.ProtocolLineSpacing
@@ -61,6 +62,8 @@ fun AccessibilitySettingsScreen(
     val largerTapTargets by viewModel.largerTapTargets.collectAsState()
     val readingComfort = LocalReadingComfort.current
     val fontScalePercent = (LocalDensity.current.fontScale * 100f).toInt()
+
+    TutorialScreenEffect("accessibilitySettings")
 
     val previewReagents = remember {
         listOf(

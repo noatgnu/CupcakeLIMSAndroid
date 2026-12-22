@@ -15,6 +15,8 @@ import dagger.assisted.AssistedFactory
 import dagger.assisted.AssistedInject
 import dagger.hilt.android.lifecycle.HiltViewModel
 import info.proteo.cupcakelims.auth.data.InstanceRepository
+import info.proteo.cupcakelims.bench.data.BenchChecklistStore
+import info.proteo.cupcakelims.bench.data.BenchSessionChecklistProgress
 import info.proteo.cupcakelims.core.network.ApiError
 import info.proteo.cupcakelims.core.network.NotificationSocket
 import info.proteo.cupcakelims.core.network.TimeKeeperEvent
@@ -29,6 +31,7 @@ import info.proteo.cupcakelims.instrument.data.InstrumentRepository
 import info.proteo.cupcakelims.protocol.data.ProtocolRepository
 import info.proteo.cupcakelims.protocol.data.ProtocolWithSectionsAndSteps
 import info.proteo.cupcakelims.protocol.data.StepReagentEntity
+import info.proteo.cupcakelims.session.data.PendingAnnotationFileStorage
 import info.proteo.cupcakelims.session.data.SessionEntity
 import info.proteo.cupcakelims.session.data.SessionRepository
 import info.proteo.cupcakelims.storage.data.ReagentRepository
@@ -74,6 +77,7 @@ class SessionDetailViewModel @AssistedInject constructor(
     private val databaseProvider: CupcakeDatabaseProvider,
     private val wearBenchSyncManager: WearBenchSyncManager,
     private val backupReplayRepository: BackupReplayRepository,
+    private val benchChecklistStore: BenchChecklistStore,
     appearanceStore: AppearanceStore
 ) : ViewModel() {
 
@@ -85,6 +89,32 @@ class SessionDetailViewModel @AssistedInject constructor(
     val keepScreenOnEnabled: StateFlow<Boolean> = appearanceStore.keepScreenOn
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
 
+    private val activeContext = instanceRepository.activeContext
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), instanceRepository.currentContext())
+
+    val checklistProgress: StateFlow<BenchSessionChecklistProgress> = activeContext
+        .flatMapLatest { ctx ->
+            benchChecklistStore.observeSession(
+                PendingAnnotationFileStorage.contextKey(ctx.instanceIdOrNull()),
+                clientId
+            )
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), BenchSessionChecklistProgress())
+
+    fun toggleStepCompleted(stepClientId: String) {
+        val contextKey = PendingAnnotationFileStorage.contextKey(activeContext.value.instanceIdOrNull())
+        viewModelScope.launch {
+            benchChecklistStore.toggleStep(contextKey, clientId, stepClientId)
+        }
+    }
+
+    fun toggleReagentCompleted(stepReagentClientId: String) {
+        val contextKey = PendingAnnotationFileStorage.contextKey(activeContext.value.instanceIdOrNull())
+        viewModelScope.launch {
+            benchChecklistStore.toggleReagent(contextKey, clientId, stepReagentClientId)
+        }
+    }
+
     val isPinnedToWear: StateFlow<Boolean> = wearBenchSyncManager.pinnedSessionIds
         .map { clientId in it }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), wearBenchSyncManager.isPinned(clientId))
@@ -92,9 +122,6 @@ class SessionDetailViewModel @AssistedInject constructor(
     fun togglePinnedToWear() {
         wearBenchSyncManager.togglePinned(clientId)
     }
-
-    private val activeContext = instanceRepository.activeContext
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), instanceRepository.currentContext())
 
     val session: StateFlow<SessionEntity?> = activeContext
         .flatMapLatest { ctx -> sessionRepository.observeSession(ctx.instanceIdOrNull(), clientId) }

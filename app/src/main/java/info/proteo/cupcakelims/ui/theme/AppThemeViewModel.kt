@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import info.proteo.cupcakelims.auth.data.InstanceRepository
+import info.proteo.cupcakelims.bench.data.BenchInputConfiguration
 import info.proteo.cupcakelims.core.storage.AppearanceStore
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.SharingStarted
@@ -37,4 +38,7 @@ class AppThemeViewModel @Inject constructor(
 
     val largerTapTargets: StateFlow<Boolean> = appearanceStore.largerTapTargets
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
+
+    val benchInputConfig: StateFlow<BenchInputConfiguration> = appearanceStore.benchInputConfig
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), BenchInputConfiguration.DEFAULT)
 }

@@ -34,6 +34,7 @@ import info.proteo.cupcakelims.ui.restored.RecordLockViewModel
 import info.proteo.cupcakelims.ui.restored.locksServerRecords
 import info.proteo.cupcakelims.ui.theme.AppThemeViewModel
 import info.proteo.cupcakelims.ui.theme.CupcakeLIMSTheme
+import info.proteo.cupcakelims.ui.theme.LocalBenchInputConfig
 import info.proteo.cupcakelims.ui.theme.LocalReadingComfort
 import info.proteo.cupcakelims.ui.theme.ProtocolLineSpacing
 import info.proteo.cupcakelims.ui.theme.ReadingComfortConfig
@@ -133,6 +134,7 @@ class MainActivity : ComponentActivity() {
             val useFixedStepTextSize by themeViewModel.useFixedStepTextSize.collectAsState()
             val stepTextSize by themeViewModel.stepTextSize.collectAsState()
             val largerTapTargets by themeViewModel.largerTapTargets.collectAsState()
+            val benchInputConfig by themeViewModel.benchInputConfig.collectAsState()
             val highContrast = systemHighContrast
             val animatorsEnabled = systemAnimatorsEnabled
             val readingComfort = ReadingComfortConfig(
@@ -155,7 +157,8 @@ class MainActivity : ComponentActivity() {
                     val lockContext by recordLock.activeContext.collectAsState()
                     CompositionLocalProvider(
                         LocalLocksServerRecords provides lockContext.locksServerRecords,
-                        LocalReadingComfort provides readingComfort
+                        LocalReadingComfort provides readingComfort,
+                        LocalBenchInputConfig provides benchInputConfig
                     ) {
                         CupcakeNavHost()
                     }

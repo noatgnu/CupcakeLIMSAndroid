@@ -1,5 +1,6 @@
 package info.proteo.cupcakelims.tutorial.data
 
+import info.proteo.cupcakelims.bench.data.BenchSessionChecklistProgress
 import info.proteo.cupcakelims.data.db.CupcakeDatabase
 import info.proteo.cupcakelims.metadata.data.MetadataTableDto
 import kotlinx.serialization.json.Json
@@ -22,27 +23,29 @@ object TutorialCompletionEvaluator {
         completion: TutorialCompletion,
         visibleScreens: Set<String>,
         baselineCount: Int?,
-        database: CupcakeDatabase
+        database: CupcakeDatabase,
+        checklistProgress: Map<String, BenchSessionChecklistProgress> = emptyMap()
     ): Boolean = when (completion) {
         is TutorialCompletion.ScreenVisible -> completion.screen in visibleScreens
         is TutorialCompletion.RecordExists ->
-            countMatching(completion.entity, completion.whereConditions, database) >= 1
+            countMatching(completion.entity, completion.whereConditions, database, checklistProgress) >= 1
         is TutorialCompletion.RecordCount -> {
-            val current = countMatching(completion.entity, completion.whereConditions, database)
+            val current = countMatching(completion.entity, completion.whereConditions, database, checklistProgress)
             val baseline = baselineCount ?: current
             (current - baseline) >= completion.delta
         }
         is TutorialCompletion.FieldEquals ->
-            fieldEquals(completion.entity, completion.id, completion.field, completion.value, database)
+            fieldEquals(completion.entity, completion.id, completion.field, completion.value, database, checklistProgress)
         TutorialCompletion.Manual -> false
     }
 
     suspend fun countMatching(
         entity: String,
         whereConditions: Map<String, TutorialPredicate>,
-        database: CupcakeDatabase
+        database: CupcakeDatabase,
+        checklistProgress: Map<String, BenchSessionChecklistProgress> = emptyMap()
     ): Int {
-        val records = fetchSnapshots(entity, database)
+        val records = fetchSnapshots(entity, database, checklistProgress)
         return records.count { matchesAll(it, whereConditions) }
     }
 
@@ -51,10 +54,11 @@ object TutorialCompletionEvaluator {
         id: String,
         field: String,
         value: TutorialFieldValue,
-        database: CupcakeDatabase
+        database: CupcakeDatabase,
+        checklistProgress: Map<String, BenchSessionChecklistProgress> = emptyMap()
     ): Boolean {
         val normalizedId = id.lowercase()
-        val target = fetchSnapshots(entity, database).firstOrNull { snapshot ->
+        val target = fetchSnapshots(entity, database, checklistProgress).firstOrNull { snapshot ->
             snapshot["id"] == FieldLookup.Scalar(TutorialFieldValue.StringValue(normalizedId))
         } ?: return false
         return matches(target[field] ?: FieldLookup.Missing, TutorialPredicate.Equals(value))
@@ -105,7 +109,8 @@ object TutorialCompletionEvaluator {
 
     private suspend fun fetchSnapshots(
         entity: String,
-        database: CupcakeDatabase
+        database: CupcakeDatabase,
+        checklistProgress: Map<String, BenchSessionChecklistProgress> = emptyMap()
     ): List<Map<String, FieldLookup>> = when (entity) {
         "sessions" -> database.sessionDao().all().map { row ->
             buildMap {
@@ -239,6 +244,15 @@ object TutorialCompletionEvaluator {
                     }
                 }
             }
+        "bench_checklist" -> checklistProgress.entries.map { (sessionId, progress) ->
+            mapOf(
+                "id" to FieldLookup.Scalar(TutorialFieldValue.StringValue(sessionId.lowercase())),
+                "sessionId" to FieldLookup.Scalar(TutorialFieldValue.StringValue(sessionId.lowercase())),
+                "hasCheckedItems" to FieldLookup.Scalar(TutorialFieldValue.BoolValue(!progress.isEmpty)),
+                "completedStepCount" to FieldLookup.Scalar(TutorialFieldValue.NumberValue(progress.completedStepIds.size.toDouble())),
+                "completedReagentCount" to FieldLookup.Scalar(TutorialFieldValue.NumberValue(progress.completedReagentIds.size.toDouble()))
+            )
+        }
         else -> emptyList()
     }
 }

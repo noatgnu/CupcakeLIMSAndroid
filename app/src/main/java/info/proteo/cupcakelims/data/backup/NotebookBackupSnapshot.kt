@@ -5,6 +5,8 @@ import info.proteo.cupcakelims.data.db.authorKind
 import info.proteo.cupcakelims.data.db.authorsByServerId
 import android.content.Context
 import androidx.room.withTransaction
+import info.proteo.cupcakelims.bench.data.BenchChecklistStore
+import info.proteo.cupcakelims.bench.data.BenchSessionChecklistProgress
 import info.proteo.cupcakelims.data.db.CupcakeDatabase
 import info.proteo.cupcakelims.session.data.PendingAnnotationFileStorage
 import java.io.File
@@ -23,7 +25,8 @@ internal object NotebookBackupSnapshot {
         appVersion: String,
         attachmentContextKey: String? = null,
         allowLegacyAttachmentFallback: Boolean = true,
-        downloadedServerAttachments: Map<String, File> = emptyMap()
+        downloadedServerAttachments: Map<String, File> = emptyMap(),
+        checklistStore: BenchChecklistStore = BenchChecklistStore(context)
     ) =
         withContext(Dispatchers.IO) {
             val staging = NotebookBackupFiles.createStagingDirectory(destination)
@@ -31,6 +34,7 @@ internal object NotebookBackupSnapshot {
             val resolvedContextKey = attachmentContextKey ?: database.openHelper.databaseName?.let {
                 PendingAnnotationFileStorage.contextKeyForDatabaseFile(File(it))
             }
+            val checklistBySession = resolvedContextKey?.let { checklistStore.currentForContext(it) }.orEmpty()
             try {
                 val contents = database.withTransaction {
                     collect(
@@ -40,6 +44,7 @@ internal object NotebookBackupSnapshot {
                         resolvedContextKey,
                         allowLegacyAttachmentFallback,
                         downloadedServerAttachments,
+                        checklistBySession,
                         checkCancelled
                     )
                 }
@@ -82,6 +87,7 @@ internal object NotebookBackupSnapshot {
         attachmentContextKey: String?,
         allowLegacyAttachmentFallback: Boolean,
         downloadedServerAttachments: Map<String, File>,
+        checklistBySession: Map<String, BenchSessionChecklistProgress>,
         checkCancelled: () -> Unit
     ): Contents {
         val provenance = listOfNotNull(database.instanceMetadataDao().get()?.let(PortableNotebookProvenanceRecordV1::from))
@@ -126,20 +132,28 @@ internal object NotebookBackupSnapshot {
             check(protocolsByServerId.put(id, graph.protocol.clientId) == null) { "Duplicate protocol source ID" }
         }
 
-        val sessionAuthors = authors.authorsByServerId(RecordAuthorKind.Session)
-        val sessions = database.sessionDao().all().map { session ->
-            PortableSessionRecordV1.from(session, session.protocolServerIds.mapNotNull(protocolsByServerId::get))
-                .withOwner(session.serverId?.let(sessionAuthors::get))
-        }
-        val sessionIds = uniqueIds(sessions.map { it.id })
-        check(sessions.all { it.protocolIds.all(protocolIds::contains) }) { "Session links to a missing protocol" }
-
         val reagentExports = database.stepReagentDao().all().map(PortableStepReagentRecordV1::from)
         val reagents = reagentExports.map { it.reagent }
         val links = reagentExports.map { it.stepReagent }
         val reagentIds = uniqueIds(reagents.map { it.id })
-        uniqueIds(links.map { it.id })
+        val stepReagentIds = uniqueIds(links.map { it.id })
         check(links.all { it.stepId in stepIds && it.reagentId in reagentIds }) { "Step reagent links to a missing record" }
+
+        val sessionAuthors = authors.authorsByServerId(RecordAuthorKind.Session)
+        val sessions = database.sessionDao().all().map { session ->
+            val sessionKey = PortableRecordValuesV1.canonicalId(session.clientId)
+            val progress = checklistBySession[sessionKey]
+            val completedSteps = progress?.completedStepIds?.filter { it in stepIds }.orEmpty()
+            val completedReagents = progress?.completedReagentIds?.filter { it in stepReagentIds }.orEmpty()
+            PortableSessionRecordV1.from(
+                session = session,
+                resolvedProtocols = session.protocolServerIds.mapNotNull(protocolsByServerId::get),
+                completedStepIds = completedSteps,
+                completedStepReagentIds = completedReagents
+            ).withOwner(session.serverId?.let(sessionAuthors::get))
+        }
+        val sessionIds = uniqueIds(sessions.map { it.id })
+        check(sessions.all { it.protocolIds.all(protocolIds::contains) }) { "Session links to a missing protocol" }
 
         val annotationAuthors = mapOf(
             RecordAuthorKind.StepAnnotation to authors.authorsByServerId(RecordAuthorKind.StepAnnotation),

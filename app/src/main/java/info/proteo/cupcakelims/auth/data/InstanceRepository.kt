@@ -2,6 +2,7 @@ package info.proteo.cupcakelims.auth.data
 
 import android.content.Context
 import dagger.hilt.android.qualifiers.ApplicationContext
+import info.proteo.cupcakelims.bench.data.BenchChecklistStore
 import info.proteo.cupcakelims.core.network.ForceOfflineController
 import info.proteo.cupcakelims.core.storage.ActiveContext
 import info.proteo.cupcakelims.core.storage.KnownInstance
@@ -33,7 +34,8 @@ class InstanceRepository @Inject constructor(
     private val databaseProvider: CupcakeDatabaseProvider,
     private val secureTokenStore: SecureTokenStore,
     private val pendingAnnotationFileStorage: PendingAnnotationFileStorage,
-    private val forceOfflineController: ForceOfflineController
+    private val forceOfflineController: ForceOfflineController,
+    private val benchChecklistStore: BenchChecklistStore
 ) {
     @Volatile
     private var preTutorialForceOffline: Boolean? = null
@@ -99,7 +101,9 @@ class InstanceRepository @Inject constructor(
     suspend fun removeRestoredNotebook(notebook: RestoredNotebookSummary) {
         knownInstanceStore.removeRestored(notebook.id)
         databaseProvider.deleteNotebookFiles(notebook.storageKey)
-        pendingAnnotationFileStorage.removeContext(PendingAnnotationFileStorage.contextKey(notebook.storageKey))
+        val contextKey = PendingAnnotationFileStorage.contextKey(notebook.storageKey)
+        pendingAnnotationFileStorage.removeContext(contextKey)
+        benchChecklistStore.clearContext(contextKey)
     }
 
     suspend fun enterTutorial(): Boolean {
@@ -116,6 +120,7 @@ class InstanceRepository @Inject constructor(
     suspend fun resetTutorial() {
         TutorialNotebook.reset(context, databaseProvider, pendingAnnotationFileStorage)
         TutorialNotebook.clearProgress(context)
+        benchChecklistStore.clearContext(TutorialNotebook.attachmentContextKey())
         if (knownInstanceStore.isTutorialActive()) {
             databaseProvider.databaseFor(TutorialNotebook.STORAGE_KEY)
             knownInstanceStore.reloadTutorial()
@@ -145,7 +150,9 @@ class InstanceRepository @Inject constructor(
     suspend fun removeInstance(instance: KnownInstance) {
         secureTokenStore.clear(instance.id)
         knownInstanceStore.remove(instance.id)
-        pendingAnnotationFileStorage.removeContext(PendingAnnotationFileStorage.contextKey(instance.id))
+        val contextKey = PendingAnnotationFileStorage.contextKey(instance.id)
+        pendingAnnotationFileStorage.removeContext(contextKey)
+        benchChecklistStore.clearContext(contextKey)
     }
 
     fun observeLastVerifiedBackup(storageKey: String): Flow<Long?> =

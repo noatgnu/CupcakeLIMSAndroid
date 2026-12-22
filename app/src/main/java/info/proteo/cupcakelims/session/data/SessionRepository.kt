@@ -2,6 +2,7 @@ package info.proteo.cupcakelims.session.data
 
 import info.proteo.cupcakelims.data.db.RecordAuthorKind
 import info.proteo.cupcakelims.data.db.record
+import info.proteo.cupcakelims.bench.data.BenchChecklistStore
 import info.proteo.cupcakelims.core.network.ApiClientProvider
 import info.proteo.cupcakelims.core.network.ApiError
 import info.proteo.cupcakelims.core.network.AuthHeaders
@@ -44,7 +45,8 @@ class SessionRepository @Inject constructor(
     private val protocolRepository: ProtocolRepository,
     private val pendingAnnotationFileStorage: PendingAnnotationFileStorage,
     private val okHttpClient: OkHttpClient,
-    private val timerAlertScheduler: LocalTimerAlertScheduler
+    private val timerAlertScheduler: LocalTimerAlertScheduler,
+    private val benchChecklistStore: BenchChecklistStore
 ) {
     private fun sessionDao(instanceId: String?) = databaseProvider.databaseFor(instanceId).sessionDao()
     private fun protocolDao(instanceId: String?) = databaseProvider.databaseFor(instanceId).protocolDao()
@@ -177,14 +179,21 @@ class SessionRepository @Inject constructor(
             )
         }
         val stale = dao.allSynced().filter { it.serverId !in seenServerIds }
-        if (stale.isNotEmpty()) dao.deleteByClientIds(stale.map { it.clientId })
+        if (stale.isNotEmpty()) {
+            val staleIds = stale.map { it.clientId }
+            dao.deleteByClientIds(staleIds)
+            val contextKey = PendingAnnotationFileStorage.contextKey(instanceId)
+            staleIds.forEach { benchChecklistStore.clearSession(contextKey, it) }
+        }
     }
 
     suspend fun deleteSession(instanceId: String?, clientId: String): Result<Unit> {
         val entity = sessionDao(instanceId).getByClientId(clientId) ?: return Result.success(Unit)
+        val contextKey = PendingAnnotationFileStorage.contextKey(instanceId)
         if (entity.serverId == null) {
             sessionDao(instanceId).deleteByClientIds(listOf(clientId))
             outboxRepository.cancelPendingFor(instanceId, clientId)
+            benchChecklistStore.clearSession(contextKey, clientId)
             return Result.success(Unit)
         }
 
@@ -198,6 +207,7 @@ class SessionRepository @Inject constructor(
         return result.fold(
             onSuccess = {
                 sessionDao(instanceId).deleteByClientIds(listOf(clientId))
+                benchChecklistStore.clearSession(contextKey, clientId)
                 Result.success(Unit)
             },
             onFailure = { Result.failure(it) }

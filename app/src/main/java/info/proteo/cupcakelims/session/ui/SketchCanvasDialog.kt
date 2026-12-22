@@ -1,13 +1,18 @@
 package info.proteo.cupcakelims.session.ui
 
+import android.view.InputDevice
+import android.view.KeyEvent
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -16,25 +21,38 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
@@ -44,11 +62,15 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import info.proteo.cupcakelims.bench.data.AccessibleTapTargetMetrics
+import info.proteo.cupcakelims.bench.data.BenchCommandTrigger
 import info.proteo.cupcakelims.session.data.SketchData
 import info.proteo.cupcakelims.session.data.SketchPoint
 import info.proteo.cupcakelims.session.data.SketchStroke
 import info.proteo.cupcakelims.session.data.decodeSketchData
 import info.proteo.cupcakelims.session.data.encodeSketchData
+import info.proteo.cupcakelims.ui.theme.LocalBenchInputConfig
+import info.proteo.cupcakelims.ui.theme.LocalReadingComfort
 
 private val sketchColors = listOf(
     "#000000" to "Black",
@@ -76,19 +98,70 @@ fun SketchCanvasDialog(onSave: (ByteArray) -> Unit, onDismiss: () -> Unit) {
     var isEraser by remember { mutableStateOf(false) }
     var strokeWidth by remember { mutableStateOf(4.0) }
     var canvasSize by remember { mutableStateOf(Size.Zero) }
+    var isConfirmingClear by remember { mutableStateOf(false) }
+    val largerTapTargets = LocalReadingComfort.current.largerTapTargets
+    val benchInputConfig = LocalBenchInputConfig.current
+    val latestBenchInputConfig by rememberUpdatedState(benchInputConfig)
+    val minTapDp = AccessibleTapTargetMetrics.minimumTouchDp(largerTapTargets).dp
 
     fun activeColor(): String = if (isEraser) "eraser" else selectedColor
 
+    fun handleClearConfirmationKey(native: KeyEvent): Boolean {
+        if (!isConfirmingClear || native.action != KeyEvent.ACTION_DOWN) return false
+        val isGamepadSource =
+            (native.source and InputDevice.SOURCE_GAMEPAD) == InputDevice.SOURCE_GAMEPAD ||
+                (native.source and InputDevice.SOURCE_JOYSTICK) == InputDevice.SOURCE_JOYSTICK
+        val trigger = latestBenchInputConfig.resolveKeyEvent(
+            keyCode = native.keyCode,
+            isCtrlPressed = native.isCtrlPressed,
+            isAltPressed = native.isAltPressed,
+            isMetaPressed = native.isMetaPressed,
+            isGamepadSource = isGamepadSource,
+            isTextFieldFocused = false
+        )
+        return when (trigger) {
+            BenchCommandTrigger.CONFIRM -> {
+                strokes.clear()
+                isConfirmingClear = false
+                true
+            }
+            BenchCommandTrigger.CANCEL -> {
+                isConfirmingClear = false
+                true
+            }
+            else -> false
+        }
+    }
+
+    DisposableEffect(isConfirmingClear) {
+        if (!isConfirmingClear) {
+            onDispose {}
+        } else {
+            val handler: (KeyEvent) -> Boolean = { handleClearConfirmationKey(it) }
+            ActivityKeyShortcuts.register(handler)
+            onDispose { ActivityKeyShortcuts.unregister(handler) }
+        }
+    }
+
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Scaffold(
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier
+                .fillMaxSize()
+                .onPreviewKeyEvent { keyEvent ->
+                    if (keyEvent.type != KeyEventType.KeyDown) false
+                    else handleClearConfirmationKey(keyEvent.nativeKeyEvent)
+                },
             topBar = {
                 TopAppBar(
                     title = { Text("Sketch") },
                     navigationIcon = { TextButton(onClick = onDismiss) { Text("Cancel") } },
                     actions = {
                         TextButton(onClick = { if (strokes.isNotEmpty()) strokes.removeAt(strokes.lastIndex) }, enabled = strokes.isNotEmpty()) { Text("Undo") }
-                        TextButton(onClick = { strokes.clear() }, enabled = strokes.isNotEmpty()) { Text("Clear") }
+                        TextButton(
+                            onClick = { isConfirmingClear = true },
+                            enabled = strokes.isNotEmpty(),
+                            modifier = Modifier.testTag("sketchClearButton")
+                        ) { Text("Clear") }
                         TextButton(
                             onClick = {
                                 val data = SketchData(
@@ -106,6 +179,55 @@ fun SketchCanvasDialog(onSave: (ByteArray) -> Unit, onDismiss: () -> Unit) {
             }
         ) { padding ->
             Column(modifier = Modifier.fillMaxSize().padding(padding)) {
+                if (isConfirmingClear) {
+                    Surface(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 8.dp, vertical = 6.dp)
+                            .testTag("sketchClearConfirmationBanner"),
+                        shape = RoundedCornerShape(10.dp),
+                        color = Color(0xFFFFF3CD),
+                        border = BorderStroke(1.5.dp, Color(0xFF8A5A00))
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text(
+                                "Clear the entire sketch? This can't be undone.",
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = Color(0xFF4A3200),
+                                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
+                            )
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Button(
+                                    onClick = {
+                                        strokes.clear()
+                                        isConfirmingClear = false
+                                    },
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = MaterialTheme.colorScheme.error,
+                                        contentColor = MaterialTheme.colorScheme.onError
+                                    ),
+                                    modifier = Modifier
+                                        .defaultMinSize(minHeight = minTapDp)
+                                        .testTag("confirmClearSketchButton")
+                                ) {
+                                    Text("Clear Sketch")
+                                }
+                                OutlinedButton(
+                                    onClick = { isConfirmingClear = false },
+                                    modifier = Modifier
+                                        .defaultMinSize(minHeight = minTapDp)
+                                        .testTag("cancelClearSketchButton")
+                                ) {
+                                    Text("Cancel")
+                                }
+                            }
+                        }
+                    }
+                }
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()

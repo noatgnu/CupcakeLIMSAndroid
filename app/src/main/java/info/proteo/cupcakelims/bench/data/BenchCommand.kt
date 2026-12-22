@@ -30,6 +30,9 @@ enum class BenchCommandTrigger {
     TAKE_PHOTO,
     LOG_BLE_READING,
     CAPTURE_OCR,
+    TOGGLE_STEP_COMPLETE,
+    MARK_REAGENT_DONE,
+    TOGGLE_FOCUS_MODE,
     CONFIRM,
     CANCEL
 }
@@ -45,7 +48,9 @@ sealed interface BenchCommand {
     data object ReadReagents : BenchCommand
     data object StartTimer : BenchCommand
     data object StopTimer : BenchCommand
-    data object ResetTimer : BenchCommand
+    data object ResetTimer : BenchCommand {
+        override val requiresConfirmation: Boolean = true
+    }
     data class AddNote(val text: String) : BenchCommand
     data class AddVariation(val text: String) : BenchCommand {
         override val requiresConfirmation: Boolean = true
@@ -76,6 +81,9 @@ sealed interface BenchCommand {
         val volumeUnit: String,
         val reagentQuery: String
     ) : BenchCommand
+    data class ToggleStepComplete(val completed: Boolean?) : BenchCommand
+    data class MarkReagentDone(val reagentQuery: String?) : BenchCommand
+    data class ToggleFocusMode(val enabled: Boolean?) : BenchCommand
     data object Confirm : BenchCommand
     data object Cancel : BenchCommand
     data object UndoLast : BenchCommand
@@ -153,6 +161,11 @@ object BenchContextualVocabulary {
         "Deduct",
         "Set instrument",
         "Molarity",
+        "Check off step",
+        "Mark step done",
+        "Mark reagent done",
+        "Focus mode",
+        "Exit focus mode",
         "Confirm",
         "Cancel",
         "Undo last",

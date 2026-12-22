@@ -38,13 +38,17 @@ import androidx.compose.material.icons.automirrored.outlined.VolumeUp
 import androidx.compose.material.icons.outlined.Alarm
 import androidx.compose.material.icons.outlined.Bluetooth
 import androidx.compose.material.icons.outlined.CameraAlt
+import androidx.compose.material.icons.outlined.CenterFocusStrong
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.DocumentScanner
 import androidx.compose.material.icons.outlined.ErrorOutline
+import androidx.compose.material.icons.outlined.FullscreenExit
+import androidx.compose.material.icons.outlined.Keyboard
 import androidx.compose.material.icons.outlined.Mic
 import androidx.compose.material.icons.outlined.QrCodeScanner
+import androidx.compose.material.icons.outlined.RadioButtonUnchecked
 import androidx.compose.material.icons.outlined.Stop
 import androidx.compose.material.icons.outlined.Timer
 import androidx.compose.material.icons.outlined.WarningAmber
@@ -92,11 +96,15 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -113,6 +121,7 @@ import info.proteo.cupcakelims.bench.data.BenchEarconKind
 import info.proteo.cupcakelims.bench.data.BenchFeedbackVerbosity
 import info.proteo.cupcakelims.bench.data.BenchInputConfiguration
 import info.proteo.cupcakelims.bench.data.BenchRemappableKey
+import info.proteo.cupcakelims.bench.data.BenchSessionChecklistProgress
 import info.proteo.cupcakelims.bench.data.BenchVisualCue
 import info.proteo.cupcakelims.bench.data.BenchWakeWordSensitivity
 import info.proteo.cupcakelims.session.ui.ActivityKeyShortcuts
@@ -124,6 +133,7 @@ import info.proteo.cupcakelims.storage.ui.BindBarcodeDialog
 import info.proteo.cupcakelims.storage.ui.ContinuousScanStandDialog
 import info.proteo.cupcakelims.storage.ui.QRLabelExportDialog
 import info.proteo.cupcakelims.tutorial.ui.TutorialScreenEffect
+import info.proteo.cupcakelims.tutorial.ui.TutorialSimulatedControllerDialog
 import info.proteo.cupcakelims.tutorial.ui.tutorialAnchor
 import info.proteo.cupcakelims.ui.text.StepTemplateRenderer
 import kotlinx.coroutines.launch
@@ -164,6 +174,8 @@ fun BenchModeScreen(
     val lastCue by viewModel.audioFeedback.lastCue.collectAsState()
     val hapticsEnabled by viewModel.hapticsEnabled.collectAsState()
     val benchInputConfig by viewModel.benchInputConfig.collectAsState()
+    val checklistProgress by viewModel.checklistProgress.collectAsState()
+    val isTutorialNotebook by viewModel.isTutorialNotebook.collectAsState()
     val largerTapTargets = LocalReadingComfort.current.largerTapTargets
     val primaryControlHeight = AccessibleTapTargetMetrics.benchPrimaryControlHeightDp(largerTapTargets).dp
     val minTapTarget = AccessibleTapTargetMetrics.minimumTouchDp(largerTapTargets).dp
@@ -185,6 +197,9 @@ fun BenchModeScreen(
     val isScreenReaderActive = remember { viewModel.audioFeedback.isScreenReaderActive }
 
     TutorialScreenEffect("benchMode:${sessionClientId.lowercase()}")
+    if (viewModel.isFocusMode) {
+        TutorialScreenEffect("benchFocusMode:${sessionClientId.lowercase()}")
+    }
 
     LaunchedEffect(sessionClientId, viewModel.currentStepIndex) {
         viewModel.syncToWearWatch()
@@ -196,6 +211,7 @@ fun BenchModeScreen(
 
     var pendingPhotoFile by remember { mutableStateOf<File?>(null) }
     var showBenchQrDeck by remember { mutableStateOf(false) }
+    var showFocusCommandField by remember { mutableStateOf(false) }
     var bindBarcodeTarget by remember { mutableStateOf<String?>(null) }
     var quickRegisterBarcodeTarget by remember { mutableStateOf<String?>(null) }
 
@@ -268,7 +284,11 @@ fun BenchModeScreen(
     val latestConfig by rememberUpdatedState(benchInputConfig)
     val latestCommandFieldFocused by rememberUpdatedState(isCommandFieldFocused)
     val latestModalOpen by rememberUpdatedState(
-        viewModel.ocrCaptureMode != null || viewModel.showScanStand || viewModel.showBleSensors || showBenchQrDeck
+        viewModel.ocrCaptureMode != null ||
+            viewModel.showScanStand ||
+            viewModel.showBleSensors ||
+            showBenchQrDeck ||
+            viewModel.showSimulatedController
     )
 
     DisposableEffect(Unit) {
@@ -277,6 +297,9 @@ fun BenchModeScreen(
                 false
             } else if (native.keyCode == KeyEvent.KEYCODE_ESCAPE && latestCommandFieldFocused) {
                 focusManager.clearFocus()
+                if (viewModel.pendingConfirmation != null && viewModel.manualCommandText.isBlank()) {
+                    viewModel.handleHardwareTrigger(BenchCommandTrigger.CANCEL)
+                }
                 true
             } else {
                 val isGamepadSource =
@@ -310,6 +333,9 @@ fun BenchModeScreen(
                 val native = keyEvent.nativeKeyEvent
                 if (native.keyCode == KeyEvent.KEYCODE_ESCAPE && isCommandFieldFocused) {
                     focusManager.clearFocus()
+                    if (viewModel.pendingConfirmation != null && viewModel.manualCommandText.isBlank()) {
+                        viewModel.handleHardwareTrigger(BenchCommandTrigger.CANCEL)
+                    }
                     return@onPreviewKeyEvent true
                 }
                 val isGamepadSource =
@@ -339,6 +365,22 @@ fun BenchModeScreen(
                     }
                 },
                 actions = {
+                    IconButton(
+                        onClick = { viewModel.toggleFocusMode() },
+                        modifier = Modifier
+                            .defaultMinSize(minWidth = minTapTarget, minHeight = minTapTarget)
+                            .testTag("benchFocusModeButton")
+                            .tutorialAnchor("bench.focusMode", setTestTag = false)
+                    ) {
+                        Icon(
+                            if (viewModel.isFocusMode) {
+                                Icons.Outlined.FullscreenExit
+                            } else {
+                                Icons.Outlined.CenterFocusStrong
+                            },
+                            contentDescription = if (viewModel.isFocusMode) "Exit Focus Mode" else "Enter Focus Mode"
+                        )
+                    }
                     var menuOpen by remember { mutableStateOf(false) }
                     Box {
                         IconButton(onClick = { menuOpen = true }) {
@@ -352,6 +394,28 @@ fun BenchModeScreen(
                             )
                         }
                         DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                            DropdownMenuItem(
+                                text = { Text("Focus Mode") },
+                                trailingIcon = {
+                                    Checkbox(checked = viewModel.isFocusMode, onCheckedChange = null)
+                                },
+                                onClick = {
+                                    menuOpen = false
+                                    viewModel.toggleFocusMode()
+                                },
+                                modifier = Modifier.testTag("benchMenuFocusModeToggle")
+                            )
+                            if (isTutorialNotebook) {
+                                DropdownMenuItem(
+                                    text = { Text("Simulate Controller") },
+                                    onClick = {
+                                        menuOpen = false
+                                        viewModel.openSimulatedController()
+                                    },
+                                    modifier = Modifier.testTag("benchMenuSimulateControllerButton")
+                                )
+                            }
+                            HorizontalDivider()
                             BenchFeedbackVerbosity.entries.forEach { option ->
                                 DropdownMenuItem(
                                     text = {
@@ -504,8 +568,83 @@ fun BenchModeScreen(
                     StepTemplateRenderer.renderAnnotated(step.stepDescription, viewModel.currentStepReagents)
                 }
                 val stepNotes = annotationsByStep[step.clientId].orEmpty().take(3)
+                val isCurrentStepCompleted = checklistProgress.isStepCompleted(step.clientId)
+                val completedStepCount = checklistProgress.completedStepCount(steps.map { it.step.clientId })
 
-                if (isWide) {
+                if (viewModel.isFocusMode) {
+                    LazyColumn(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp)
+                            .testTag("benchFocusModeContainer"),
+                        verticalArrangement = Arrangement.spacedBy(14.dp)
+                    ) {
+                        item {
+                            Spacer(Modifier.height(4.dp))
+                            BenchStepHeader(
+                                sectionTitle = currentEntry.sectionTitle,
+                                stepIndex = viewModel.currentStepIndex,
+                                totalSteps = steps.size,
+                                isStepCompleted = isCurrentStepCompleted,
+                                completedStepCount = completedStepCount,
+                                onToggleStepComplete = { viewModel.toggleStepComplete() },
+                                onPrevious = { viewModel.goToPreviousStep() },
+                                onNext = { viewModel.goToNextStep() }
+                            )
+                        }
+                        visualCue?.let { cue ->
+                            item {
+                                BenchVisualCueBanner(
+                                    cue = cue,
+                                    onDismiss = { visualCue = null }
+                                )
+                            }
+                        }
+                        item {
+                            BenchInstructionsCard(
+                                instructions = renderedInstructions,
+                                isWide = isWide
+                            )
+                        }
+                        if (viewModel.currentStepReagents.isNotEmpty()) {
+                            item {
+                                BenchReagentsCard(
+                                    reagents = viewModel.currentStepReagents,
+                                    checklistProgress = checklistProgress,
+                                    onToggleReagent = { sr -> viewModel.toggleReagentComplete(sr) }
+                                )
+                            }
+                        }
+                        if ((step.stepDuration ?: 0) > 0) {
+                            item {
+                                Card(modifier = Modifier.fillMaxWidth()) {
+                                    Box(modifier = Modifier.padding(8.dp)) {
+                                        StepTimerRow(
+                                            stepDurationSeconds = step.stepDuration!!,
+                                            timeKeeper = timeKeepers[step.clientId],
+                                            onStart = { viewModel.startTimer() },
+                                            onStop = { id -> viewModel.stopTimer(id) },
+                                            onReset = { id -> viewModel.resetTimer(id) },
+                                            onRequestReset = { id -> viewModel.requestResetTimer(id) }
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                        viewModel.pendingConfirmation?.let { pending ->
+                            item {
+                                BenchConfirmationCard(
+                                    pending = pending,
+                                    onToggleSlmItem = { viewModel.toggleSlmProposalItem(it) },
+                                    onConfirm = { viewModel.commitPendingConfirmation() },
+                                    onCancel = { viewModel.cancelPendingConfirmation() }
+                                )
+                            }
+                        }
+                        item { Spacer(Modifier.height(8.dp)) }
+                    }
+                } else if (isWide) {
                     Row(modifier = Modifier.weight(1f).fillMaxWidth()) {
                         LazyColumn(
                             modifier = Modifier.weight(1f).fillMaxHeight().padding(horizontal = 20.dp),
@@ -517,6 +656,9 @@ fun BenchModeScreen(
                                     sectionTitle = currentEntry.sectionTitle,
                                     stepIndex = viewModel.currentStepIndex,
                                     totalSteps = steps.size,
+                                    isStepCompleted = isCurrentStepCompleted,
+                                    completedStepCount = completedStepCount,
+                                    onToggleStepComplete = { viewModel.toggleStepComplete() },
                                     onPrevious = { viewModel.goToPreviousStep() },
                                     onNext = { viewModel.goToNextStep() }
                                 )
@@ -537,7 +679,11 @@ fun BenchModeScreen(
                             }
                             if (viewModel.currentStepReagents.isNotEmpty()) {
                                 item {
-                                    BenchReagentsCard(reagents = viewModel.currentStepReagents)
+                                    BenchReagentsCard(
+                                        reagents = viewModel.currentStepReagents,
+                                        checklistProgress = checklistProgress,
+                                        onToggleReagent = { sr -> viewModel.toggleReagentComplete(sr) }
+                                    )
                                 }
                             }
                             if ((step.stepDuration ?: 0) > 0) {
@@ -549,7 +695,8 @@ fun BenchModeScreen(
                                                 timeKeeper = timeKeepers[step.clientId],
                                                 onStart = { viewModel.startTimer() },
                                                 onStop = { id -> viewModel.stopTimer(id) },
-                                                onReset = { id -> viewModel.resetTimer(id) }
+                                                onReset = { id -> viewModel.resetTimer(id) },
+                                                onRequestReset = { id -> viewModel.requestResetTimer(id) }
                                             )
                                         }
                                     }
@@ -658,6 +805,9 @@ fun BenchModeScreen(
                                 sectionTitle = currentEntry.sectionTitle,
                                 stepIndex = viewModel.currentStepIndex,
                                 totalSteps = steps.size,
+                                isStepCompleted = isCurrentStepCompleted,
+                                completedStepCount = completedStepCount,
+                                onToggleStepComplete = { viewModel.toggleStepComplete() },
                                 onPrevious = { viewModel.goToPreviousStep() },
                                 onNext = { viewModel.goToNextStep() }
                             )
@@ -678,7 +828,11 @@ fun BenchModeScreen(
                         }
                         if (viewModel.currentStepReagents.isNotEmpty()) {
                             item {
-                                BenchReagentsCard(reagents = viewModel.currentStepReagents)
+                                BenchReagentsCard(
+                                    reagents = viewModel.currentStepReagents,
+                                    checklistProgress = checklistProgress,
+                                    onToggleReagent = { sr -> viewModel.toggleReagentComplete(sr) }
+                                )
                             }
                         }
                         if ((step.stepDuration ?: 0) > 0) {
@@ -690,7 +844,8 @@ fun BenchModeScreen(
                                             timeKeeper = timeKeepers[step.clientId],
                                             onStart = { viewModel.startTimer() },
                                             onStop = { id -> viewModel.stopTimer(id) },
-                                            onReset = { id -> viewModel.resetTimer(id) }
+                                            onReset = { id -> viewModel.resetTimer(id) },
+                                            onRequestReset = { id -> viewModel.requestResetTimer(id) }
                                         )
                                     }
                                 }
@@ -770,7 +925,78 @@ fun BenchModeScreen(
             }
 
             HorizontalDivider()
-            if (isWide) {
+            if (viewModel.isFocusMode) {
+                val showTypedFallback = showFocusCommandField || speechError != null
+                Column(
+                    modifier = Modifier.fillMaxWidth().padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    if (showTypedFallback) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            OutlinedTextField(
+                                value = viewModel.manualCommandText,
+                                onValueChange = viewModel::onManualCommandChange,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .onFocusChanged { isCommandFieldFocused = it.isFocused }
+                                    .testTag("benchFocusCommandField"),
+                                singleLine = true,
+                                placeholder = { Text("Type command (e.g. \"Next step\", \"Check off step\")") }
+                            )
+                            Button(
+                                onClick = { viewModel.submitManualCommand() },
+                                enabled = viewModel.manualCommandText.isNotBlank(),
+                                modifier = Modifier
+                                    .defaultMinSize(minWidth = minTapTarget, minHeight = minTapTarget)
+                                    .testTag("benchFocusRunCommandButton")
+                            ) {
+                                Text("Run")
+                            }
+                        }
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(controlSpacing),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Button(
+                            onClick = {
+                                if (viewModel.speechController.hasRecordPermission()) {
+                                    viewModel.togglePushToTalk()
+                                } else {
+                                    audioPermLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                                }
+                            },
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(primaryControlHeight)
+                                .testTag("benchFocusPushToTalkButton"),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = if (isListening) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
+                            )
+                        ) {
+                            Icon(if (isListening) Icons.Outlined.Stop else Icons.Outlined.Mic, contentDescription = null)
+                            Spacer(Modifier.width(8.dp))
+                            Text(if (isListening) "Stop Listening" else "Speak Command")
+                        }
+                        OutlinedButton(
+                            onClick = { showFocusCommandField = !showFocusCommandField },
+                            modifier = Modifier
+                                .defaultMinSize(minWidth = minTapTarget, minHeight = primaryControlHeight)
+                                .testTag("benchFocusToggleCommandFieldButton")
+                        ) {
+                            Icon(
+                                Icons.Outlined.Keyboard,
+                                contentDescription = if (showTypedFallback) "Hide typed command field" else "Type command"
+                            )
+                        }
+                    }
+                }
+            } else if (isWide) {
                 Row(
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -828,7 +1054,7 @@ fun BenchModeScreen(
                         Icon(Icons.Outlined.QrCodeScanner, contentDescription = "Continuous Scan Stand")
                     }
                     OutlinedButton(
-                        onClick = { launchCameraCapture() },
+                        onClick = { viewModel.triggerPhotoCapture("Take photo") },
                         modifier = Modifier.defaultMinSize(minWidth = minTapTarget, minHeight = primaryControlHeight)
                     ) {
                         Icon(Icons.Outlined.CameraAlt, contentDescription = "Take photo")
@@ -892,7 +1118,7 @@ fun BenchModeScreen(
                             Icon(Icons.Outlined.QrCodeScanner, contentDescription = "Continuous Scan Stand")
                         }
                         OutlinedButton(
-                            onClick = { launchCameraCapture() },
+                            onClick = { viewModel.triggerPhotoCapture("Take photo") },
                             modifier = Modifier.height(primaryControlHeight)
                         ) {
                             Icon(Icons.Outlined.CameraAlt, contentDescription = "Take photo")
@@ -961,6 +1187,15 @@ fun BenchModeScreen(
             onLogSnapshot = { readings -> viewModel.logBleSnapshotReadings(readings) },
             onLogContinuousStream = { name, readings -> viewModel.logBleContinuousStream(name, readings) },
             onDismiss = { viewModel.dismissBleSensors() }
+        )
+    }
+
+    if (viewModel.showSimulatedController) {
+        TutorialSimulatedControllerDialog(
+            hasPendingConfirmation = viewModel.pendingConfirmation != null,
+            isFocusMode = viewModel.isFocusMode,
+            onTrigger = { trigger -> viewModel.handleHardwareTrigger(trigger) },
+            onDismiss = { viewModel.dismissSimulatedController() }
         )
     }
 
@@ -1157,62 +1392,31 @@ private fun BenchStepHeader(
     sectionTitle: String,
     stepIndex: Int,
     totalSteps: Int,
+    isStepCompleted: Boolean,
+    completedStepCount: Int,
+    onToggleStepComplete: () -> Unit,
     onPrevious: () -> Unit,
     onNext: () -> Unit
 ) {
     val readingComfort = LocalReadingComfort.current
     val useStackedLayout = LocalDensity.current.fontScale >= 1.5f
     val stepBtnSize = AccessibleTapTargetMetrics.benchStepButtonSizeDp(readingComfort.largerTapTargets).dp
+    val minTapDp = AccessibleTapTargetMetrics.minimumTouchDp(readingComfort.largerTapTargets).dp
     val btnSpacing = AccessibleTapTargetMetrics.spacingDp(readingComfort.largerTapTargets).dp
     val titleColor = if (readingComfort.isHighContrast) {
         MaterialTheme.colorScheme.onSurface
     } else {
         MaterialTheme.colorScheme.secondary
     }
-    if (useStackedLayout) {
-        Column(
-            modifier = Modifier.fillMaxWidth(),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            Text(
-                sectionTitle,
-                style = MaterialTheme.typography.labelLarge,
-                color = titleColor
-            )
-            Text(
-                "Step ${stepIndex + 1} of $totalSteps",
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Bold,
-                modifier = Modifier.testTag("benchStepCounter")
-            )
-            Row(horizontalArrangement = Arrangement.spacedBy(btnSpacing)) {
-                OutlinedButton(
-                    onClick = onPrevious,
-                    enabled = stepIndex > 0,
-                    modifier = Modifier
-                        .defaultMinSize(minWidth = stepBtnSize, minHeight = stepBtnSize)
-                        .testTag("benchPreviousStepButton")
-                ) {
-                    Icon(Icons.AutoMirrored.Outlined.KeyboardArrowLeft, contentDescription = "Previous step")
-                }
-                OutlinedButton(
-                    onClick = onNext,
-                    enabled = stepIndex < totalSteps - 1,
-                    modifier = Modifier
-                        .defaultMinSize(minWidth = stepBtnSize, minHeight = stepBtnSize)
-                        .tutorialAnchor("bench.nextStep")
-                ) {
-                    Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, contentDescription = "Next step")
-                }
-            }
-        }
-    } else {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            Column(modifier = Modifier.weight(1f)) {
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        if (useStackedLayout) {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
                 Text(
                     sectionTitle,
                     style = MaterialTheme.typography.labelLarge,
@@ -1224,27 +1428,99 @@ private fun BenchStepHeader(
                     fontWeight = FontWeight.Bold,
                     modifier = Modifier.testTag("benchStepCounter")
                 )
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(btnSpacing)) {
-                OutlinedButton(
-                    onClick = onPrevious,
-                    enabled = stepIndex > 0,
-                    modifier = Modifier
-                        .defaultMinSize(minWidth = stepBtnSize, minHeight = stepBtnSize)
-                        .testTag("benchPreviousStepButton")
-                ) {
-                    Icon(Icons.AutoMirrored.Outlined.KeyboardArrowLeft, contentDescription = "Previous step")
+                Row(horizontalArrangement = Arrangement.spacedBy(btnSpacing)) {
+                    OutlinedButton(
+                        onClick = onPrevious,
+                        enabled = stepIndex > 0,
+                        modifier = Modifier
+                            .defaultMinSize(minWidth = stepBtnSize, minHeight = stepBtnSize)
+                            .testTag("benchPreviousStepButton")
+                    ) {
+                        Icon(Icons.AutoMirrored.Outlined.KeyboardArrowLeft, contentDescription = "Previous step")
+                    }
+                    OutlinedButton(
+                        onClick = onNext,
+                        enabled = stepIndex < totalSteps - 1,
+                        modifier = Modifier
+                            .defaultMinSize(minWidth = stepBtnSize, minHeight = stepBtnSize)
+                            .tutorialAnchor("bench.nextStep")
+                    ) {
+                        Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, contentDescription = "Next step")
+                    }
                 }
-                OutlinedButton(
-                    onClick = onNext,
-                    enabled = stepIndex < totalSteps - 1,
-                    modifier = Modifier
-                        .defaultMinSize(minWidth = stepBtnSize, minHeight = stepBtnSize)
-                        .tutorialAnchor("bench.nextStep")
-                ) {
-                    Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, contentDescription = "Next step")
+            }
+        } else {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        sectionTitle,
+                        style = MaterialTheme.typography.labelLarge,
+                        color = titleColor
+                    )
+                    Text(
+                        "Step ${stepIndex + 1} of $totalSteps",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.testTag("benchStepCounter")
+                    )
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(btnSpacing)) {
+                    OutlinedButton(
+                        onClick = onPrevious,
+                        enabled = stepIndex > 0,
+                        modifier = Modifier
+                            .defaultMinSize(minWidth = stepBtnSize, minHeight = stepBtnSize)
+                            .testTag("benchPreviousStepButton")
+                    ) {
+                        Icon(Icons.AutoMirrored.Outlined.KeyboardArrowLeft, contentDescription = "Previous step")
+                    }
+                    OutlinedButton(
+                        onClick = onNext,
+                        enabled = stepIndex < totalSteps - 1,
+                        modifier = Modifier
+                            .defaultMinSize(minWidth = stepBtnSize, minHeight = stepBtnSize)
+                            .tutorialAnchor("bench.nextStep")
+                    ) {
+                        Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, contentDescription = "Next step")
+                    }
                 }
             }
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            OutlinedButton(
+                onClick = onToggleStepComplete,
+                modifier = Modifier
+                    .defaultMinSize(minHeight = minTapDp)
+                    .testTag("benchStepCompleteToggle")
+                    .semantics {
+                        contentDescription = if (isStepCompleted) {
+                            "Step ${stepIndex + 1} done, tap to mark not done"
+                        } else {
+                            "Mark step ${stepIndex + 1} done"
+                        }
+                    }
+            ) {
+                Icon(
+                    if (isStepCompleted) Icons.Outlined.CheckCircle else Icons.Outlined.RadioButtonUnchecked,
+                    contentDescription = null
+                )
+                Spacer(Modifier.width(6.dp))
+                Text(if (isStepCompleted) "Step Done" else "Mark Step Done")
+            }
+            Text(
+                "$completedStepCount/$totalSteps done",
+                style = MaterialTheme.typography.labelMedium,
+                color = titleColor,
+                modifier = Modifier.testTag("benchChecklistProgress")
+            )
         }
     }
 }
@@ -1292,8 +1568,13 @@ private fun BenchInstructionsCard(
 }
 
 @Composable
-private fun BenchReagentsCard(reagents: List<info.proteo.cupcakelims.protocol.data.StepReagentEntity>) {
+private fun BenchReagentsCard(
+    reagents: List<info.proteo.cupcakelims.protocol.data.StepReagentEntity>,
+    checklistProgress: BenchSessionChecklistProgress,
+    onToggleReagent: (info.proteo.cupcakelims.protocol.data.StepReagentEntity) -> Unit
+) {
     val readingComfort = LocalReadingComfort.current
+    val minTapDp = AccessibleTapTargetMetrics.minimumTouchDp(readingComfort.largerTapTargets).dp
     val secondaryColor = if (readingComfort.isHighContrast) {
         MaterialTheme.colorScheme.onSurface
     } else {
@@ -1304,25 +1585,78 @@ private fun BenchReagentsCard(reagents: List<info.proteo.cupcakelims.protocol.da
         border = if (readingComfort.isHighContrast) BorderStroke(1.5.dp, MaterialTheme.colorScheme.outline) else null
     ) {
         Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text(
-                "REAGENTS REQUIRED",
-                style = MaterialTheme.typography.labelSmall,
-                color = secondaryColor,
-                modifier = Modifier.semantics { heading() }
-            )
+            val doneCount = checklistProgress.completedReagentCount(reagents.map { it.clientId })
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    "REAGENTS REQUIRED",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = secondaryColor,
+                    modifier = Modifier.semantics { heading() }
+                )
+                Text(
+                    "$doneCount/${reagents.size} done",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = secondaryColor
+                )
+            }
             reagents.forEach { sr ->
-                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text(sr.reagentName, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold)
-                    Text(
-                        "Quantity: ${StepTemplateRenderer.formatQuantity(sr.quantity)} ${sr.reagentUnit}",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = secondaryColor
+                val isDone = checklistProgress.isReagentCompleted(sr.clientId)
+                val qtySummary = "${StepTemplateRenderer.formatQuantity(sr.quantity)} ${sr.reagentUnit}"
+                val toggleLabel = if (isDone) "Mark not done" else "Mark done"
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .defaultMinSize(minHeight = minTapDp)
+                        .clickable(role = Role.Checkbox) { onToggleReagent(sr) }
+                        .padding(vertical = 4.dp)
+                        .testTag("benchReagentCheck_${sr.clientId.lowercase()}")
+                        .semantics(mergeDescendants = true) {
+                            contentDescription = "${sr.reagentName}, $qtySummary, ${if (isDone) "done" else "not done"}"
+                            customActions = listOf(
+                                CustomAccessibilityAction(toggleLabel) {
+                                    onToggleReagent(sr)
+                                    true
+                                }
+                            )
+                        },
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Icon(
+                        if (isDone) Icons.Outlined.CheckCircle else Icons.Outlined.RadioButtonUnchecked,
+                        contentDescription = null,
+                        tint = if (isDone) MaterialTheme.colorScheme.primary else secondaryColor
                     )
-                    if (sr.scalable) {
-                        val scaled = sr.quantity * sr.scalableFactor
+                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Text(
-                            "Scalable (factor ${StepTemplateRenderer.formatQuantity(sr.scalableFactor)}): ${StepTemplateRenderer.formatQuantity(scaled)} ${sr.reagentUnit}",
-                            style = MaterialTheme.typography.bodySmall,
+                            sr.reagentName,
+                            style = MaterialTheme.typography.bodyLarge,
+                            fontWeight = FontWeight.SemiBold,
+                            textDecoration = if (isDone) TextDecoration.LineThrough else TextDecoration.None
+                        )
+                        Text(
+                            "Quantity: $qtySummary",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = secondaryColor
+                        )
+                        if (sr.scalable) {
+                            val scaled = sr.quantity * sr.scalableFactor
+                            Text(
+                                "Scalable (factor ${StepTemplateRenderer.formatQuantity(sr.scalableFactor)}): ${StepTemplateRenderer.formatQuantity(scaled)} ${sr.reagentUnit}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                    }
+                    if (isDone) {
+                        Text(
+                            "Done",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.SemiBold,
                             color = MaterialTheme.colorScheme.primary
                         )
                     }
@@ -1527,7 +1861,9 @@ private fun BenchStatusCard(
                     if (isListening) "Listening…" else statusBanner,
                     style = MaterialTheme.typography.bodyMedium,
                     fontWeight = FontWeight.Medium,
-                    modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
+                    modifier = Modifier
+                        .testTag("benchStatusBanner")
+                        .semantics { liveRegion = LiveRegionMode.Polite }
                 )
             }
             if (isProcessingSLM) {

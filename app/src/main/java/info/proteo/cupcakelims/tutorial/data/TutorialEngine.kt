@@ -3,6 +3,7 @@ package info.proteo.cupcakelims.tutorial.data
 import android.content.Context
 import dagger.hilt.android.qualifiers.ApplicationContext
 import info.proteo.cupcakelims.auth.data.InstanceRepository
+import info.proteo.cupcakelims.bench.data.BenchChecklistStore
 import info.proteo.cupcakelims.core.storage.ActiveContext
 import android.database.SQLException
 import info.proteo.cupcakelims.data.backup.TutorialNotebook
@@ -68,7 +69,8 @@ data class TutorialUiState(
 class TutorialEngine @Inject constructor(
     @ApplicationContext private val context: Context,
     private val instanceRepository: InstanceRepository,
-    private val databaseProvider: CupcakeDatabaseProvider
+    private val databaseProvider: CupcakeDatabaseProvider,
+    private val benchChecklistStore: BenchChecklistStore
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val evaluationMutex = Mutex()
@@ -117,7 +119,8 @@ class TutorialEngine @Inject constructor(
                             db.protocolSectionDao().observeAll().map { Unit },
                             db.stepReagentDao().observeAll().map { Unit },
                             db.protocolStepDao().observeAll().map { Unit },
-                            db.cachedMetadataTableDao().observeAll().map { Unit }
+                            db.cachedMetadataTableDao().observeAll().map { Unit },
+                            benchChecklistStore.observeContext(TutorialNotebook.attachmentContextKey()).map { Unit }
                         ).catch { }
                     }
                 }
@@ -209,7 +212,8 @@ class TutorialEngine @Inject constructor(
                         completion = step.completion,
                         visibleScreens = visibleScreens,
                         baselineCount = stepBaselineCount,
-                        database = db
+                        database = db,
+                        checklistProgress = benchChecklistStore.currentForContext(TutorialNotebook.attachmentContextKey())
                     )
                 } ?: return
                 if (!complete) return
@@ -317,6 +321,7 @@ class TutorialEngine @Inject constructor(
     suspend fun resetAll() {
         val resumeId = if (_uiState.value.isTutorialContextActive) _uiState.value.activeTutorialId else null
         instanceRepository.resetTutorial()
+        benchChecklistStore.clearContext(TutorialNotebook.attachmentContextKey())
         progressStore.clear()
         evaluationMutex.withLock {
             val state = _uiState.value
@@ -369,7 +374,8 @@ class TutorialEngine @Inject constructor(
                 TutorialCompletionEvaluator.countMatching(
                     entity = step.completion.entity,
                     whereConditions = step.completion.whereConditions,
-                    database = it
+                    database = it,
+                    checklistProgress = benchChecklistStore.currentForContext(TutorialNotebook.attachmentContextKey())
                 )
             }
         }

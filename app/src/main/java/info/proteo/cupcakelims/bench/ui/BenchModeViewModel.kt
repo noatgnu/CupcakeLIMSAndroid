@@ -13,6 +13,8 @@ import dagger.assisted.AssistedInject
 import dagger.hilt.android.lifecycle.HiltViewModel
 import info.proteo.cupcakelims.auth.data.InstanceRepository
 import info.proteo.cupcakelims.bench.data.BenchAudioFeedback
+import info.proteo.cupcakelims.bench.data.BenchChecklistStore
+import info.proteo.cupcakelims.bench.data.BenchSessionChecklistProgress
 import info.proteo.cupcakelims.bench.data.BenchUnitConverter
 import info.proteo.cupcakelims.bench.data.BenchAuditEntry
 import info.proteo.cupcakelims.bench.data.BenchBLEController
@@ -58,6 +60,7 @@ import info.proteo.cupcakelims.protocol.data.ProtocolRepository
 import info.proteo.cupcakelims.protocol.data.ProtocolStepEntity
 import info.proteo.cupcakelims.protocol.data.ProtocolWithSectionsAndSteps
 import info.proteo.cupcakelims.protocol.data.StepReagentEntity
+import info.proteo.cupcakelims.session.data.PendingAnnotationFileStorage
 import info.proteo.cupcakelims.session.data.SessionEntity
 import info.proteo.cupcakelims.session.data.SessionNotesRepository
 import info.proteo.cupcakelims.session.data.SessionRepository
@@ -186,6 +189,14 @@ sealed interface PendingBenchMutation {
         override val promptText: String = "Log variation: $text. Confirm?"
     }
 
+    data class ResetTimer(
+        val timeKeeperClientId: String,
+        val stepNumber: Int,
+        override val transcript: String
+    ) : PendingBenchMutation {
+        override val promptText: String = "Reset timer for step $stepNumber. Confirm?"
+    }
+
     data class SlmBatch(
         val proposal: BenchSLMResolvedProposal
     ) : PendingBenchMutation {
@@ -224,6 +235,7 @@ class BenchModeViewModel @AssistedInject constructor(
     private val offlineOntologySearch: OfflineOntologySearch,
     private val appearanceStore: AppearanceStore,
     private val transcriptionStore: TranscriptionStore,
+    private val benchChecklistStore: BenchChecklistStore,
     private val wakeWordModelStore: BenchWakeWordModelStore,
     private val benchSlmEngine: BenchSLMEngine,
     val audioFeedback: BenchAudioFeedback,
@@ -244,6 +256,157 @@ class BenchModeViewModel @AssistedInject constructor(
 
     private val activeContext = instanceRepository.activeContext
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), instanceRepository.currentContext())
+
+    val isTutorialNotebook: StateFlow<Boolean> = activeContext
+        .map { it is ActiveContext.Tutorial }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, instanceRepository.currentContext() is ActiveContext.Tutorial)
+
+    private fun currentChecklistContextKey(): String =
+        PendingAnnotationFileStorage.contextKey(activeContext.value.instanceIdOrNull())
+
+    val checklistProgress: StateFlow<BenchSessionChecklistProgress> = activeContext
+        .flatMapLatest { ctx ->
+            benchChecklistStore.observeSession(
+                PendingAnnotationFileStorage.contextKey(ctx.instanceIdOrNull()),
+                sessionClientId
+            )
+        }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, BenchSessionChecklistProgress())
+
+    var isFocusMode by mutableStateOf(false)
+        private set
+
+    var showSimulatedController by mutableStateOf(false)
+        private set
+
+    fun openSimulatedController() {
+        showSimulatedController = true
+    }
+
+    fun dismissSimulatedController() {
+        showSimulatedController = false
+    }
+
+    fun toggleFocusMode(enabled: Boolean? = null, transcript: String = "Focus mode") {
+        val next = enabled ?: !isFocusMode
+        isFocusMode = next
+        viewModelScope.launch {
+            appearanceStore.setBenchFocusModeEnabled(next)
+        }
+        val summary = if (next) "Focus Mode enabled." else "Focus Mode exited."
+        statusBanner = summary
+        audioFeedback.playEarcon(BenchEarconKind.CAPTURED, verbosity, showsVisualCue = false)
+        audioFeedback.speak(summary, verbosity)
+        recordAudit(transcript, summary)
+    }
+
+    fun toggleStepComplete(completed: Boolean? = null, transcript: String = "Check off step") {
+        val step = currentStep() ?: return
+        val stepNum = currentStepIndex + 1
+        val contextKey = currentChecklistContextKey()
+        viewModelScope.launch {
+            val isNowDone = if (completed == null) {
+                benchChecklistStore.toggleStep(contextKey, sessionClientId, step.clientId)
+            } else {
+                benchChecklistStore.setStepCompleted(contextKey, sessionClientId, step.clientId, completed)
+                completed
+            }
+            val summary = if (isNowDone) "Step $stepNum marked done." else "Step $stepNum marked not done."
+            statusBanner = summary
+            audioFeedback.playEarcon(BenchEarconKind.CAPTURED, verbosity)
+            audioFeedback.speak(summary, verbosity)
+            recordAudit(transcript, summary)
+        }
+    }
+
+    fun toggleReagentComplete(
+        stepReagent: StepReagentEntity,
+        completed: Boolean? = null,
+        transcript: String = "Mark reagent done"
+    ) {
+        val contextKey = currentChecklistContextKey()
+        viewModelScope.launch {
+            val isNowDone = if (completed == null) {
+                benchChecklistStore.toggleReagent(contextKey, sessionClientId, stepReagent.clientId)
+            } else {
+                benchChecklistStore.setReagentCompleted(contextKey, sessionClientId, stepReagent.clientId, completed)
+                completed
+            }
+            val summary = if (isNowDone) {
+                "${stepReagent.reagentName} marked done."
+            } else {
+                "${stepReagent.reagentName} marked not done."
+            }
+            statusBanner = summary
+            audioFeedback.playEarcon(BenchEarconKind.CAPTURED, verbosity)
+            audioFeedback.speak(summary, verbosity)
+            recordAudit(transcript, summary)
+        }
+    }
+
+    fun markReagentDone(reagentQuery: String?, transcript: String = "Mark reagent done") {
+        val reagents = currentStepReagents
+        if (reagents.isEmpty()) {
+            reportError("No reagents attached to this step.", transcript)
+            return
+        }
+        val progress = checklistProgress.value
+        val target = if (reagentQuery.isNullOrBlank()) {
+            reagents.firstOrNull { !progress.isReagentCompleted(it.clientId) }
+        } else {
+            val q = reagentQuery.trim().lowercase()
+            reagents.firstOrNull { it.reagentName.equals(q, ignoreCase = true) }
+                ?: reagents.firstOrNull { it.reagentName.lowercase().contains(q) }
+                ?: reagents.firstOrNull { q.contains(it.reagentName.lowercase()) }
+        }
+        if (target == null) {
+            val msg = if (reagentQuery.isNullOrBlank()) {
+                "All reagents on this step are already marked done."
+            } else {
+                "No step reagent matched \"$reagentQuery\"."
+            }
+            reportError(msg, transcript)
+            return
+        }
+        toggleReagentComplete(target, completed = true, transcript = transcript)
+    }
+
+    fun requestResetTimer(timeKeeperClientId: String? = null, transcript: String = "Reset timer") {
+        val step = currentStep() ?: return
+        val tk = timeKeeperClientId?.let { id -> timeKeepers.value.values.firstOrNull { it.clientId == id } }
+            ?: timeKeepers.value[step.clientId]
+        if (tk == null) {
+            reportError("No timer to reset on this step.", transcript)
+            return
+        }
+        val mutation = PendingBenchMutation.ResetTimer(
+            timeKeeperClientId = tk.clientId,
+            stepNumber = currentStepIndex + 1,
+            transcript = transcript
+        )
+        pendingConfirmation = mutation
+        statusBanner = mutation.promptText
+        audioFeedback.playEarcon(BenchEarconKind.CONFIRM_NEEDED, verbosity)
+        audioFeedback.speak(mutation.promptText, verbosity)
+    }
+
+    fun triggerPhotoCapture(transcript: String = "Take photo") {
+        if (isTutorialNotebook.value) {
+            val step = currentStep() ?: return
+            viewModelScope.launch {
+                val instanceId = activeContext.first().instanceIdOrNull()
+                sessionRepository.createImageAnnotation(instanceId, sessionClientId, step.clientId, SIMULATED_TUTORIAL_PNG)
+                statusBanner = "Simulated photo saved."
+                recordAudit(transcript, "Saved simulated tutorial photo to step ${currentStepIndex + 1}.")
+                audioFeedback.playEarcon(BenchEarconKind.CAPTURED, verbosity)
+                audioFeedback.speak("Simulated photo saved.", verbosity)
+            }
+            return
+        }
+        photoCaptureRequested = true
+        statusBanner = "Opening camera"
+        audioFeedback.playEarcon(BenchEarconKind.CAPTURED, verbosity)
+    }
 
     val session: StateFlow<SessionEntity?> = activeContext
         .flatMapLatest { ctx -> sessionRepository.observeSession(ctx.instanceIdOrNull(), sessionClientId) }
@@ -432,6 +595,11 @@ class BenchModeViewModel @AssistedInject constructor(
 
     init {
         audioFeedback.ensureInitialized()
+        viewModelScope.launch {
+            appearanceStore.benchFocusModeEnabled.collect { enabled ->
+                isFocusMode = enabled
+            }
+        }
         viewModelScope.launch {
             hapticsEnabled.collect { audioFeedback.hapticsEnabled = it }
         }
@@ -820,8 +988,7 @@ class BenchModeViewModel @AssistedInject constructor(
             }
             CupcakeBenchAction.TAKE_PHOTO -> {
                 dismissScanStand()
-                photoCaptureRequested = true
-                recordAudit(label, "Opened photo capture.")
+                triggerPhotoCapture(label)
             }
             CupcakeBenchAction.START_NOTE -> {
                 dismissScanStand()
@@ -1063,7 +1230,7 @@ class BenchModeViewModel @AssistedInject constructor(
             BenchCommandTrigger.NEXT_STEP -> goToNextStep()
             BenchCommandTrigger.PREVIOUS_STEP -> goToPreviousStep()
             BenchCommandTrigger.TOGGLE_TIMER -> toggleCurrentTimer()
-            BenchCommandTrigger.TAKE_PHOTO -> photoCaptureRequested = true
+            BenchCommandTrigger.TAKE_PHOTO -> triggerPhotoCapture("External controller")
             BenchCommandTrigger.LOG_BLE_READING -> {
                 val readings = bleController.latestReadings.value
                 if (readings.isNotEmpty()) {
@@ -1083,6 +1250,9 @@ class BenchModeViewModel @AssistedInject constructor(
                 audioFeedback.speak("Instrument display reader ready.", verbosity)
                 recordAudit("External controller", "Opened display OCR reader.")
             }
+            BenchCommandTrigger.TOGGLE_STEP_COMPLETE -> toggleStepComplete(completed = null, transcript = "External controller")
+            BenchCommandTrigger.MARK_REAGENT_DONE -> markReagentDone(reagentQuery = null, transcript = "External controller")
+            BenchCommandTrigger.TOGGLE_FOCUS_MODE -> toggleFocusMode(enabled = null, transcript = "External controller")
             BenchCommandTrigger.CONFIRM -> commitPendingConfirmation()
             BenchCommandTrigger.CANCEL -> cancelPendingConfirmation()
         }
@@ -1211,18 +1381,7 @@ class BenchModeViewModel @AssistedInject constructor(
                     }
                 }
                 BenchCommand.ResetTimer -> {
-                    val step = currentStep() ?: return@launch
-                    val tk = timeKeepers.value[step.clientId]
-                    if (tk == null) {
-                        reportError("No timer to reset on this step.", transcript)
-                    } else {
-                        val instanceId = activeContext.first().instanceIdOrNull()
-                        sessionRepository.resetStepTimer(instanceId, tk.clientId)
-                        statusBanner = "Timer reset"
-                        audioFeedback.playEarcon(BenchEarconKind.CAPTURED, verbosity)
-                        audioFeedback.speak("Timer reset.", verbosity)
-                        recordAudit(transcript, "Timer reset.")
-                    }
+                    requestResetTimer(transcript = transcript)
                 }
                 is BenchCommand.AddNote -> {
                     val step = currentStep() ?: return@launch
@@ -1244,9 +1403,7 @@ class BenchModeViewModel @AssistedInject constructor(
                     audioFeedback.speak(mutation.promptText, verbosity)
                 }
                 BenchCommand.TakePhoto -> {
-                    photoCaptureRequested = true
-                    statusBanner = "Opening camera"
-                    audioFeedback.playEarcon(BenchEarconKind.CAPTURED, verbosity)
+                    triggerPhotoCapture(transcript)
                 }
                 BenchCommand.RecordAudio -> {
                     statusBanner = "Use push-to-talk to dictate notes in Bench Mode"
@@ -1385,6 +1542,15 @@ class BenchModeViewModel @AssistedInject constructor(
                         audioFeedback.speak(result.spokenSummary, verbosity)
                         recordAudit(transcript, result.spokenSummary)
                     }
+                }
+                is BenchCommand.ToggleStepComplete -> {
+                    toggleStepComplete(completed = cmd.completed, transcript = transcript)
+                }
+                is BenchCommand.MarkReagentDone -> {
+                    markReagentDone(reagentQuery = cmd.reagentQuery, transcript = transcript)
+                }
+                is BenchCommand.ToggleFocusMode -> {
+                    toggleFocusMode(enabled = cmd.enabled, transcript = transcript)
                 }
                 is BenchCommand.Unknown -> {
                     if (benchSlmEnabled.value) {
@@ -1633,6 +1799,14 @@ class BenchModeViewModel @AssistedInject constructor(
                     audioFeedback.speak(summary, verbosity)
                     recordAudit(pending.transcript, summary)
                 }
+                is PendingBenchMutation.ResetTimer -> {
+                    sessionRepository.resetStepTimer(instanceId, pending.timeKeeperClientId)
+                    val summary = "Timer reset on step ${pending.stepNumber}."
+                    statusBanner = summary
+                    audioFeedback.playEarcon(BenchEarconKind.CAPTURED, verbosity)
+                    audioFeedback.speak("Timer reset.", verbosity)
+                    recordAudit(pending.transcript, summary)
+                }
                 is PendingBenchMutation.SlmBatch -> {
                     val batch = pending.proposal
                     val selected = batch.items.filter { it.isIncluded }
@@ -1824,6 +1998,18 @@ class BenchModeViewModel @AssistedInject constructor(
     }
 
     companion object {
+        private val SIMULATED_TUTORIAL_PNG = byteArrayOf(
+            0x89.toByte(), 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A,
+            0x00, 0x00, 0x00, 0x0D, 0x49, 0x48, 0x44, 0x52,
+            0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01,
+            0x08, 0x02, 0x00, 0x00, 0x00, 0x90.toByte(), 0x77, 0x53,
+            0xDE.toByte(), 0x00, 0x00, 0x00, 0x0C, 0x49, 0x44, 0x41,
+            0x54, 0x08, 0xD7.toByte(), 0x63, 0x60, 0x60, 0xF8.toByte(), 0x0F,
+            0x00, 0x01, 0x04, 0x01, 0x00, 0xB8.toByte(), 0x48, 0xE7.toByte(),
+            0x18, 0x00, 0x00, 0x00, 0x00, 0x49, 0x45, 0x4E,
+            0x44, 0xAE.toByte(), 0x42, 0x60, 0x82.toByte()
+        )
+
         private val COMMON_BUFFER_MW = mapOf(
             "tris" to 121.14,
             "nacl" to 58.44,

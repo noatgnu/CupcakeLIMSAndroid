@@ -23,8 +23,10 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.swipeUp
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.printToLog
 import androidx.compose.ui.test.swipeRight
@@ -878,6 +880,13 @@ class TutorialFlowUITest {
         composeRule.onNode(hasScrollAction()).performScrollToNode(hasTestTag("session.stepTimer.$TIMED_STEP_ID"))
         composeRule.onNode(
             hasText("Reset") and hasAnyAncestor(hasTestTag("session.stepTimer.$TIMED_STEP_ID"))
+        ).await().performClick()
+        composeRule.onNode(
+            hasTestTag("confirmResetTimerButton") and hasAnyAncestor(hasTestTag("session.stepTimer.$TIMED_STEP_ID"))
+        ).await()
+        composeRule.onNode(hasScrollAction()).performTouchInput { swipeUp(startY = centerY, endY = top) }
+        composeRule.onNode(
+            hasTestTag("confirmResetTimerButton") and hasAnyAncestor(hasTestTag("session.stepTimer.$TIMED_STEP_ID"))
         ).await().performClick()
 
         awaitStepTitle("Alerts and live timer sync")

@@ -21,7 +21,10 @@ enum class BenchConfigurableAction(
     CANCEL("cancel", "Cancel Pending Action", BenchCommandTrigger.CANCEL),
     TAKE_PHOTO("takePhoto", "Take Photo", BenchCommandTrigger.TAKE_PHOTO),
     LOG_BLE_READING("logBLEReading", "Log BLE Sensor Reading", BenchCommandTrigger.LOG_BLE_READING),
-    CAPTURE_OCR("captureOCR", "Read Instrument Display (OCR)", BenchCommandTrigger.CAPTURE_OCR);
+    CAPTURE_OCR("captureOCR", "Read Instrument Display (OCR)", BenchCommandTrigger.CAPTURE_OCR),
+    TOGGLE_STEP_COMPLETE("toggleStepComplete", "Check Off Step", BenchCommandTrigger.TOGGLE_STEP_COMPLETE),
+    MARK_REAGENT_DONE("markReagentDone", "Mark Next Reagent Done", BenchCommandTrigger.MARK_REAGENT_DONE),
+    TOGGLE_FOCUS_MODE("toggleFocusMode", "Toggle Focus Mode", BenchCommandTrigger.TOGGLE_FOCUS_MODE);
 
     companion object {
         fun fromWireValue(value: String?): BenchConfigurableAction =
@@ -319,9 +322,9 @@ data class BenchInputConfiguration(
             BenchRemappableKey.F18.wireValue to BenchConfigurableAction.CANCEL.wireValue,
             BenchRemappableKey.F19.wireValue to BenchConfigurableAction.LOG_BLE_READING.wireValue,
             BenchRemappableKey.F20.wireValue to BenchConfigurableAction.CAPTURE_OCR.wireValue,
-            BenchRemappableKey.F21.wireValue to BenchConfigurableAction.DISABLED.wireValue,
-            BenchRemappableKey.F22.wireValue to BenchConfigurableAction.DISABLED.wireValue,
-            BenchRemappableKey.F23.wireValue to BenchConfigurableAction.DISABLED.wireValue,
+            BenchRemappableKey.F21.wireValue to BenchConfigurableAction.TOGGLE_STEP_COMPLETE.wireValue,
+            BenchRemappableKey.F22.wireValue to BenchConfigurableAction.MARK_REAGENT_DONE.wireValue,
+            BenchRemappableKey.F23.wireValue to BenchConfigurableAction.TOGGLE_FOCUS_MODE.wireValue,
             BenchRemappableKey.F24.wireValue to BenchConfigurableAction.DISABLED.wireValue
         )
 

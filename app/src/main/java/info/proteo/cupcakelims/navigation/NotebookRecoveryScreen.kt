@@ -6,6 +6,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Button
@@ -22,7 +23,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
+import info.proteo.cupcakelims.bench.data.AccessibleTapTargetMetrics
 import info.proteo.cupcakelims.data.db.NotebookRecoveryArchive
+import info.proteo.cupcakelims.ui.theme.LocalReadingComfort
 
 @Composable
 internal fun notebookIsOpen(
@@ -85,6 +88,9 @@ private fun NotebookRecoveryScreen(
         }
     }
 
+    val buttonModifier = Modifier.defaultMinSize(
+        minHeight = AccessibleTapTargetMetrics.minimumTouchDp(LocalReadingComfort.current.largerTapTargets).dp
+    )
     Column(
         modifier = Modifier.fillMaxSize().padding(24.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically),
@@ -99,10 +105,10 @@ private fun NotebookRecoveryScreen(
             is RecoveryExportState.Finished -> Text(state.message)
             else -> Unit
         }
-        Button(onClick = onRetry, enabled = !export.busy) { Text("Try again") }
-        Button(onClick = { viewModel.prepare(instanceId) }, enabled = !export.busy) {
+        Button(onClick = onRetry, enabled = !export.busy, modifier = buttonModifier) { Text("Try again") }
+        Button(onClick = { viewModel.prepare(instanceId) }, enabled = !export.busy, modifier = buttonModifier) {
             Text("Save recovery copy")
         }
-        Button(onClick = onChooseNotebook, enabled = !export.busy) { Text("Choose another notebook") }
+        Button(onClick = onChooseNotebook, enabled = !export.busy, modifier = buttonModifier) { Text("Choose another notebook") }
     }
 }

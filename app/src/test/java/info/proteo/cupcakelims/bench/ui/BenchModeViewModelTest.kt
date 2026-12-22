@@ -6,8 +6,10 @@ import info.proteo.cupcakelims.bench.data.BenchBLEConnectionState
 import info.proteo.cupcakelims.bench.data.BenchBLEController
 import info.proteo.cupcakelims.bench.data.BenchBLEInstrumentCategory
 import info.proteo.cupcakelims.bench.data.BenchBLEReading
+import info.proteo.cupcakelims.bench.data.BenchChecklistStore
 import info.proteo.cupcakelims.bench.data.BenchCommandTrigger
 import info.proteo.cupcakelims.bench.data.BenchInputConfiguration
+import info.proteo.cupcakelims.bench.data.BenchSessionChecklistProgress
 import info.proteo.cupcakelims.bench.data.BenchLiveSpeechController
 import info.proteo.cupcakelims.bench.data.BenchMediaButtonTrigger
 import info.proteo.cupcakelims.bench.data.BenchSLMEngine
@@ -109,6 +111,9 @@ class BenchModeViewModelTest {
         bleController: BenchBLEController = mockk(relaxed = true) {
             every { connectionState } returns MutableStateFlow(BenchBLEConnectionState.Idle)
             every { latestReadings } returns MutableStateFlow(emptyList())
+        },
+        benchChecklistStore: BenchChecklistStore = mockk(relaxed = true) {
+            every { observeSession(any(), "sess-1") } returns flowOf(BenchSessionChecklistProgress())
         }
     ): BenchModeViewModel {
         val instance = KnownInstance("inst-1", "Lab", "https://example.test/api/v1/")
@@ -147,6 +152,7 @@ class BenchModeViewModelTest {
             offlineOntologySearch = mockk<OfflineOntologySearch>(relaxed = true),
             appearanceStore = appearanceStore,
             transcriptionStore = transcriptionStore,
+            benchChecklistStore = benchChecklistStore,
             wakeWordModelStore = mockk<BenchWakeWordModelStore>(relaxed = true),
             benchSlmEngine = benchSlmEngine,
             audioFeedback = audioFeedback,
@@ -678,5 +684,128 @@ class BenchModeViewModelTest {
             notes.recordBenchValue("inst-1", "sess-1", "note-1", "characteristics[temperature]", kind.value)
         }
         collector.cancel()
+    }
+
+    @Test
+    fun `focus mode and checklist triggers update state and persist through store`() = runTest(testDispatcher) {
+        val step = ProtocolStepEntity(
+            clientId = "step-1",
+            sectionClientId = "sec-1",
+            stepDescription = "Mix gently",
+            order = 0
+        )
+        val proto = ProtocolWithSectionsAndSteps(
+            protocol = ProtocolEntity(clientId = "proto-1", protocolTitle = "Demo", createdAt = 0L, updatedAt = 0L),
+            sections = listOf(
+                SectionWithSteps(
+                    section = ProtocolSectionEntity(clientId = "sec-1", protocolClientId = "proto-1", sectionDescription = "Prep", order = 0),
+                    steps = listOf(step)
+                )
+            )
+        )
+        val session = SessionEntity(clientId = "sess-1", name = "Run", protocolClientIds = listOf("proto-1"), createdAt = 0L)
+        val sessionRepo = mockk<SessionRepository>(relaxed = true) {
+            every { observeSession("inst-1", "sess-1") } returns flowOf(session)
+            every { observeStepAnnotations("inst-1", "sess-1") } returns flowOf(emptyList())
+            every { observeTimeKeepers("inst-1", "sess-1") } returns flowOf(emptyList())
+        }
+        val protocolRepo = mockk<ProtocolRepository>(relaxed = true) {
+            every { observeProtocolWithSectionsAndSteps("inst-1", "proto-1") } returns flowOf(proto)
+            every { observeStepReagents("inst-1", "step-1") } returns flowOf(emptyList())
+        }
+        val checklistStore = mockk<BenchChecklistStore>(relaxed = true) {
+            every { observeSession(any(), "sess-1") } returns flowOf(BenchSessionChecklistProgress())
+            coEvery { toggleStep(any(), "sess-1", "step-1") } returns true
+        }
+
+        val viewModel = buildViewModel(
+            reagentRepository = mockk(relaxed = true),
+            sessionRepository = sessionRepo,
+            protocolRepository = protocolRepo,
+            benchChecklistStore = checklistStore
+        )
+        val stepsJob = backgroundScope.launch { viewModel.orderedSteps.collect {} }
+        advanceUntilIdle()
+
+        assertFalse(viewModel.isFocusMode)
+        viewModel.handleHardwareTrigger(BenchCommandTrigger.TOGGLE_FOCUS_MODE)
+        assertTrue(viewModel.isFocusMode)
+        viewModel.handleUtterance("Exit focus mode")
+        advanceUntilIdle()
+        assertFalse(viewModel.isFocusMode)
+
+        viewModel.handleHardwareTrigger(BenchCommandTrigger.TOGGLE_STEP_COMPLETE)
+        advanceUntilIdle()
+        coVerify(exactly = 1) { checklistStore.toggleStep(any(), "sess-1", "step-1") }
+        assertTrue(viewModel.statusBanner.contains("marked done"))
+
+        stepsJob.cancel()
+    }
+
+    @Test
+    fun `reset timer command requires confirmation before resetting timekeeper`() = runTest(testDispatcher) {
+        val step = ProtocolStepEntity(
+            clientId = "step-1",
+            sectionClientId = "sec-1",
+            stepDescription = "Incubate",
+            stepDuration = 600,
+            order = 0
+        )
+        val proto = ProtocolWithSectionsAndSteps(
+            protocol = ProtocolEntity(clientId = "proto-1", protocolTitle = "Demo", createdAt = 0L, updatedAt = 0L),
+            sections = listOf(
+                SectionWithSteps(
+                    section = ProtocolSectionEntity(clientId = "sec-1", protocolClientId = "proto-1", sectionDescription = "Prep", order = 0),
+                    steps = listOf(step)
+                )
+            )
+        )
+        val session = SessionEntity(clientId = "sess-1", name = "Run", protocolClientIds = listOf("proto-1"), createdAt = 0L)
+        val tk = info.proteo.cupcakelims.session.data.TimeKeeperEntity(
+            clientId = "tk-1",
+            sessionClientId = "sess-1",
+            stepClientId = "step-1",
+            started = false,
+            currentDuration = 300,
+            originalDuration = 600
+        )
+        val sessionRepo = mockk<SessionRepository>(relaxed = true) {
+            every { observeSession("inst-1", "sess-1") } returns flowOf(session)
+            every { observeStepAnnotations("inst-1", "sess-1") } returns flowOf(emptyList())
+            every { observeTimeKeepers("inst-1", "sess-1") } returns flowOf(listOf(tk))
+        }
+        val protocolRepo = mockk<ProtocolRepository>(relaxed = true) {
+            every { observeProtocolWithSectionsAndSteps("inst-1", "proto-1") } returns flowOf(proto)
+            every { observeStepReagents("inst-1", "step-1") } returns flowOf(emptyList())
+        }
+
+        val viewModel = buildViewModel(
+            reagentRepository = mockk(relaxed = true),
+            sessionRepository = sessionRepo,
+            protocolRepository = protocolRepo
+        )
+        val stepsJob = backgroundScope.launch { viewModel.orderedSteps.collect {} }
+        val tkJob = backgroundScope.launch { viewModel.timeKeepers.collect {} }
+        advanceUntilIdle()
+
+        viewModel.handleUtterance("Reset timer")
+        advanceUntilIdle()
+        assertTrue(viewModel.pendingConfirmation is PendingBenchMutation.ResetTimer)
+        coVerify(exactly = 0) { sessionRepo.resetStepTimer(any(), any()) }
+
+        viewModel.handleHardwareTrigger(BenchCommandTrigger.CANCEL)
+        advanceUntilIdle()
+        assertNull(viewModel.pendingConfirmation)
+        coVerify(exactly = 0) { sessionRepo.resetStepTimer(any(), any()) }
+
+        viewModel.handleUtterance("Reset timer")
+        advanceUntilIdle()
+        viewModel.handleHardwareTrigger(BenchCommandTrigger.CONFIRM)
+        advanceUntilIdle()
+        assertNull(viewModel.pendingConfirmation)
+        coVerify(exactly = 1) { sessionRepo.resetStepTimer("inst-1", "tk-1") }
+
+        stepsJob.cancel()
+        tkJob.cancel()
     }
 }

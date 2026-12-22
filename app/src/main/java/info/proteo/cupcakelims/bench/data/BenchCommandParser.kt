@@ -44,6 +44,11 @@ object BenchCommandParser {
         RegexOption.IGNORE_CASE
     )
 
+    private val markReagentRegex = Regex(
+        """^(?:mark|check\s+off|check)\s+(?:reagent\s+)?(.+?)\s+(?:done|complete|completed|checked)$""",
+        RegexOption.IGNORE_CASE
+    )
+
     private val metadataRegex = Regex(
         """^(?:set|update|change)\s+(?:metadata\s+)?(.+?)\s+to\s+(.+)$""",
         RegexOption.IGNORE_CASE
@@ -57,6 +62,7 @@ object BenchCommandParser {
         val lower = cleaned.lowercase()
 
         parseSafety(lower)?.let { return it }
+        parseChecklistAndFocus(cleaned, lower)?.let { return it }
         parseNavigation(lower)?.let { return it }
         parseTimer(lower)?.let { return it }
         parseMedia(lower)?.let { return it }
@@ -84,6 +90,60 @@ object BenchCommandParser {
         "undo", "undo last", "undo that", "revert last", "revert" ->
             BenchCommand.UndoLast
         else -> null
+    }
+
+    private fun parseChecklistAndFocus(original: String, lower: String): BenchCommand? {
+        when (lower) {
+            "focus mode", "toggle focus mode" -> return BenchCommand.ToggleFocusMode(null)
+            "enter focus mode", "enable focus mode", "start focus mode", "turn on focus mode" ->
+                return BenchCommand.ToggleFocusMode(true)
+            "exit focus mode", "disable focus mode", "leave focus mode", "turn off focus mode", "stop focus mode" ->
+                return BenchCommand.ToggleFocusMode(false)
+            "check off step", "check off this step", "mark step done", "mark this step done",
+            "step done", "complete step", "finish step", "check step" ->
+                return BenchCommand.ToggleStepComplete(true)
+            "uncheck step", "uncheck this step", "mark step not done", "mark this step not done",
+            "uncomplete step", "undo step check" ->
+                return BenchCommand.ToggleStepComplete(false)
+            "toggle step", "toggle step checklist", "toggle step done" ->
+                return BenchCommand.ToggleStepComplete(null)
+            "mark reagent done", "mark next reagent done", "check off reagent", "check off next reagent",
+            "reagent done", "next reagent done", "check reagent" ->
+                return BenchCommand.MarkReagentDone(null)
+        }
+        markReagentRegex.matchEntire(original)?.let { match ->
+            val query = match.groupValues[1].trim()
+            if (query.isNotEmpty() && !isStepPhrase(query.lowercase())) {
+                return BenchCommand.MarkReagentDone(query)
+            }
+        }
+        for (prefix in listOf("check off reagent ", "check off ")) {
+            if (lower.startsWith(prefix)) {
+                val query = original.drop(prefix.length).trim()
+                if (query.isNotEmpty() &&
+                    !isStepPhrase(query.lowercase()) &&
+                    query.lowercase() !in setOf("reagent", "next reagent")
+                ) {
+                    return BenchCommand.MarkReagentDone(query)
+                }
+            }
+        }
+        return null
+    }
+
+    private fun isStepPhrase(lower: String): Boolean {
+        if (lower in setOf("step", "this step", "the step", "current step", "the current step")) {
+            return true
+        }
+        if (lower.startsWith("step ")) {
+            val remainder = lower.removePrefix("step ").trim()
+            return remainder.isEmpty() || parseNumberToken(remainder) != null
+        }
+        if (lower.startsWith("the step ")) {
+            val remainder = lower.removePrefix("the step ").trim()
+            return remainder.isEmpty() || parseNumberToken(remainder) != null
+        }
+        return false
     }
 
     private fun parseNavigation(lower: String): BenchCommand? {

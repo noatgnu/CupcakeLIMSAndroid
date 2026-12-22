@@ -31,6 +31,7 @@ class AppearanceStore @Inject constructor(
         val USE_ATKINSON_HYPERLEGIBLE = booleanPreferencesKey("use_atkinson_hyperlegible")
         val LARGER_TAP_TARGETS = booleanPreferencesKey("larger_tap_targets")
         val BENCH_INPUT_CONFIG_JSON = stringPreferencesKey("bench_input_config_json")
+        val BENCH_FOCUS_MODE_ENABLED = booleanPreferencesKey("bench_focus_mode_enabled")
         fun overrideEnabled(instanceId: String) = booleanPreferencesKey("appearance_override_enabled_$instanceId")
         fun instanceAppearance(instanceId: String) = stringPreferencesKey("appearance_override_$instanceId")
     }
@@ -107,6 +108,13 @@ class AppearanceStore @Inject constructor(
 
     suspend fun resetBenchInputConfig() {
         context.appearanceDataStore.edit { it.remove(Keys.BENCH_INPUT_CONFIG_JSON) }
+    }
+
+    val benchFocusModeEnabled: Flow<Boolean> =
+        context.appearanceDataStore.data.map { it[Keys.BENCH_FOCUS_MODE_ENABLED] ?: false }
+
+    suspend fun setBenchFocusModeEnabled(value: Boolean) {
+        context.appearanceDataStore.edit { it[Keys.BENCH_FOCUS_MODE_ENABLED] = value }
     }
 
     fun effectiveAppearance(activeContext: ActiveContext): Flow<String> {

@@ -6,6 +6,8 @@ import androidx.room.Room
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import info.proteo.cupcakelims.auth.data.InstanceRepository
+import info.proteo.cupcakelims.bench.data.BenchChecklistStore
+import info.proteo.cupcakelims.bench.data.BenchSessionChecklistProgress
 import info.proteo.cupcakelims.core.network.ForceOfflineController
 import info.proteo.cupcakelims.core.storage.ActiveContext
 import info.proteo.cupcakelims.core.storage.KnownInstanceStore
@@ -74,7 +76,8 @@ class TutorialEngineTest {
             databaseProvider = databaseProvider,
             secureTokenStore = secureTokenStore,
             pendingAnnotationFileStorage = pendingStorage,
-            forceOfflineController = forceOfflineController
+            forceOfflineController = forceOfflineController,
+            benchChecklistStore = BenchChecklistStore(context)
         )
         TutorialNotebook.clearProgress(context)
         databaseProvider.deleteNotebookFiles(TutorialNotebook.STORAGE_KEY)
@@ -117,6 +120,7 @@ class TutorialEngineTest {
                 "scan-a-reagent",
                 "bench-mode",
                 "bench-mode-commands",
+                "accessible-bench",
                 "explore-instruments",
                 "project-and-job",
                 "describe-job-samples"
@@ -392,6 +396,24 @@ class TutorialEngineTest {
                 )
             )
 
+            assertTrue(
+                TutorialCompletionEvaluator.isComplete(
+                    TutorialCompletion.RecordExists(
+                        "bench_checklist",
+                        mapOf(
+                            "sessionId" to TutorialPredicate.Equals(TutorialFieldValue.StringValue(sessionId)),
+                            "hasCheckedItems" to TutorialPredicate.Equals(TutorialFieldValue.BoolValue(true))
+                        )
+                    ),
+                    emptySet(),
+                    null,
+                    db,
+                    checklistProgress = mapOf(
+                        sessionId.lowercase() to BenchSessionChecklistProgress(completedStepIds = setOf(templateStepId.lowercase()))
+                    )
+                )
+            )
+
             assertFalse(TutorialCompletionEvaluator.isComplete(TutorialCompletion.Manual, emptySet(), null, db))
         } finally {
             db.close()
@@ -407,7 +429,8 @@ class TutorialEngineTest {
         val engine = TutorialEngine(
             context = context,
             instanceRepository = instanceRepository,
-            databaseProvider = databaseProvider
+            databaseProvider = databaseProvider,
+            benchChecklistStore = BenchChecklistStore(context)
         )
 
         engine.startOrResume("project-and-job")
@@ -473,7 +496,8 @@ class TutorialEngineTest {
         val engine = TutorialEngine(
             context = context,
             instanceRepository = instanceRepository,
-            databaseProvider = databaseProvider
+            databaseProvider = databaseProvider,
+            benchChecklistStore = BenchChecklistStore(context)
         )
         engine.startOrResume("project-and-job")
 
