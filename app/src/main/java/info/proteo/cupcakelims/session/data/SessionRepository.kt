@@ -485,10 +485,11 @@ class SessionRepository @Inject constructor(
         fileExtension: String,
         transcription: String? = null,
         languageCode: String? = null,
-        translation: String? = null
+        translation: String? = null,
+        onPersisted: suspend (String) -> Unit = {}
     ): Result<Unit> = createFileAnnotation(
         instanceId, sessionClientId, stepClientId, videoBytes, fileExtension, "video",
-        transcription, languageCode, translation
+        transcription, languageCode, translation, onPersisted
     ).map { }
 
     suspend fun createSketchAnnotation(

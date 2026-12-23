@@ -147,7 +147,7 @@ class DictationManualStepsTest {
 
         bottomTab("More").await().performClick()
         composeRule.onNode(hasText("Transcription")).await().performScrollTo().performClick()
-        addTerm("RAB8A", "rab eight a", "global")
+        addTerm("LRRK2", "lark two", "global")
         composeRule.captureManualScreenshot(
             "steps-android", "dictation-01-my-terms",
             "My Dictation Terms in Settings > Transcription, with a spoken form under Said as."

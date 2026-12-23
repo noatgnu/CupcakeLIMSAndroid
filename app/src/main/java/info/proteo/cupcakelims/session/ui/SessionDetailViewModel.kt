@@ -579,7 +579,37 @@ class SessionDetailViewModel @AssistedInject constructor(
 
     fun saveRecordedVideo(stepClientId: String, bytes: ByteArray) {
         videoRecorderStepClientId = null
-        addVideoAnnotation(stepClientId, bytes, "mp4")
+        viewModelScope.launch {
+            isSavingPhoto = true
+            photoErrorMessage = null
+            val instanceId = activeContext.value.instanceIdOrNull()
+            val snapshot = transcriptionCoordinator.snapshot(protocolVocabulary(stepClientId), dictationTermContext())
+            val videoFile = File.createTempFile("recorded_video_", ".mp4")
+            val result = try {
+                videoFile.writeBytes(bytes)
+                sessionRepository.createVideoAnnotation(
+                    instanceId, clientId, stepClientId, bytes, "mp4",
+                    onPersisted = { annotationClientId ->
+                        if (snapshot != null) {
+                            transcriptionQueue.enqueue(
+                                instanceId, annotationClientId, videoFile,
+                                TranscriptionJobRequest(snapshot, translateToEnglish = false, clipDurationSeconds = 0.0)
+                            )
+                        }
+                    }
+                )
+            } finally {
+                videoFile.delete()
+                isSavingPhoto = false
+            }
+            result.fold(
+                onSuccess = {
+                    val sessionServerId = session.value?.serverId
+                    if (sessionServerId != null) sessionRepository.refetchStepAnnotations(instanceId, clientId, sessionServerId)
+                },
+                onFailure = { error -> photoErrorMessage = (error as? ApiError)?.userFacingMessage ?: error.message }
+            )
+        }
     }
 
     var audioDialogStepClientId by mutableStateOf<String?>(null)

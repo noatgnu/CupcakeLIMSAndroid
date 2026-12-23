@@ -111,4 +111,13 @@ class BenchOCRTest {
         assertEquals(BenchCommand.OpenOCRStream(null), BenchCommandParser.parse("Start OCR stream"))
         assertEquals(BenchCommand.OpenOCRStream("ph"), BenchCommandParser.parse("Record pH"))
     }
+
+    @Test
+    fun aDegreeSignWithoutAScaleLetterIsRecordedAsDegrees() {
+        assertEquals("°", BenchOCRParser.parse("37.5°", roiLabel = "Temp").unit)
+        assertEquals("°", BenchOCRParser.parse("37.5°%", roiLabel = "Temp").unit)
+        assertEquals("°C", BenchOCRParser.parse("37.5 °C", roiLabel = "Temp").unit)
+        assertEquals("°F", BenchOCRParser.parse("98.6 °F", roiLabel = "Temp").unit)
+        assertEquals("%", BenchOCRParser.parse("5.0 %", roiLabel = "CO2").unit)
+    }
 }

@@ -151,6 +151,10 @@ object BenchOCRParser {
         "°f" to "°F",
         "ºf" to "°F",
         "of" to "°F",
+        "°%" to "°",
+        "º%" to "°",
+        "°" to "°",
+        "º" to "°",
         "od" to "OD",
         "%" to "%",
         "g" to "g",
@@ -338,6 +342,7 @@ object BenchOCRParser {
             val spokenUnit = when (reading.unit) {
                 "°C" -> "degrees Celsius"
                 "°F" -> "degrees Fahrenheit"
+                "°" -> "degrees"
                 "% CO2" -> "percent C O 2"
                 "ng/µL" -> "nanograms per microliter"
                 "µg/mL" -> "micrograms per milliliter"
