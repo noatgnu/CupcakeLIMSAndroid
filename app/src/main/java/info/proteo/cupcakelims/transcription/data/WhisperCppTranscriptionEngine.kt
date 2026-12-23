@@ -52,7 +52,7 @@ class WhisperCppTranscriptionEngine @Inject constructor(
 
             val count = WhisperNative.segmentCount(contextPtr)
             val segments = (0 until count).mapNotNull { index ->
-                val text = WhisperNative.segmentText(contextPtr, index).trim()
+                val text = ChineseScript.simplified(WhisperNative.segmentText(contextPtr, index).trim(), languageCode)
                 if (text.isEmpty()) return@mapNotNull null
                 val startMs = WhisperNative.segmentStartMs(contextPtr, index)
                 val endMs = WhisperNative.segmentEndMs(contextPtr, index)

@@ -34,7 +34,7 @@ class OnDeviceTranslator @Inject constructor() {
         )
         return try {
             translator.await { downloadModelIfNeeded(DownloadConditions.Builder().build()) }
-            Result.success(translator.await { translate(text) })
+            Result.success(TranslationTermCasing.restore(text, translator.await { translate(text) }))
         } catch (error: Exception) {
             Result.failure(error)
         } finally {
