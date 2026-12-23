@@ -40,6 +40,8 @@ data class StepAnnotationDto(
     val annotationText: String? = null,
     val fileUrl: String? = null,
     val transcription: String? = null,
+    val language: String? = null,
+    val translation: String? = null,
     val scratched: Boolean = false,
     val order: Int = 0,
     val annotationOwner: Long? = null,

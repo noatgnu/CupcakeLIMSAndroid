@@ -6,6 +6,12 @@ import android.media.MediaRecorder
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.material3.Switch
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -20,7 +26,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -29,12 +34,6 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.core.content.ContextCompat
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
-import info.proteo.cupcakelims.session.data.WebVTTFormatter
-import info.proteo.cupcakelims.transcription.data.SERVER_FALLBACK_MESSAGE
-import info.proteo.cupcakelims.transcription.data.TRANSLATION_UNAVAILABLE_MESSAGE
-import info.proteo.cupcakelims.transcription.data.TranslateGating
-import info.proteo.cupcakelims.transcription.data.TranscriptionOutcome
 import java.io.File
 
 object AudioRecorderTestHooks {
@@ -48,18 +47,12 @@ object AudioRecorderTestHooks {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AudioRecorderDialog(
-    onSave: (ByteArray, String?, String?, String?) -> Unit,
+    onSave: (File, Double, Boolean) -> Unit,
     onDismiss: () -> Unit,
-    onTranscribe: suspend (File, Double) -> TranscriptionOutcome = { _, _ ->
-        TranscriptionOutcome.DeferredToServer(SERVER_FALLBACK_MESSAGE)
-    },
-    onTranslate: suspend (String, String) -> Result<String> = { _, _ ->
-        Result.failure(UnsupportedOperationException())
-    },
-    spokenLanguageCode: String = "en-US"
+    spokenLanguageCode: String = "en-US",
+    transcribesOnDevice: Boolean = false
 ) {
     val context = LocalContext.current
-    val scope = rememberCoroutineScope()
 
     var hasPermission by remember {
         mutableStateOf(ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED)
@@ -74,13 +67,8 @@ fun AudioRecorderDialog(
     var isRecording by remember { mutableStateOf(false) }
     var elapsedSeconds by remember { mutableStateOf(0) }
     var recordedFile by remember { mutableStateOf<File?>(null) }
-    var isTranscribing by remember { mutableStateOf(false) }
-    var transcriptText by remember { mutableStateOf<String?>(null) }
-    var transcriptWebVtt by remember { mutableStateOf<String?>(null) }
-    var transcriptionNotice by remember { mutableStateOf<String?>(null) }
-    var translatedText by remember { mutableStateOf("") }
-    var isTranslating by remember { mutableStateOf(false) }
-    var translationUnavailable by remember { mutableStateOf(false) }
+    var translateToEnglish by remember { mutableStateOf(false) }
+    val offersTranslation = transcribesOnDevice && !spokenLanguageCode.lowercase().startsWith("en")
     var recorder by remember { mutableStateOf<MediaRecorder?>(null) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
 
@@ -91,27 +79,6 @@ fun AudioRecorderDialog(
         recorder?.release()
         recorder = null
         isRecording = false
-    }
-
-    fun transcribeRecording() {
-        val file = recordedFile ?: return
-        val clipDuration = elapsedSeconds.toDouble()
-        scope.launch {
-            isTranscribing = true
-            transcriptText = null
-            transcriptWebVtt = null
-            transcriptionNotice = null
-            translatedText = ""
-            translationUnavailable = false
-            when (val outcome = onTranscribe(file, clipDuration)) {
-                is TranscriptionOutcome.OnDevice -> {
-                    transcriptWebVtt = outcome.webVtt
-                    transcriptText = outcome.plainText
-                }
-                is TranscriptionOutcome.DeferredToServer -> transcriptionNotice = outcome.reason
-            }
-            isTranscribing = false
-        }
     }
 
     DisposableEffect(Unit) {
@@ -135,7 +102,6 @@ fun AudioRecorderDialog(
             fixture.copyTo(copy, overwrite = true)
             recordedFile = copy
             elapsedSeconds = AudioRecorderTestHooks.fixtureDurationSeconds
-            transcribeRecording()
             return
         }
         val file = File.createTempFile("audio_annotation_", ".m4a", context.cacheDir)
@@ -177,18 +143,11 @@ fun AudioRecorderDialog(
                             onClick = {
                                 val file = recordedFile
                                 if (file != null) {
-                                    scope.launch {
-                                        val bytes = file.readBytes()
-                                        val vtt = transcriptWebVtt
-                                        val translationVtt = translatedText
-                                            .takeIf { it.isNotEmpty() }
-                                            ?.let { WebVTTFormatter.formatSingleCue(it, elapsedSeconds.toDouble()) }
-                                        file.delete()
-                                        onSave(bytes, vtt, vtt?.let { spokenLanguageCode }, translationVtt)
-                                    }
+                                    recordedFile = null
+                                    onSave(file, elapsedSeconds.toDouble(), offersTranslation && translateToEnglish)
                                 }
                             },
-                            enabled = recordedFile != null && !isRecording && !isTranscribing
+                            enabled = recordedFile != null && !isRecording
                         ) { Text("Save") }
                     }
                 )
@@ -206,56 +165,34 @@ fun AudioRecorderDialog(
                         style = MaterialTheme.typography.headlineMedium
                     )
                     if (isRecording) {
-                        TextButton(onClick = { stopRecording(); transcribeRecording() }) { Text("Stop Recording") }
+                        TextButton(onClick = { stopRecording() }) { Text("Stop Recording") }
                     } else {
                         TextButton(onClick = { startRecording() }) {
                             Text(if (recordedFile != null) "Record Again" else "Start Recording")
                         }
                     }
-                    if (recordedFile != null && !isRecording && !isTranscribing) {
-                        Text("Recording ready — tap Save to attach it.", style = MaterialTheme.typography.bodySmall)
+                    if (recordedFile != null && !isRecording) {
+                        Text("Recording ready. Tap Save to attach it.", style = MaterialTheme.typography.bodySmall)
                     }
-                    if (isTranscribing) {
-                        Text("Transcribing on this device…", style = MaterialTheme.typography.bodySmall)
-                    }
-                    transcriptText?.let { transcript ->
-                        Text("Transcript", style = MaterialTheme.typography.titleSmall)
-                        Text(transcript, style = MaterialTheme.typography.bodyMedium)
-                        if (TranslateGating.shouldOfferTranslation(spokenLanguageCode, transcript, translatedText)) {
-                            TextButton(
-                                enabled = !isTranslating,
-                                onClick = {
-                                    scope.launch {
-                                        isTranslating = true
-                                        translationUnavailable = false
-                                        val result = onTranslate(transcript, spokenLanguageCode)
-                                        result.fold(
-                                            onSuccess = { translatedText = it },
-                                            onFailure = { translationUnavailable = true }
-                                        )
-                                        isTranslating = false
-                                    }
-                                }
-                            ) { Text(if (isTranslating) "Translating…" else "Translate to English") }
-                        }
-                        if (translationUnavailable) {
-                            Text(
-                                TRANSLATION_UNAVAILABLE_MESSAGE,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.secondary
-                            )
-                        }
-                        if (translatedText.isNotEmpty()) {
-                            Text("English Translation", style = MaterialTheme.typography.titleSmall)
-                            Text(translatedText, style = MaterialTheme.typography.bodyMedium)
-                        }
-                    }
-                    transcriptionNotice?.let { notice ->
+                    if (transcribesOnDevice) {
                         Text(
-                            notice,
+                            "After you save, this note is transcribed on this device in the background, so you can keep recording.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.secondary
                         )
+                    }
+                    if (offersTranslation) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().toggleable(
+                                value = translateToEnglish,
+                                role = Role.Switch,
+                                onValueChange = { translateToEnglish = it }
+                            ).testTag("audio.translateToEnglish"),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text("Also translate to English", modifier = Modifier.weight(1f))
+                            Switch(checked = translateToEnglish, onCheckedChange = null)
+                        }
                     }
                     errorMessage?.let { message ->
                         Text(message, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)

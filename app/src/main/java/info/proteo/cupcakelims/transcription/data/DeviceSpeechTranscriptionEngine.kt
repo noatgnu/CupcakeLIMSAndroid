@@ -149,6 +149,9 @@ class DeviceSpeechTranscriptionEngine @Inject constructor(
             }
 
             override fun onError(error: Int) {
+                if (error == SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE) {
+                    runCatching { recognizer.triggerModelDownload(intent) }
+                }
                 finish()
                 if (continuation.isActive) {
                     continuation.resumeWithException(TranscriptionError.Failed(describeRecognizerError(error)))

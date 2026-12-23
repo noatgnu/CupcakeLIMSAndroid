@@ -3,6 +3,7 @@ package info.proteo.cupcakelims.transcription.data
 import info.proteo.cupcakelims.auth.data.InstanceRepository
 import info.proteo.cupcakelims.core.storage.TranscriptionStore
 import info.proteo.cupcakelims.core.storage.instanceIdOrNull
+import info.proteo.cupcakelims.downloads.DownloadQueue
 import info.proteo.cupcakelims.session.data.WebVTTFormatter
 import kotlinx.coroutines.flow.first
 import java.io.File
@@ -18,7 +19,16 @@ sealed class TranscriptionOutcome {
     ) : TranscriptionOutcome()
 
     data class DeferredToServer(val reason: String) : TranscriptionOutcome()
+
+    data object WaitingForModel : TranscriptionOutcome()
 }
+
+data class TranscriptionSnapshot(
+    val engineKind: TranscriptionEngineKind,
+    val languageCode: String,
+    val vocabulary: List<String>,
+    val spokenForms: Map<String, String>
+)
 
 const val UNPRIMED_FALLBACK_NOTE =
     "Nothing was recognized with your lab vocabulary, so this was transcribed without it."
@@ -71,8 +81,16 @@ class TranscriptionCoordinator @Inject constructor(
     private val instanceRepository: InstanceRepository,
     private val deviceEngine: DeviceSpeechTranscriptionEngine,
     private val whisperEngine: WhisperCppTranscriptionEngine,
-    private val transcriptionTermRepository: TranscriptionTermRepository
+    private val transcriptionTermRepository: TranscriptionTermRepository,
+    private val whisperModelStore: WhisperModelStore,
+    private val downloadQueue: DownloadQueue
 ) {
+    suspend fun isAwaitingModelDownload(kind: TranscriptionEngineKind, languageCode: String): Boolean {
+        if (kind != TranscriptionEngineKind.WHISPER || whisperModelStore.firstDownloadedFor(languageCode) != null) return false
+        val suitable = whisperModelStore.variantsFor(languageCode).map { whisperModelStore.downloadRequest(it).key }.toSet()
+        return downloadQueue.activeKeys().any { it in suitable }
+    }
+
     private suspend fun activeEngineKind(): TranscriptionEngineKind =
         transcriptionStore.effectiveEngineKind(instanceRepository.activeContext.first()).first()
 
@@ -106,6 +124,40 @@ class TranscriptionCoordinator @Inject constructor(
             SpokenTermNormalizer.normalize(text, vocabulary, spokenForms)
         }
     }
+
+    suspend fun snapshot(
+        contextVocabulary: List<String>,
+        termContext: DictationTermContext = DictationTermContext()
+    ): TranscriptionSnapshot? {
+        val kind = activeEngineKind()
+        val engine = engineFor(kind) ?: return null
+        val languageCode = transcriptionStore.spokenLanguage.first()
+        if (!engine.supportsOnDeviceRecognition(languageCode) && !isAwaitingModelDownload(kind, languageCode)) return null
+        val instanceId = instanceRepository.activeContext.first().instanceIdOrNull()
+        return TranscriptionSnapshot(
+            engineKind = kind,
+            languageCode = languageCode,
+            vocabulary = transcriptionTermRepository.vocabulary(instanceId, termContext, contextVocabulary),
+            spokenForms = transcriptionTermRepository.spokenForms(instanceId)
+        )
+    }
+
+    suspend fun transcribe(file: File, snapshot: TranscriptionSnapshot, clipDuration: Double): TranscriptionOutcome {
+        val engine = engineFor(snapshot.engineKind)
+            ?: return TranscriptionOutcome.DeferredToServer(SERVER_FALLBACK_MESSAGE)
+        if (!engine.supportsOnDeviceRecognition(snapshot.languageCode)) {
+            return if (isAwaitingModelDownload(snapshot.engineKind, snapshot.languageCode)) {
+                TranscriptionOutcome.WaitingForModel
+            } else {
+                TranscriptionOutcome.DeferredToServer(SERVER_FALLBACK_MESSAGE)
+            }
+        }
+        return transcribeWithUnprimedRetry(engine, file, snapshot.languageCode, snapshot.vocabulary, clipDuration) { text ->
+            SpokenTermNormalizer.normalize(text, snapshot.vocabulary, snapshot.spokenForms)
+        }
+    }
+
+    suspend fun <T> withEnginesWarm(block: suspend () -> T): T = whisperEngine.withModelRetained(block)
 
     suspend fun supportsSelectedLanguageOnDevice(): Boolean {
         val engine = engineFor(activeEngineKind()) ?: return false

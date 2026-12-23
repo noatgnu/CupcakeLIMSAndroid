@@ -30,6 +30,7 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
 
@@ -96,7 +97,7 @@ fun AddAnnotationSheet(
                 ListItem(
                     headlineContent = { Text(kind.label) },
                     leadingContent = { Icon(kind.icon, contentDescription = null) },
-                    modifier = Modifier.fillMaxWidth().clickable {
+                    modifier = Modifier.fillMaxWidth().testTag("annotationKind_${kind.name.lowercase()}").clickable {
                         when (kind) {
                             AnnotationKind.PHOTO -> {
                                 val testPhoto = AnnotationTestMediaHook.photoBytes

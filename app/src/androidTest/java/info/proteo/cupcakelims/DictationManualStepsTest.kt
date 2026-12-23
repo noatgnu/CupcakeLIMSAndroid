@@ -6,6 +6,7 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
+import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
@@ -26,12 +27,19 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import dagger.hilt.android.testing.HiltAndroidRule
 import dagger.hilt.android.testing.HiltAndroidTest
+import info.proteo.cupcakelims.auth.data.InstanceRepository
+import info.proteo.cupcakelims.core.storage.OntologyPreferencesStore
 import info.proteo.cupcakelims.core.storage.TranscriptionStore
+import info.proteo.cupcakelims.core.storage.instanceIdOrNull
+import info.proteo.cupcakelims.data.db.CupcakeDatabaseProvider
+import info.proteo.cupcakelims.transcription.queue.TranscriptionQueue
 import info.proteo.cupcakelims.session.ui.AudioRecorderTestHooks
+import info.proteo.cupcakelims.transcription.data.DeviceSpeechTranscriptionEngine
 import info.proteo.cupcakelims.transcription.data.TranscriptionEngineKind
 import info.proteo.cupcakelims.transcription.data.WhisperModelStore
 import java.io.File
 import javax.inject.Inject
+import info.proteo.cupcakelims.downloads.RangeDownloader
 import kotlinx.coroutines.runBlocking
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -62,7 +70,25 @@ class DictationManualStepsTest {
     @Inject
     lateinit var modelStore: WhisperModelStore
 
-    private val baseUrl = "http://10.0.2.2:8003/api/v1/"
+    @Inject
+    lateinit var transcriptionQueue: TranscriptionQueue
+
+    @Inject
+    lateinit var instanceRepository: InstanceRepository
+
+    @Inject
+    lateinit var databaseProvider: CupcakeDatabaseProvider
+
+    @Inject
+    lateinit var ontologyPreferencesStore: OntologyPreferencesStore
+
+    @Inject
+    lateinit var deviceEngine: DeviceSpeechTranscriptionEngine
+
+    private val arguments = InstrumentationRegistry.getArguments()
+    private val baseUrl = arguments.getString("baseUrl") ?: "http://10.0.2.2:8003/api/v1/"
+    private val whisperVariant = arguments.getString("whisperVariant") ?: "base"
+    private val timings = JSONObject()
     private val addAnnotationButton = SemanticsMatcher("add annotation button") {
         val tag = it.config.getOrNull(SemanticsProperties.TestTag)
         tag?.startsWith("addAnnotation_") == true || tag == "session.addTextNote"
@@ -80,12 +106,21 @@ class DictationManualStepsTest {
         token = request("auth/token/", json = JSONObject().put("username", "testuser").put("password", "testuser123"))
             .getString("access")
         removeAllTerms()
-        val base = modelStore.variants.first { it.id == "base" }
+        val chosen = modelStore.variants.first { it.id == whisperVariant }
+        modelStore.variants.filter { it.multilingual && it.id != chosen.id }.forEach { modelStore.delete(it) }
         runBlocking {
-            if (!modelStore.isDownloaded(base)) modelStore.download(base) { }.getOrThrow()
+            if (!modelStore.isDownloaded(chosen)) {
+                val started = System.currentTimeMillis()
+                val partial = File(targetContext.cacheDir, "test-model.part")
+                RangeDownloader(OkHttpClient()).fetch(chosen.downloadUrl, partial, chosen.approximateBytes) { _, _ -> }
+                modelStore.install(chosen.id, partial)
+                timings.put("modelDownloadMs", System.currentTimeMillis() - started)
+            }
             transcriptionStore.setEngineKind(TranscriptionEngineKind.WHISPER)
             transcriptionStore.setSpokenLanguage("fr-FR")
+            ontologyPreferencesStore.markPreloadPromptAnswered()
         }
+        removeFixtureNotes()
         val fixture = File(targetContext.cacheDir, "manual_dictation_fr_centrifuge.wav")
         InstrumentationRegistry.getInstrumentation().context.assets.open("dictation_fixtures/fr_centrifuge.wav").use { input ->
             fixture.outputStream().use { output -> input.copyTo(output) }
@@ -103,6 +138,7 @@ class DictationManualStepsTest {
             transcriptionStore.setSpokenLanguage("en-US")
         }
         runCatching { removeAllTerms() }
+        runCatching { removeFixtureNotes() }
     }
 
     @Test
@@ -141,23 +177,158 @@ class DictationManualStepsTest {
 
         bottomTab("Sessions").await().performClick()
         openSessionWithSteps()
+        val instanceId = instanceRepository.currentContext().instanceIdOrNull()
+        val serverNotesBefore = serverAnnotationIds()
+
         composeRule.onAllNodes(addAnnotationButton).await().onFirst().performScrollTo().performClick()
-        composeRule.onNodeWithText("Audio note").await().performClick()
+        composeRule.onNodeWithTag("annotationKind_audio").await().performClick()
         composeRule.onNodeWithText("Start Recording").await().performClick()
-        composeRule.waitUntil(180_000) { composeRule.onAllNodesWithText("Translate to English").fetchSemanticsNodes().isNotEmpty() }
+        composeRule.onNodeWithText("Recording ready", substring = true).await()
+        composeRule.onNodeWithTag("audio.translateToEnglish").await().performClick().assertIsOn()
+        composeRule.waitForIdle()
         composeRule.captureManualScreenshot(
-            "steps-android", "dictation-04-transcript",
-            "A French recording transcribed on the device by Whisper, with Translate to English below the transcript.",
+            "steps-android", "dictation-04-record",
+            "Record Audio with Also translate to English switched on. Save closes the dialog straight away.",
             fullWindow = true
         )
-        composeRule.onNodeWithText("Translate to English").performClick()
-        composeRule.waitUntil(180_000) { composeRule.onAllNodesWithText("English Translation").fetchSemanticsNodes().isNotEmpty() }
+        val queueStarted = System.currentTimeMillis()
+        composeRule.onNodeWithText("Save").performClick()
+
+        composeRule.onAllNodes(addAnnotationButton).await().onFirst().performScrollTo().performClick()
+        composeRule.onNodeWithTag("annotationKind_audio").await().performClick()
+        composeRule.onNodeWithText("Start Recording").await().performClick()
+        composeRule.onNodeWithText("Recording ready", substring = true).await()
+        composeRule.onNodeWithText("Save").performClick()
+        timings.put("secondNoteSavedAfterMs", System.currentTimeMillis() - queueStarted)
+
+        composeRule.waitUntil(20_000) {
+            composeRule.onAllNodesWithText("Record Audio").fetchSemanticsNodes().isEmpty() &&
+                composeRule.onAllNodesWithText("on this device…", substring = true).fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onAllNodes(addAnnotationButton).onFirst().performScrollTo()
+        composeRule.waitForIdle()
         composeRule.captureManualScreenshot(
-            "steps-android", "dictation-05-translation",
-            "The English Translation is saved with the recording alongside the original transcript.", fullWindow = true
+            "steps-android", "dictation-05-queued",
+            "Both notes are saved. Each one shows its place in the on-device transcription queue, with Cancel.",
+            fullWindow = true
         )
-        composeRule.onNodeWithText("Cancel").performClick()
+
+        composeRule.waitUntil(600_000) { runBlocking { transcriptionQueue.pendingCount(instanceId) } == 0 }
+        timings.put("transcribeBothMs", System.currentTimeMillis() - queueStarted)
+        val newNotes = runBlocking {
+            databaseProvider.databaseFor(instanceId).stepAnnotationDao().all()
+                .filter { it.annotationType == "audio" && it.serverId !in serverNotesBefore }
+        }
+        org.junit.Assert.assertEquals(newNotes.joinToString { "${it.clientId}:${it.serverId}:${it.transcription}" }, 2, newNotes.size)
+        newNotes.forEach { note ->
+            org.junit.Assert.assertTrue(
+                "Transcript for ${note.clientId}: ${note.transcription}",
+                note.transcription.orEmpty().contains("surnageant", ignoreCase = true)
+            )
+            org.junit.Assert.assertEquals("fr-FR", note.transcriptionLanguage)
+        }
+        org.junit.Assert.assertEquals(1, newNotes.count { !it.translation.isNullOrBlank() })
+        composeRule.waitUntil(30_000) {
+            composeRule.onAllNodesWithText("English:", substring = true).fetchSemanticsNodes().isNotEmpty()
+        }
+        org.junit.Assert.assertTrue(
+            composeRule.onAllNodesWithText("on this device…", substring = true).fetchSemanticsNodes().isEmpty()
+        )
+        composeRule.onAllNodes(addAnnotationButton).onFirst().performScrollTo()
+        composeRule.waitForIdle()
+
+        timings.put("whisperVariant", whisperVariant)
+        timings.put("nativeLibrary", info.proteo.cupcakelims.transcription.data.WhisperNative.loadedLibrary)
+        timings.put("device", "${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL}")
+        timings.put("texts", org.json.JSONArray(newNotes.map { "${it.transcription} | ${it.translation}" }))
+        File(InstrumentationRegistry.getInstrumentation().targetContext.getExternalFilesDir(null), "manual_screenshots/dictation_timings.json")
+            .writeText(timings.toString(2))
+        composeRule.captureManualScreenshot(
+            "steps-android", "dictation-06-transcribed",
+            "The transcripts fill in on their own, with the English translation under the note that asked for it.",
+            fullWindow = true
+        )
         copyScreenshotsOut()
+    }
+
+    @Test
+    fun deviceEngineQueueTranscribesWhileTheAppIsInTheBackground() {
+        val targetContext = InstrumentationRegistry.getInstrumentation().targetContext
+        org.junit.Assume.assumeTrue(
+            "English on-device speech recognition is not installed on this phone",
+            runBlocking { deviceEngine.supportsOnDeviceRecognition("en-US") }
+        )
+        runBlocking {
+            transcriptionStore.setEngineKind(TranscriptionEngineKind.DEVICE)
+            transcriptionStore.setSpokenLanguage("en-US")
+        }
+        val fixture = File(targetContext.cacheDir, "device_dictation_en_centrifuge.wav")
+        InstrumentationRegistry.getInstrumentation().context.assets.open("dictation_fixtures/en_centrifuge.wav").use { input ->
+            fixture.outputStream().use { output -> input.copyTo(output) }
+        }
+        AudioRecorderTestHooks.fixtureFile = fixture
+        AudioRecorderTestHooks.fixtureDurationSeconds = 6
+        val warmUp = runBlocking { runCatching { deviceEngine.transcribe(fixture, "en-US", emptyList()) } }
+        android.util.Log.i("DeviceEngineQueueTest", "Warm-up: ${warmUp.getOrNull()?.text ?: warmUp.exceptionOrNull()}")
+        org.junit.Assume.assumeTrue("This phone reports English as installed but cannot load the speech pack", warmUp.isSuccess)
+
+        signIn()
+        bottomTab("Sessions").await().performClick()
+        openSessionWithSteps()
+        val instanceId = instanceRepository.currentContext().instanceIdOrNull()
+        val serverNotesBefore = serverAnnotationIds()
+
+        repeat(2) {
+            composeRule.onAllNodes(addAnnotationButton).await().onFirst().performScrollTo().performClick()
+            composeRule.onNodeWithTag("annotationKind_audio").await().performClick()
+            composeRule.onNodeWithText("Start Recording").await().performClick()
+            composeRule.onNodeWithText("Recording ready", substring = true).await()
+            composeRule.onNodeWithText("Save").performClick()
+            composeRule.waitUntil(20_000) { composeRule.onAllNodesWithText("Record Audio").fetchSemanticsNodes().isEmpty() }
+        }
+        val queuedAt = System.currentTimeMillis()
+        org.junit.Assert.assertTrue(runBlocking { transcriptionQueue.pendingCount(instanceId) } > 0)
+
+        androidx.test.uiautomator.UiDevice.getInstance(InstrumentationRegistry.getInstrumentation()).pressHome()
+        val deadline = System.currentTimeMillis() + 300_000
+        while (runBlocking { transcriptionQueue.pendingCount(instanceId) } > 0 && System.currentTimeMillis() < deadline) {
+            Thread.sleep(500)
+        }
+        org.junit.Assert.assertEquals(0, runBlocking { transcriptionQueue.pendingCount(instanceId) })
+        val elapsed = System.currentTimeMillis() - queuedAt
+
+        val newNotes = runBlocking {
+            databaseProvider.databaseFor(instanceId).stepAnnotationDao().all()
+                .filter { it.annotationType == "audio" && it.serverId !in serverNotesBefore }
+        }
+        val summary = newNotes.joinToString { "${it.clientId}:${it.transcriptionLanguage}:${it.transcription}" }
+        android.util.Log.i("DeviceEngineQueueTest", "Transcribed in ${elapsed}ms on ${android.os.Build.MODEL}: $summary")
+        org.junit.Assert.assertEquals(summary, 2, newNotes.size)
+        newNotes.forEach { note ->
+            org.junit.Assert.assertTrue(
+                "Transcript for ${note.clientId}: ${note.transcription}",
+                note.transcription.orEmpty().contains("supernatant", ignoreCase = true)
+            )
+            org.junit.Assert.assertTrue(note.transcription.orEmpty().startsWith("WEBVTT"))
+            org.junit.Assert.assertEquals("en-US", note.transcriptionLanguage)
+        }
+    }
+
+    private fun removeFixtureNotes() {
+        val results = request("step-annotations/?limit=1000").getJSONArray("results")
+        (0 until results.length()).map { results.getJSONObject(it) }
+            .filter { it.optString("annotation_type") == "audio" }
+            .filter {
+                it.isNull("transcription") ||
+                    it.optString("transcription").contains("surnageant") ||
+                    it.optString("transcription").contains("supernatant", ignoreCase = true)
+            }
+            .forEach { request("step-annotations/${it.getLong("id")}/", method = "DELETE") }
+    }
+
+    private fun serverAnnotationIds(): Set<Long?> {
+        val results = request("step-annotations/?limit=1000").getJSONArray("results")
+        return (0 until results.length()).mapTo(mutableSetOf()) { results.getJSONObject(it).getLong("id") }
     }
 
     private fun openSessionWithSteps() {

@@ -44,6 +44,8 @@ import info.proteo.cupcakelims.storage.data.StoredReagentDao
 import info.proteo.cupcakelims.storage.data.StoredReagentEntity
 import info.proteo.cupcakelims.transcription.data.TranscriptionTermDao
 import info.proteo.cupcakelims.transcription.data.TranscriptionTermEntity
+import info.proteo.cupcakelims.transcription.queue.TranscriptionJobDao
+import info.proteo.cupcakelims.transcription.queue.TranscriptionJobEntity
 
 @Database(
     entities = [
@@ -68,9 +70,10 @@ import info.proteo.cupcakelims.transcription.data.TranscriptionTermEntity
         FavouriteMetadataOptionEntity::class,
         CachedMetadataTableEntity::class,
         RecordAuthorEntity::class,
-        TranscriptionTermEntity::class
+        TranscriptionTermEntity::class,
+        TranscriptionJobEntity::class
     ],
-    version = 28,
+    version = 29,
     exportSchema = true,
     autoMigrations = [
         AutoMigration(from = 1, to = 2),
@@ -120,4 +123,5 @@ abstract class CupcakeDatabase : RoomDatabase() {
     abstract fun cachedMetadataTableDao(): CachedMetadataTableDao
     abstract fun recordAuthorDao(): RecordAuthorDao
     abstract fun transcriptionTermDao(): TranscriptionTermDao
+    abstract fun transcriptionJobDao(): TranscriptionJobDao
 }

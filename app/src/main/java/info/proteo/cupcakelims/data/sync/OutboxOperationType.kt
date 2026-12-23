@@ -25,7 +25,9 @@ enum class OutboxOperationType(val wireValue: String) {
     SET_SESSION_ANNOTATION_METADATA_VALUE("setSessionAnnotationMetadataValue"),
     CREATE_TRANSCRIPTION_TERM("createTranscriptionTerm"),
     UPDATE_TRANSCRIPTION_TERM("updateTranscriptionTerm"),
-    DELETE_TRANSCRIPTION_TERM("deleteTranscriptionTerm");
+    DELETE_TRANSCRIPTION_TERM("deleteTranscriptionTerm"),
+    UPDATE_ANNOTATION_TRANSCRIPTION("updateAnnotationTranscription"),
+    REQUEST_SERVER_TRANSCRIPTION("requestServerTranscription");
 
     companion object {
         fun fromWireValue(value: String): OutboxOperationType =

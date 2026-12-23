@@ -21,7 +21,7 @@ class WhisperCppTranscriptionEngineTest {
     @Before
     fun setUp() {
         val appContext = InstrumentationRegistry.getInstrumentation().targetContext
-        modelStore = WhisperModelStore(appContext, okhttp3.OkHttpClient())
+        modelStore = WhisperModelStore(appContext)
         engine = WhisperCppTranscriptionEngine(modelStore)
 
         val instrumentationContext = InstrumentationRegistry.getInstrumentation().context

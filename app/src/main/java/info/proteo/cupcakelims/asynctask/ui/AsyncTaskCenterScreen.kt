@@ -18,6 +18,9 @@ import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.DeleteSweep
 import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.FilterList
+import androidx.compose.material.icons.outlined.Pause
+import androidx.compose.material.icons.outlined.PlayArrow
+import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
@@ -31,10 +34,12 @@ import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -46,11 +51,14 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
 import androidx.hilt.navigation.compose.hiltViewModel
 import info.proteo.cupcakelims.asynctask.data.AsyncTaskDto
+import info.proteo.cupcakelims.downloads.DeviceDownload
+import info.proteo.cupcakelims.downloads.DeviceDownloadState
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -61,6 +69,7 @@ fun AsyncTaskCenterScreen(
     val context = LocalContext.current
     var filterExpanded by remember { mutableStateOf(false) }
     val visible = viewModel.visibleTasks
+    val deviceDownloads by viewModel.deviceDownloads.collectAsState()
 
     Scaffold(
         topBar = {
@@ -107,7 +116,7 @@ fun AsyncTaskCenterScreen(
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
                 )
             }
-            if (visible.isEmpty()) {
+            if (visible.isEmpty() && deviceDownloads.isEmpty()) {
                 Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     if (viewModel.isLoading) {
                         CircularProgressIndicator()
@@ -121,6 +130,23 @@ fun AsyncTaskCenterScreen(
                 }
             } else {
                 LazyColumn(modifier = Modifier.fillMaxSize()) {
+                    if (deviceDownloads.isNotEmpty()) {
+                        item(key = "deviceDownloadsHeader") { SectionHeader("On this device") }
+                        items(deviceDownloads, key = { "download_${it.key}" }) { download ->
+                            DeviceDownloadRow(
+                                download = download,
+                                onPause = { viewModel.pauseDownload(download) },
+                                onResume = { viewModel.resumeDownload(download) },
+                                onRetry = { viewModel.retryDownload(download) },
+                                onCancel = { viewModel.cancelDownload(download) },
+                                onWifiOnlyChange = { viewModel.setDownloadWifiOnly(download, it) }
+                            )
+                            HorizontalDivider()
+                        }
+                        if (visible.isNotEmpty()) {
+                            item(key = "serverTasksHeader") { SectionHeader("On the server") }
+                        }
+                    }
                     items(visible, key = { it.id }) { task ->
                         AsyncTaskRow(
                             task = task,
@@ -175,6 +201,87 @@ fun AsyncTaskCenterScreen(
             }
         )
     }
+}
+
+@Composable
+private fun SectionHeader(title: String) {
+    Text(
+        title,
+        style = MaterialTheme.typography.titleSmall,
+        color = MaterialTheme.colorScheme.primary,
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 8.dp)
+            .semantics { heading() }
+    )
+}
+
+@Composable
+private fun DeviceDownloadRow(
+    download: DeviceDownload,
+    onPause: () -> Unit,
+    onResume: () -> Unit,
+    onRetry: () -> Unit,
+    onCancel: () -> Unit,
+    onWifiOnlyChange: (Boolean) -> Unit
+) {
+    val status = when (download.state) {
+        DeviceDownloadState.RUNNING -> download.fraction?.let { "Downloading, ${(it * 100).toInt()}%" } ?: "Downloading"
+        DeviceDownloadState.QUEUED -> if (download.request.wifiOnly) "Waiting for Wi-Fi or a free slot" else "Waiting"
+        DeviceDownloadState.PAUSED -> "Paused"
+        DeviceDownloadState.FAILED -> "Failed"
+    }
+    ListItem(
+        headlineContent = { Text(download.request.label, style = MaterialTheme.typography.titleSmall) },
+        supportingContent = {
+            Column {
+                Text(status, style = MaterialTheme.typography.labelSmall, modifier = Modifier.testTag("deviceDownloadStatus_${download.key}"))
+                if (download.state == DeviceDownloadState.RUNNING || download.state == DeviceDownloadState.PAUSED) {
+                    val fraction = download.fraction
+                    if (fraction != null) {
+                        LinearProgressIndicator(progress = { fraction }, modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp))
+                    } else {
+                        LinearProgressIndicator(modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp))
+                    }
+                }
+                download.error?.takeIf { download.state == DeviceDownloadState.FAILED }?.let {
+                    Text(it, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error)
+                }
+                if (download.state != DeviceDownloadState.FAILED) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("Only on Wi-Fi", style = MaterialTheme.typography.labelMedium, modifier = Modifier.weight(1f))
+                        Switch(
+                            checked = download.request.wifiOnly,
+                            onCheckedChange = onWifiOnlyChange,
+                            modifier = Modifier.testTag("deviceDownloadWifiOnly_${download.key}")
+                        )
+                    }
+                }
+            }
+        },
+        trailingContent = {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                when (download.state) {
+                    DeviceDownloadState.RUNNING, DeviceDownloadState.QUEUED ->
+                        IconButton(onClick = onPause, modifier = Modifier.testTag("pauseDeviceDownload_${download.key}")) {
+                            Icon(Icons.Outlined.Pause, contentDescription = "Pause download")
+                        }
+                    DeviceDownloadState.PAUSED ->
+                        IconButton(onClick = onResume, modifier = Modifier.testTag("resumeDeviceDownload_${download.key}")) {
+                            Icon(Icons.Outlined.PlayArrow, contentDescription = "Resume download")
+                        }
+                    DeviceDownloadState.FAILED ->
+                        IconButton(onClick = onRetry, modifier = Modifier.testTag("retryDeviceDownload_${download.key}")) {
+                            Icon(Icons.Outlined.Refresh, contentDescription = "Retry download")
+                        }
+                }
+                IconButton(onClick = onCancel, modifier = Modifier.testTag("cancelDeviceDownload_${download.key}")) {
+                    Icon(Icons.Outlined.Cancel, contentDescription = "Cancel download")
+                }
+            }
+        },
+        modifier = Modifier.fillMaxWidth().testTag("deviceDownloadRow_${download.key}")
+    )
 }
 
 @Composable

@@ -97,6 +97,10 @@ class SyncCoordinator @Inject constructor(
                     val serverId = entry.payloadJson?.toLongOrNull() ?: return@replayPending
                     transcriptionTermRepository.syncDeletedTerm(instanceId, serverId)
                 }
+                OutboxOperationType.UPDATE_ANNOTATION_TRANSCRIPTION ->
+                    sessionRepository.syncAnnotationTranscription(instanceId, entry.relatedClientId)
+                OutboxOperationType.REQUEST_SERVER_TRANSCRIPTION ->
+                    sessionRepository.syncServerTranscriptionRequest(instanceId, entry.relatedClientId)
                 OutboxOperationType.ADD_METADATA_COLUMN -> {
                     val raw = entry.payloadJson ?: return@replayPending
                     val payload = json.decodeFromString<QueuedAddMetadataColumnPayload>(raw)

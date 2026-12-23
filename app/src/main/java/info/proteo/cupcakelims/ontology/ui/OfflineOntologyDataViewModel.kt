@@ -9,11 +9,16 @@ import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import info.proteo.cupcakelims.auth.data.InstanceRepository
 import info.proteo.cupcakelims.core.storage.OntologyPreferencesStore
+import info.proteo.cupcakelims.downloads.DeviceDownload
+import info.proteo.cupcakelims.downloads.DeviceDownloadState
+import info.proteo.cupcakelims.downloads.DownloadKind
+import info.proteo.cupcakelims.downloads.DownloadQueue
 import info.proteo.cupcakelims.ontology.data.OntologyBundleProgress
 import info.proteo.cupcakelims.ontology.data.OntologyBundleState
 import info.proteo.cupcakelims.ontology.data.OntologyBundleStore
 import info.proteo.cupcakelims.ontology.data.OntologyManifestTable
 import info.proteo.cupcakelims.ontology.data.OntologyRegistry
+import info.proteo.cupcakelims.ontology.data.ontologyDownloadKey
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
@@ -24,7 +29,8 @@ import javax.inject.Inject
 class OfflineOntologyDataViewModel @Inject constructor(
     private val bundleStore: OntologyBundleStore,
     private val preferences: OntologyPreferencesStore,
-    private val instanceRepository: InstanceRepository
+    private val instanceRepository: InstanceRepository,
+    private val downloadQueue: DownloadQueue
 ) : ViewModel() {
 
     var tables by mutableStateOf<List<OntologyManifestTable>>(emptyList())
@@ -55,6 +61,41 @@ class OfflineOntologyDataViewModel @Inject constructor(
 
     val allImported: Boolean
         get() = tables.isNotEmpty() && tables.all { states[it.name]?.isImported == true }
+
+    private val batch = mutableSetOf<String>()
+    private val reportedFailures = mutableSetOf<String>()
+
+    init {
+        viewModelScope.launch {
+            downloadQueue.observe().collect { downloads ->
+                applyDownloads(downloads.filter { it.request.kind == DownloadKind.ONTOLOGY_BUNDLE })
+            }
+        }
+    }
+
+    private fun applyDownloads(downloads: List<DeviceDownload>) {
+        val active = downloads.filter { it.isActive }
+        val activeKeys = active.map { it.request.target }.toSet()
+        batch += activeKeys
+        val failures = downloads.filter { it.state == DeviceDownloadState.FAILED && it.request.target in batch }
+        batch.filter { it !in activeKeys }.forEach { states[it] = bundleStore.stateFor(it) }
+        val current = active.firstOrNull { it.state == DeviceDownloadState.RUNNING } ?: active.firstOrNull()
+        importingTypeKey = current?.request?.target
+        importProgress.value = current?.let { OntologyBundleProgress.Downloading(it.receivedBytes, it.totalBytes) }
+        totalTables = batch.size
+        processedTables = batch.count { it !in activeKeys }
+        isImportingAll = active.isNotEmpty() && batch.size > 1
+        val newFailures = failures.filter { reportedFailures.add(it.key) }
+        if (newFailures.isNotEmpty()) {
+            errorMessage = "Couldn't import: " + newFailures.joinToString(", ") { it.request.label } +
+                newFailures.firstNotNullOfOrNull { it.error }?.let { " ($it)" }.orEmpty()
+        }
+        if (active.isEmpty()) batch.clear()
+    }
+
+    fun cancelImports() {
+        batch.forEach { downloadQueue.cancel(ontologyDownloadKey(it)) }
+    }
 
     fun checkForPreloadPrompt() {
         if (hasCheckedPreloadPrompt || instanceRepository.isTutorialActive()) return
@@ -119,31 +160,19 @@ class OfflineOntologyDataViewModel @Inject constructor(
     private fun importTables(pending: List<OntologyManifestTable>, all: Boolean) {
         if (isImportingAll || importingTypeKey != null || pending.isEmpty()) return
         viewModelScope.launch {
-            isImportingAll = all
-            processedTables = 0
-            totalTables = pending.size
-            val failed = mutableListOf<String>()
-            try {
-                pending.forEach { table ->
-                    importingTypeKey = table.name
-                    importProgress.value = null
-                    bundleStore.downloadBundle(table) { importProgress.value = it }.fold(
-                        onSuccess = { states[table.name] = bundleStore.stateFor(table.name) },
-                        onFailure = {
-                            if (all) failed += OntologyRegistry.displayName(table.name)
-                            else errorMessage = it.message ?: "Couldn't import ${OntologyRegistry.displayName(table.name)}."
-                        }
-                    )
-                    processedTables++
-                }
-                if (failed.isNotEmpty()) {
-                    errorMessage = "Couldn't import: ${failed.joinToString(", ")}"
-                }
-            } finally {
-                importProgress.value = null
-                importingTypeKey = null
-                isImportingAll = false
-            }
+            bundleStore.downloadRequests(pending).fold(
+                onSuccess = { requests ->
+                    batch += pending.map { it.name }
+                    requests.forEach { request ->
+                        reportedFailures.remove(request.key)
+                        downloadQueue.enqueue(request)
+                    }
+                    importingTypeKey = pending.first().name
+                    isImportingAll = all && pending.size > 1
+                    totalTables = batch.size
+                },
+                onFailure = { errorMessage = it.message ?: "Couldn't start the download." }
+            )
         }
     }
 

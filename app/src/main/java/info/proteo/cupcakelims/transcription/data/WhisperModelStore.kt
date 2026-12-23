@@ -2,10 +2,11 @@ package info.proteo.cupcakelims.transcription.data
 
 import android.content.Context
 import dagger.hilt.android.qualifiers.ApplicationContext
+import info.proteo.cupcakelims.downloads.DownloadKind
+import info.proteo.cupcakelims.downloads.DownloadRequest
+import info.proteo.cupcakelims.downloads.DownloadVerificationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import okhttp3.OkHttpClient
-import okhttp3.Request
 import java.io.File
 import java.io.IOException
 import javax.inject.Inject
@@ -24,8 +25,7 @@ data class WhisperModelVariant(
 
 @Singleton
 class WhisperModelStore @Inject constructor(
-    @ApplicationContext private val context: Context,
-    private val okHttpClient: OkHttpClient
+    @ApplicationContext private val context: Context
 ) {
     val variants: List<WhisperModelVariant> = listOf(
         WhisperModelVariant("tiny.en", "Tiny (English)", 77_700_000, multilingual = false),
@@ -48,51 +48,40 @@ class WhisperModelStore @Inject constructor(
 
     fun downloadedVariants(): List<WhisperModelVariant> = variants.filter { isDownloaded(it) }
 
+    fun variantsFor(languageCode: String): List<WhisperModelVariant> {
+        val english = languageCode.substringBefore('-').equals("en", ignoreCase = true)
+        return variants.filter { it.multilingual || english }
+    }
+
     fun firstDownloadedFor(languageCode: String): WhisperModelVariant? {
         val english = languageCode.substringBefore('-').equals("en", ignoreCase = true)
         val downloaded = downloadedVariants()
         return downloaded.firstOrNull { it.multilingual || english }
     }
 
-    suspend fun download(
-        variant: WhisperModelVariant,
-        onProgress: (Float) -> Unit
-    ): Result<File> = withContext(Dispatchers.IO) {
+    fun downloadRequest(variant: WhisperModelVariant) = DownloadRequest(
+        key = "whisper:${variant.id}",
+        kind = DownloadKind.WHISPER_MODEL,
+        label = "Whisper ${variant.label}",
+        url = variant.downloadUrl,
+        target = variant.id,
+        expectedBytes = variant.approximateBytes
+    )
+
+    suspend fun install(variantId: String, downloaded: File) = withContext(Dispatchers.IO) {
+        val variant = variants.firstOrNull { it.id == variantId }
+            ?: throw DownloadVerificationException("Unknown Whisper model $variantId")
+        if (downloaded.length() <= MIN_PLAUSIBLE_MODEL_BYTES) {
+            throw DownloadVerificationException("Downloaded file was too small to be a model")
+        }
         val target = fileFor(variant)
-        val partial = File(target.absolutePath + ".part")
-        runCatching {
-            val request = Request.Builder().url(variant.downloadUrl).build()
-            okHttpClient.newCall(request).execute().use { response ->
-                if (!response.isSuccessful) throw IOException("HTTP ${response.code}")
-                val body = response.body ?: throw IOException("Empty response body")
-                val total = body.contentLength().takeIf { it > 0 } ?: variant.approximateBytes
-                partial.outputStream().use { output ->
-                    body.byteStream().use { input ->
-                        val buffer = ByteArray(DOWNLOAD_BUFFER_BYTES)
-                        var copied = 0L
-                        while (true) {
-                            val read = input.read(buffer)
-                            if (read < 0) break
-                            output.write(buffer, 0, read)
-                            copied += read
-                            onProgress((copied.toFloat() / total).coerceIn(0f, 1f))
-                        }
-                    }
-                }
-            }
-            if (partial.length() <= MIN_PLAUSIBLE_MODEL_BYTES) {
-                throw IOException("Downloaded file was too small to be a model")
-            }
-            if (target.exists()) target.delete()
-            if (!partial.renameTo(target)) throw IOException("Could not finalize the downloaded model")
-            target
-        }.onFailure { partial.delete() }
+        if (target.exists()) target.delete()
+        if (!downloaded.renameTo(target)) throw IOException("Could not finalize the downloaded model")
     }
 
     fun delete(variant: WhisperModelVariant): Boolean = fileFor(variant).delete()
 
     private companion object {
         const val MIN_PLAUSIBLE_MODEL_BYTES = 1_000_000L
-        const val DOWNLOAD_BUFFER_BYTES = 64 * 1024
     }
 }

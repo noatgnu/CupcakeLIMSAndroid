@@ -5,10 +5,20 @@ object WhisperNative {
     @Volatile
     private var loaded = false
 
+    @Volatile
+    var loadedLibrary: String? = null
+        private set
+
     @Synchronized
     fun ensureLoaded(): Boolean {
         if (loaded) return true
-        loaded = runCatching { System.loadLibrary("cupcake_whisper") }.isSuccess
+        val candidates = if (ArmCpuFeatures.supportsDotProdAndFp16()) {
+            listOf("cupcake_whisper_v82", "cupcake_whisper")
+        } else {
+            listOf("cupcake_whisper")
+        }
+        loadedLibrary = candidates.firstOrNull { name -> runCatching { System.loadLibrary(name) }.isSuccess }
+        loaded = loadedLibrary != null
         return loaded
     }
 

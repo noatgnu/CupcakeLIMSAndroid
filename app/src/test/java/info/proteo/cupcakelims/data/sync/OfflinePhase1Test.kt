@@ -302,7 +302,8 @@ class OfflinePhase1Test {
             pendingAnnotationFileStorage = mockk<PendingAnnotationFileStorage>(relaxed = true),
             okHttpClient = OkHttpClient(),
             timerAlertScheduler = mockk<LocalTimerAlertScheduler>(relaxed = true),
-            benchChecklistStore = mockk(relaxed = true)
+            benchChecklistStore = mockk(relaxed = true),
+            transcriptionQueue = mockk(relaxed = true)
         )
 
         sessions["sess-1"] = SessionEntity(clientId = "sess-1", serverId = 100L, createdAt = 0L)
@@ -418,7 +419,8 @@ class OfflinePhase1Test {
             pendingAnnotationFileStorage = mockk<PendingAnnotationFileStorage>(relaxed = true),
             okHttpClient = OkHttpClient(),
             timerAlertScheduler = mockk<LocalTimerAlertScheduler>(relaxed = true),
-            benchChecklistStore = mockk(relaxed = true)
+            benchChecklistStore = mockk(relaxed = true),
+            transcriptionQueue = mockk(relaxed = true)
         )
 
         sessions["sess-1"] = SessionEntity(clientId = "sess-1", serverId = null, createdAt = 0L)

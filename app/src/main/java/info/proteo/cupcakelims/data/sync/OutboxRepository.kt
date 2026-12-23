@@ -143,7 +143,9 @@ class OutboxRepository @Inject constructor(
             OutboxOperationType.CREATE_TEXT_ANNOTATION, OutboxOperationType.CREATE_FILE_ANNOTATION ->
                 "SELECT sessionClientId, stepClientId FROM step_annotations WHERE clientId = ?"
             OutboxOperationType.CREATE_SESSION_TEXT_ANNOTATION -> "SELECT sessionClientId FROM step_annotations WHERE clientId = ?"
-            OutboxOperationType.SET_SESSION_ANNOTATION_METADATA_VALUE -> "SELECT clientId FROM step_annotations WHERE clientId = ?"
+            OutboxOperationType.SET_SESSION_ANNOTATION_METADATA_VALUE,
+            OutboxOperationType.UPDATE_ANNOTATION_TRANSCRIPTION,
+            OutboxOperationType.REQUEST_SERVER_TRANSCRIPTION -> "SELECT clientId FROM step_annotations WHERE clientId = ?"
             OutboxOperationType.SYNC_TIME_KEEPER_ACTION -> "SELECT sessionClientId, stepClientId FROM time_keepers WHERE clientId = ?"
             OutboxOperationType.CREATE_SESSION -> "SELECT protocolClientIds FROM sessions WHERE clientId = ?"
             OutboxOperationType.CREATE_TRANSCRIPTION_TERM ->

@@ -42,8 +42,10 @@ import info.proteo.cupcakelims.wear.WearBenchSyncManager
 import info.proteo.cupcakelims.core.storage.TranscriptionStore
 import info.proteo.cupcakelims.transcription.data.OnDeviceTranslator
 import info.proteo.cupcakelims.transcription.data.TranscriptionCoordinator
-import info.proteo.cupcakelims.transcription.data.TranscriptionOutcome
-import info.proteo.cupcakelims.transcription.data.UNPRIMED_FALLBACK_NOTE
+import info.proteo.cupcakelims.transcription.data.SERVER_FALLBACK_MESSAGE
+import info.proteo.cupcakelims.transcription.queue.TranscriptionJobEntity
+import info.proteo.cupcakelims.transcription.queue.TranscriptionJobRequest
+import info.proteo.cupcakelims.transcription.queue.TranscriptionQueue
 import java.io.File
 import info.proteo.cupcakelims.storage.data.ReagentSuggestion
 import info.proteo.cupcakelims.session.data.StepAnnotationEntity
@@ -79,6 +81,7 @@ class SessionDetailViewModel @AssistedInject constructor(
     private val wearBenchSyncManager: WearBenchSyncManager,
     private val backupReplayRepository: BackupReplayRepository,
     private val benchChecklistStore: BenchChecklistStore,
+    private val transcriptionQueue: TranscriptionQueue,
     appearanceStore: AppearanceStore
 ) : ViewModel() {
 
@@ -166,6 +169,11 @@ class SessionDetailViewModel @AssistedInject constructor(
     val stepAnnotations: StateFlow<Map<String, List<StepAnnotationEntity>>> = activeContext
         .flatMapLatest { ctx -> sessionRepository.observeStepAnnotations(ctx.instanceIdOrNull(), clientId) }
         .map { list -> list.groupBy { it.stepClientId } }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())
+
+    val transcriptionJobs: StateFlow<Map<String, TranscriptionJobEntity>> = activeContext
+        .flatMapLatest { ctx -> transcriptionQueue.observe(ctx.instanceIdOrNull()) }
+        .map { jobs -> jobs.associateBy { it.annotationClientId } }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())
 
     val annotationAuthors: StateFlow<Map<String, String>> = activeContext
@@ -521,26 +529,19 @@ class SessionDetailViewModel @AssistedInject constructor(
                     retranscribeNotice = "Couldn't download the recording to transcribe it."
                     return@launch
                 }
-                val outcome = transcriptionCoordinator.transcribe(
-                    target,
+                val snapshot = transcriptionCoordinator.snapshot(
                     protocolVocabulary(annotation.stepClientId),
-                    clipDuration = 0.0,
-                    termContext = dictationTermContext()
+                    dictationTermContext()
                 )
-                when (outcome) {
-                    is TranscriptionOutcome.DeferredToServer -> retranscribeNotice = outcome.reason
-                    is TranscriptionOutcome.OnDevice -> {
-                        val result = sessionRepository.updateTranscription(
-                            instanceId, annotation.clientId, outcome.webVtt
-                        )
-                        retranscribeNotice = result.fold(
-                            onSuccess = {
-                                if (outcome.usedUnprimedFallback) UNPRIMED_FALLBACK_NOTE else "Transcript updated."
-                            },
-                            onFailure = { error -> (error as? ApiError)?.userFacingMessage ?: error.message }
-                        )
-                    }
+                if (snapshot == null) {
+                    retranscribeNotice = SERVER_FALLBACK_MESSAGE
+                    return@launch
                 }
+                transcriptionQueue.enqueue(
+                    instanceId, annotation.clientId, target,
+                    TranscriptionJobRequest(snapshot, translateToEnglish = false, clipDurationSeconds = 0.0)
+                )
+                retranscribeNotice = "Transcribing on this device. The transcript appears when it is ready."
             } finally {
                 target.delete()
                 retranscribingClientId = null
@@ -584,8 +585,14 @@ class SessionDetailViewModel @AssistedInject constructor(
     var audioDialogStepClientId by mutableStateOf<String?>(null)
         private set
 
+    var audioTranscribesOnDevice by mutableStateOf(false)
+        private set
+
     fun openAudioDialog(stepClientId: String) {
         audioDialogStepClientId = stepClientId
+        viewModelScope.launch {
+            audioTranscribesOnDevice = transcriptionCoordinator.supportsSelectedLanguageOnDevice()
+        }
     }
 
     fun dismissAudioDialog() {
@@ -597,9 +604,6 @@ class SessionDetailViewModel @AssistedInject constructor(
 
     suspend fun translateToEnglish(text: String, sourceLanguageCode: String): Result<String> =
         onDeviceTranslator.translateToEnglish(text, sourceLanguageCode)
-
-    suspend fun transcribeRecording(file: java.io.File, clipDuration: Double): TranscriptionOutcome =
-        transcriptionCoordinator.transcribe(file, protocolVocabulary(audioDialogStepClientId), clipDuration, dictationTermContext())
 
     private fun dictationTermContext(): DictationTermContext {
         val protocols = protocolsWithSections.value.map { it.protocol }
@@ -631,21 +635,26 @@ class SessionDetailViewModel @AssistedInject constructor(
         )
     }
 
-    fun saveAudioAnnotation(
-        stepClientId: String,
-        audioBytes: ByteArray,
-        transcriptionWebVtt: String?,
-        languageCode: String? = null,
-        translationWebVtt: String? = null
-    ) {
+    fun saveAudioAnnotation(stepClientId: String, audioFile: File, clipDuration: Double, translateToEnglish: Boolean) {
+        audioDialogStepClientId = null
         viewModelScope.launch {
-            isSavingPhoto = true
             val instanceId = activeContext.value.instanceIdOrNull()
-            val result = sessionRepository.createAudioAnnotation(
-                instanceId, clientId, stepClientId, audioBytes, transcriptionWebVtt, languageCode, translationWebVtt
-            )
-            isSavingPhoto = false
-            audioDialogStepClientId = null
+            val snapshot = transcriptionCoordinator.snapshot(protocolVocabulary(stepClientId), dictationTermContext())
+            val result = try {
+                sessionRepository.createAudioAnnotation(
+                    instanceId, clientId, stepClientId, audioFile.readBytes(),
+                    onPersisted = { annotationClientId ->
+                        if (snapshot != null) {
+                            transcriptionQueue.enqueue(
+                                instanceId, annotationClientId, audioFile,
+                                TranscriptionJobRequest(snapshot, translateToEnglish, clipDuration)
+                            )
+                        }
+                    }
+                )
+            } finally {
+                audioFile.delete()
+            }
             result.fold(
                 onSuccess = {
                     val sessionServerId = session.value?.serverId
@@ -653,6 +662,16 @@ class SessionDetailViewModel @AssistedInject constructor(
                 },
                 onFailure = { error -> errorMessage = (error as? ApiError)?.userFacingMessage ?: error.message }
             )
+        }
+    }
+
+    fun cancelDeviceTranscription(annotation: StepAnnotationEntity) {
+        viewModelScope.launch {
+            val instanceId = activeContext.value.instanceIdOrNull()
+            if (transcriptionQueue.remove(instanceId, annotation.clientId)) {
+                sessionRepository.requestServerTranscription(instanceId, annotation.clientId)
+                    .onFailure { error -> errorMessage = (error as? ApiError)?.userFacingMessage ?: error.message }
+            }
         }
     }
 

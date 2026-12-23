@@ -41,6 +41,20 @@ internal val transcriptionTermsMigration = object : Migration(27, 28) {
     }
 }
 
+internal val transcriptionJobsMigration = object : Migration(28, 29) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS `transcription_jobs` (`annotationClientId` TEXT NOT NULL, `audioFileName` TEXT NOT NULL, " +
+                "`languageCode` TEXT NOT NULL, `engineKind` TEXT NOT NULL, `vocabularyJson` TEXT NOT NULL, " +
+                "`spokenFormsJson` TEXT NOT NULL, `translateToEnglish` INTEGER NOT NULL, `clipDurationSeconds` REAL NOT NULL, " +
+                "`state` TEXT NOT NULL, `attempts` INTEGER NOT NULL, `lastError` TEXT, `createdAt` INTEGER NOT NULL, " +
+                "PRIMARY KEY(`annotationClientId`))"
+        )
+        db.execSQL("ALTER TABLE step_annotations ADD COLUMN transcriptionLanguage TEXT")
+        db.execSQL("ALTER TABLE step_annotations ADD COLUMN translation TEXT")
+    }
+}
+
 internal val notebookMigrations = arrayOf(
     migration(6, 7,
         "ALTER TABLE jobs ADD COLUMN labGroupId INTEGER",
@@ -78,7 +92,8 @@ internal val notebookMigrations = arrayOf(
     projectMembershipMigration,
     jobProjectClientIdMigration,
     recordAuthorsMigration,
-    transcriptionTermsMigration
+    transcriptionTermsMigration,
+    transcriptionJobsMigration
 )
 
 private fun migration(from: Int, to: Int, vararg statements: String): Migration = object : Migration(from, to) {

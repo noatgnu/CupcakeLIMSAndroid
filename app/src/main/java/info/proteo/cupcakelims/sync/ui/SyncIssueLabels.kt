@@ -29,6 +29,8 @@ internal fun operationLabel(operationType: String): String =
         OutboxOperationType.CREATE_TRANSCRIPTION_TERM -> "Add dictation term"
         OutboxOperationType.UPDATE_TRANSCRIPTION_TERM -> "Edit dictation term"
         OutboxOperationType.DELETE_TRANSCRIPTION_TERM -> "Remove dictation term"
+        OutboxOperationType.UPDATE_ANNOTATION_TRANSCRIPTION -> "Save transcript"
+        OutboxOperationType.REQUEST_SERVER_TRANSCRIPTION -> "Request server transcription"
         null -> "Pending change"
     }
 

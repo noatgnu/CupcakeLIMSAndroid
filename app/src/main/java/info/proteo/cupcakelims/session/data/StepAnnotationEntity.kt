@@ -33,7 +33,9 @@ data class StepAnnotationEntity(
     val transcription: String? = null,
     val scratched: Boolean = false,
     val order: Int = 0,
-    val createdAt: Long
+    val createdAt: Long,
+    val transcriptionLanguage: String? = null,
+    val translation: String? = null
 )
 
 @Dao
@@ -67,6 +69,12 @@ interface StepAnnotationDao {
 
     @Upsert
     suspend fun upsert(entity: StepAnnotationEntity)
+
+    @Query("UPDATE step_annotations SET transcription = :transcription, transcriptionLanguage = :language, translation = :translation WHERE clientId = :clientId")
+    suspend fun setTranscription(clientId: String, transcription: String?, language: String?, translation: String?)
+
+    @Query("UPDATE step_annotations SET serverId = :serverId, pendingFileName = NULL WHERE clientId = :clientId")
+    suspend fun markUploaded(clientId: String, serverId: Long)
 
     @Query("DELETE FROM step_annotations WHERE clientId IN (:clientIds)")
     suspend fun deleteByClientIds(clientIds: List<String>)

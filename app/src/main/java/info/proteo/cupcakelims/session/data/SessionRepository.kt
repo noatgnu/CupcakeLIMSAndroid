@@ -18,6 +18,8 @@ import info.proteo.cupcakelims.data.sync.SyncDependencyException
 import info.proteo.cupcakelims.instrument.data.CreateBookingRequest
 import info.proteo.cupcakelims.protocol.data.ProtocolEntity
 import info.proteo.cupcakelims.protocol.data.ProtocolRepository
+import info.proteo.cupcakelims.transcription.queue.TranscriptionQueue
+import androidx.room.withTransaction
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
@@ -46,7 +48,8 @@ class SessionRepository @Inject constructor(
     private val pendingAnnotationFileStorage: PendingAnnotationFileStorage,
     private val okHttpClient: OkHttpClient,
     private val timerAlertScheduler: LocalTimerAlertScheduler,
-    private val benchChecklistStore: BenchChecklistStore
+    private val benchChecklistStore: BenchChecklistStore,
+    private val transcriptionQueue: TranscriptionQueue
 ) {
     private fun sessionDao(instanceId: String?) = databaseProvider.databaseFor(instanceId).sessionDao()
     private fun protocolDao(instanceId: String?) = databaseProvider.databaseFor(instanceId).protocolDao()
@@ -374,6 +377,7 @@ class SessionRepository @Inject constructor(
         val baseUrl = resolveBaseUrl(instanceId) ?: return
         val auth = authHeader(instanceId) ?: return
         val api = apiClientProvider.sessionApi(baseUrl)
+        val syncedBeforeFetch = stepAnnotationDao(instanceId).allSyncedForSession(sessionClientId)
 
         val allAnnotations = mutableListOf<StepAnnotationDto>()
         var page = api.listStepAnnotationsForSession(auth, sessionServerId)
@@ -384,31 +388,36 @@ class SessionRepository @Inject constructor(
             allAnnotations += page.results
         }
 
-        val dao = stepAnnotationDao(instanceId)
+        val database = databaseProvider.databaseFor(instanceId)
+        val dao = database.stepAnnotationDao()
         val authors = recordAuthorDao(instanceId)
         val seenServerIds = mutableSetOf<Long>()
         for (dto in allAnnotations) {
             val stepClientId = protocolRepository.getStepByServerId(instanceId, dto.step)?.clientId ?: continue
             seenServerIds += dto.id
             authors.record(RecordAuthorKind.StepAnnotation, dto.id, dto.annotationOwner, dto.annotationOwnerUsername)
-            val existing = dao.getByServerId(dto.id)
-            dao.upsert(
-                StepAnnotationEntity(
-                    clientId = existing?.clientId ?: UUID.randomUUID().toString(),
-                    serverId = dto.id,
-                    sessionClientId = sessionClientId,
-                    stepClientId = stepClientId,
-                    annotationText = dto.annotationText.orEmpty(),
-                    annotationType = dto.annotationType,
-                    fileUrl = dto.fileUrl,
-                    transcription = dto.transcription,
-                    scratched = dto.scratched,
-                    order = dto.order,
-                    createdAt = existing?.createdAt ?: System.currentTimeMillis()
+            database.withTransaction {
+                val existing = dao.getByServerId(dto.id)
+                dao.upsert(
+                    StepAnnotationEntity(
+                        clientId = existing?.clientId ?: UUID.randomUUID().toString(),
+                        serverId = dto.id,
+                        sessionClientId = sessionClientId,
+                        stepClientId = stepClientId,
+                        annotationText = dto.annotationText.orEmpty(),
+                        annotationType = dto.annotationType,
+                        fileUrl = dto.fileUrl,
+                        transcription = dto.transcription ?: existing?.transcription,
+                        transcriptionLanguage = dto.language ?: existing?.transcriptionLanguage,
+                        translation = dto.translation ?: existing?.translation,
+                        scratched = dto.scratched,
+                        order = dto.order,
+                        createdAt = existing?.createdAt ?: System.currentTimeMillis()
+                    )
                 )
-            )
+            }
         }
-        val stale = dao.allSyncedForSession(sessionClientId).filter { it.serverId !in seenServerIds }
+        val stale = syncedBeforeFetch.filter { it.serverId !in seenServerIds }
         if (stale.isNotEmpty()) dao.deleteByClientIds(stale.map { it.clientId })
     }
 
@@ -451,7 +460,9 @@ class SessionRepository @Inject constructor(
             stepId = textPart(stepServerId.toString()),
             annotationType = textPart(entity.annotationType),
             autoTranscribe = textPart(
-                if (entity.annotationType == "audio" && entity.transcription == null) "true" else "false"
+                if (entity.annotationType == "audio" && entity.transcription == null &&
+                    !transcriptionQueue.hasPendingJob(instanceId, entity.clientId)
+                ) "true" else "false"
             ),
             sha256 = textPart(sha256Hex(bytes)),
             filename = textPart(fileName),
@@ -464,7 +475,7 @@ class SessionRepository @Inject constructor(
         sessionClientId: String,
         stepClientId: String,
         imageBytes: ByteArray
-    ): Result<Unit> = createFileAnnotation(instanceId, sessionClientId, stepClientId, imageBytes, "jpg", "image")
+    ): Result<Unit> = createFileAnnotation(instanceId, sessionClientId, stepClientId, imageBytes, "jpg", "image").map { }
 
     suspend fun createVideoAnnotation(
         instanceId: String?,
@@ -478,14 +489,14 @@ class SessionRepository @Inject constructor(
     ): Result<Unit> = createFileAnnotation(
         instanceId, sessionClientId, stepClientId, videoBytes, fileExtension, "video",
         transcription, languageCode, translation
-    )
+    ).map { }
 
     suspend fun createSketchAnnotation(
         instanceId: String?,
         sessionClientId: String,
         stepClientId: String,
         sketchJsonBytes: ByteArray
-    ): Result<Unit> = createFileAnnotation(instanceId, sessionClientId, stepClientId, sketchJsonBytes, "json", "sketch")
+    ): Result<Unit> = createFileAnnotation(instanceId, sessionClientId, stepClientId, sketchJsonBytes, "json", "sketch").map { }
 
     suspend fun createAudioAnnotation(
         instanceId: String?,
@@ -494,10 +505,11 @@ class SessionRepository @Inject constructor(
         audioBytes: ByteArray,
         transcription: String? = null,
         languageCode: String? = null,
-        translation: String? = null
-    ): Result<Unit> = createFileAnnotation(
+        translation: String? = null,
+        onPersisted: suspend (String) -> Unit = {}
+    ): Result<String> = createFileAnnotation(
         instanceId, sessionClientId, stepClientId, audioBytes, "m4a", "audio",
-        transcription, languageCode, translation
+        transcription, languageCode, translation, onPersisted
     )
 
     suspend fun fetchSketchData(fileUrl: String): Result<String> = withContext(Dispatchers.IO) {
@@ -725,8 +737,9 @@ class SessionRepository @Inject constructor(
         annotationType: String,
         transcription: String? = null,
         languageCode: String? = null,
-        translation: String? = null
-    ): Result<Unit> {
+        translation: String? = null,
+        onPersisted: suspend (String) -> Unit = {}
+    ): Result<String> {
         val clientId = UUID.randomUUID().toString()
         val contextKey = PendingAnnotationFileStorage.contextKey(instanceId)
         val fileName = pendingAnnotationFileStorage.persist(fileBytes, clientId, fileExtension, contextKey)
@@ -738,9 +751,12 @@ class SessionRepository @Inject constructor(
             annotationType = annotationType,
             pendingFileName = fileName,
             transcription = transcription,
+            transcriptionLanguage = transcription?.let { languageCode },
+            translation = transcription?.let { translation },
             createdAt = System.currentTimeMillis()
         )
         stepAnnotationDao(instanceId).upsert(entity)
+        onPersisted(clientId)
 
         val session = sessionDao(instanceId).getByClientId(sessionClientId)
         val step = protocolRepository.getStep(instanceId, stepClientId)
@@ -748,7 +764,7 @@ class SessionRepository @Inject constructor(
         val stepServerId = step?.serverId
         if (sessionServerId == null || stepServerId == null) {
             outboxRepository.enqueue(instanceId, OutboxOperationType.CREATE_FILE_ANNOTATION, entity.clientId)
-            return Result.success(Unit)
+            return Result.success(clientId)
         }
 
         val baseUrl = resolveBaseUrl(instanceId)
@@ -769,16 +785,13 @@ class SessionRepository @Inject constructor(
                     contextKey,
                     !RestoredNotebookSummary.isRestoredKey(instanceId) && !TutorialNotebook.isTutorialKey(instanceId)
                 )
-                stepAnnotationDao(instanceId).upsert(entity.copy(serverId = stepAnnotationId, pendingFileName = null))
-                if (transcription != null) {
-                    updateTranscription(instanceId, clientId, transcription, languageCode, translation)
-                }
-                Result.success(Unit)
+                markUploaded(instanceId, clientId, stepAnnotationId)
+                Result.success(clientId)
             },
             onFailure = { error ->
                 if (error is ApiError.Transport) {
                     outboxRepository.enqueue(instanceId, OutboxOperationType.CREATE_FILE_ANNOTATION, entity.clientId)
-                    Result.success(Unit)
+                    Result.success(clientId)
                 } else {
                     Result.failure(error)
                 }
@@ -809,10 +822,23 @@ class SessionRepository @Inject constructor(
                 !RestoredNotebookSummary.isRestoredKey(instanceId) && !TutorialNotebook.isTutorialKey(instanceId)
             )
         }
-        stepAnnotationDao(instanceId).upsert(entity.copy(serverId = stepAnnotationId, pendingFileName = null))
-        val existingTranscription = entity.transcription
+        markUploaded(instanceId, entity.clientId, stepAnnotationId)
+    }
+
+    private suspend fun markUploaded(instanceId: String?, clientId: String, stepAnnotationId: Long) {
+        val database = databaseProvider.databaseFor(instanceId)
+        database.withTransaction {
+            val dao = database.stepAnnotationDao()
+            val duplicate = dao.getByServerId(stepAnnotationId)
+            if (duplicate != null && duplicate.clientId != clientId) dao.deleteByClientIds(listOf(duplicate.clientId))
+            dao.markUploaded(clientId, stepAnnotationId)
+        }
+        val current = stepAnnotationDao(instanceId).getByClientId(clientId) ?: return
+        val existingTranscription = current.transcription
         if (!existingTranscription.isNullOrBlank()) {
-            updateTranscription(instanceId, entity.clientId, existingTranscription)
+            updateTranscription(
+                instanceId, clientId, existingTranscription, current.transcriptionLanguage, current.translation
+            )
         }
     }
 
@@ -847,36 +873,91 @@ class SessionRepository @Inject constructor(
     ): Result<Unit> {
         val entity = stepAnnotationDao(instanceId).getByClientId(clientId)
             ?: return Result.failure(IllegalStateException("Annotation not found"))
-        val serverId = entity.serverId
-            ?: return Result.failure(IllegalStateException("Annotation must be synced online before editing captions"))
-        val baseUrl = resolveBaseUrl(instanceId)
-        val auth = authHeader(instanceId)
-        if (baseUrl == null || auth == null) return Result.failure(ApiError.Transport(IOException("Not signed in")))
+        val updated = entity.copy(
+            transcription = transcription,
+            transcriptionLanguage = languageCode ?: entity.transcriptionLanguage,
+            translation = translation ?: entity.translation
+        )
+        stepAnnotationDao(instanceId).setTranscription(
+            clientId, updated.transcription, updated.transcriptionLanguage, updated.translation
+        )
+        val serverId = stepAnnotationDao(instanceId).getByClientId(clientId)?.serverId ?: return Result.success(Unit)
+        val result = runCatching { pushTranscription(instanceId, serverId, updated) }
+        return result.fold(
+            onSuccess = { Result.success(Unit) },
+            onFailure = { error ->
+                if (error is ApiError.Transport || error is SyncDependencyException) {
+                    outboxRepository.enqueue(instanceId, OutboxOperationType.UPDATE_ANNOTATION_TRANSCRIPTION, clientId)
+                    Result.success(Unit)
+                } else {
+                    Result.failure(error)
+                }
+            }
+        )
+    }
 
-        val result = safeApiCall {
-            apiClientProvider.sessionApi(baseUrl)
-                .updateStepAnnotation(
-                    auth,
-                    serverId,
-                    UpdateStepAnnotationRequest(
-                        AnnotationDataPayload(
-                            transcription = transcription,
-                            language = languageCode,
-                            translation = translation
-                        )
+    suspend fun syncAnnotationTranscription(instanceId: String?, clientId: String) {
+        val entity = stepAnnotationDao(instanceId).getByClientId(clientId) ?: return
+        val serverId = entity.serverId ?: throw SyncDependencyException()
+        if (entity.transcription.isNullOrBlank()) return
+        pushTranscription(instanceId, serverId, entity)
+    }
+
+    private suspend fun pushTranscription(instanceId: String?, serverId: Long, entity: StepAnnotationEntity) {
+        val baseUrl = resolveBaseUrl(instanceId) ?: throw SyncDependencyException("No server configured")
+        val auth = authHeader(instanceId) ?: throw SyncDependencyException("Not signed in")
+        safeApiCall {
+            apiClientProvider.sessionApi(baseUrl).updateStepAnnotation(
+                auth,
+                serverId,
+                UpdateStepAnnotationRequest(
+                    AnnotationDataPayload(
+                        transcription = entity.transcription,
+                        language = entity.transcriptionLanguage,
+                        translation = entity.translation
                     )
                 )
-        }
+            )
+        }.getOrThrow()
+    }
+
+    suspend fun requestServerTranscription(instanceId: String?, clientId: String): Result<Unit> {
+        val entity = stepAnnotationDao(instanceId).getByClientId(clientId)
+            ?: return Result.success(Unit)
+        if (!entity.transcription.isNullOrBlank()) return Result.success(Unit)
+        val serverId = entity.serverId ?: return Result.success(Unit)
+        val result = runCatching { pushServerTranscriptionRequest(instanceId, serverId) }
         return result.fold(
-            onSuccess = { stepAnnotationDao(instanceId).upsert(entity.copy(transcription = transcription)); Result.success(Unit) },
-            onFailure = { Result.failure(it) }
+            onSuccess = { Result.success(Unit) },
+            onFailure = { error ->
+                if (error is ApiError.Transport || error is SyncDependencyException) {
+                    outboxRepository.enqueue(instanceId, OutboxOperationType.REQUEST_SERVER_TRANSCRIPTION, clientId)
+                    Result.success(Unit)
+                } else {
+                    Result.failure(error)
+                }
+            }
         )
+    }
+
+    suspend fun syncServerTranscriptionRequest(instanceId: String?, clientId: String) {
+        val entity = stepAnnotationDao(instanceId).getByClientId(clientId) ?: return
+        val serverId = entity.serverId ?: throw SyncDependencyException()
+        if (!entity.transcription.isNullOrBlank()) return
+        pushServerTranscriptionRequest(instanceId, serverId)
+    }
+
+    private suspend fun pushServerTranscriptionRequest(instanceId: String?, serverId: Long) {
+        val baseUrl = resolveBaseUrl(instanceId) ?: throw SyncDependencyException("No server configured")
+        val auth = authHeader(instanceId) ?: throw SyncDependencyException("Not signed in")
+        safeApiCall { apiClientProvider.sessionApi(baseUrl).requestStepAnnotationTranscription(auth, serverId) }.getOrThrow()
     }
 
     suspend fun deleteStepAnnotation(instanceId: String?, clientId: String): Result<Unit> {
         val entity = stepAnnotationDao(instanceId).getByClientId(clientId)
             ?: return Result.failure(IllegalStateException("Annotation not found"))
         val serverId = entity.serverId
+        transcriptionQueue.remove(instanceId, clientId)
         if (serverId == null) {
             stepAnnotationDao(instanceId).deleteByClientIds(listOf(clientId))
             outboxRepository.cancelPendingFor(instanceId, clientId)

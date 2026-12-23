@@ -86,6 +86,9 @@ class SessionDetailViewModelTest {
             benchChecklistStore = mockk<BenchChecklistStore>(relaxed = true) {
                 every { observeSession(any(), "sess-1") } returns flowOf(BenchSessionChecklistProgress())
             },
+            transcriptionQueue = mockk<info.proteo.cupcakelims.transcription.queue.TranscriptionQueue>(relaxed = true) {
+                every { observe(any()) } returns flowOf(emptyList())
+            },
             appearanceStore = mockk<AppearanceStore>(relaxed = true)
         )
         advanceUntilIdle()

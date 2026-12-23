@@ -130,6 +130,12 @@ interface SessionApi {
         @Body body: UpdateStepAnnotationRequest
     ): StepAnnotationDto
 
+    @POST("step-annotations/{id}/retrigger_transcription/")
+    suspend fun requestStepAnnotationTranscription(
+        @Header("Authorization") authorization: String,
+        @Path("id") id: Long
+    )
+
     @DELETE("step-annotations/{id}/")
     suspend fun deleteStepAnnotation(
         @Header("Authorization") authorization: String,

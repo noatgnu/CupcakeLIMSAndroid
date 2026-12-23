@@ -1,6 +1,8 @@
 package info.proteo.cupcakelims.transcription.data
 
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.nio.ByteBuffer
@@ -16,6 +18,39 @@ class WhisperCppTranscriptionEngine @Inject constructor(
 ) : TranscriptionEngine {
 
     override val kind: TranscriptionEngineKind = TranscriptionEngineKind.WHISPER
+
+    private val contextLock = Mutex()
+    private var retainCount = 0
+    private var cachedModelPath: String? = null
+    private var cachedContextPtr: Long = 0L
+
+    suspend fun <T> withModelRetained(block: suspend () -> T): T {
+        contextLock.withLock { retainCount += 1 }
+        try {
+            return block()
+        } finally {
+            contextLock.withLock {
+                retainCount -= 1
+                if (retainCount == 0) freeCachedContext()
+            }
+        }
+    }
+
+    private fun freeCachedContext() {
+        if (cachedContextPtr != 0L) WhisperNative.freeContext(cachedContextPtr)
+        cachedContextPtr = 0L
+        cachedModelPath = null
+    }
+
+    private fun contextFor(modelPath: String): Long {
+        if (cachedContextPtr != 0L && cachedModelPath == modelPath) return cachedContextPtr
+        freeCachedContext()
+        val contextPtr = WhisperNative.initContext(modelPath)
+        if (contextPtr == 0L) throw TranscriptionError.Failed("Could not load the Whisper model.")
+        cachedContextPtr = contextPtr
+        cachedModelPath = modelPath
+        return contextPtr
+    }
 
     override suspend fun supportsOnDeviceRecognition(languageCode: String): Boolean =
         WhisperNative.ensureLoaded() && modelStore.firstDownloadedFor(languageCode) != null
@@ -35,44 +70,44 @@ class WhisperCppTranscriptionEngine @Inject constructor(
         val samples = toMono16kFloat(pcm)
         if (samples.isEmpty()) throw TranscriptionError.Failed("The recording had no audio samples.")
 
-        val contextPtr = WhisperNative.initContext(modelFile.absolutePath)
-        if (contextPtr == 0L) throw TranscriptionError.Failed("Could not load the Whisper model.")
-
-        try {
-            val whisperLanguage = languageCode.substringBefore('-').lowercase()
-            val prompt = TranscriptionHints.whisperPrompt(vocabulary, MAX_PROMPT_CHARACTERS)
-            val status = WhisperNative.transcribe(
-                contextPtr,
-                samples,
-                if (variant.multilingual) whisperLanguage else "en",
-                Runtime.getRuntime().availableProcessors().coerceIn(2, 8),
-                prompt
-            )
-            if (status != 0) throw TranscriptionError.Failed("Whisper failed to process the recording.")
-
-            val count = WhisperNative.segmentCount(contextPtr)
-            val segments = (0 until count).mapNotNull { index ->
-                val text = ChineseScript.simplified(WhisperNative.segmentText(contextPtr, index).trim(), languageCode)
-                if (text.isEmpty()) return@mapNotNull null
-                val startMs = WhisperNative.segmentStartMs(contextPtr, index)
-                val endMs = WhisperNative.segmentEndMs(contextPtr, index)
-                TranscriptionSegment(
-                    text = text,
-                    timestamp = startMs / 1000.0,
-                    duration = ((endMs - startMs).coerceAtLeast(0)) / 1000.0
+        contextLock.withLock {
+            val contextPtr = contextFor(modelFile.absolutePath)
+            try {
+                val whisperLanguage = languageCode.substringBefore('-').lowercase()
+                val prompt = TranscriptionHints.whisperPrompt(vocabulary, MAX_PROMPT_CHARACTERS)
+                val status = WhisperNative.transcribe(
+                    contextPtr,
+                    samples,
+                    if (variant.multilingual) whisperLanguage else "en",
+                    Runtime.getRuntime().availableProcessors().coerceIn(2, 8),
+                    prompt
                 )
-            }
-            val text = segments.joinToString(" ") { it.text }.trim()
-            if (text.isEmpty()) throw TranscriptionError.Failed("No speech was recognized.")
+                if (status != 0) throw TranscriptionError.Failed("Whisper failed to process the recording.")
 
-            TranscriptionResult(
-                text = text,
-                languageCode = languageCode,
-                isOnDevice = true,
-                segments = segments
-            )
-        } finally {
-            WhisperNative.freeContext(contextPtr)
+                val count = WhisperNative.segmentCount(contextPtr)
+                val segments = (0 until count).mapNotNull { index ->
+                    val text = ChineseScript.simplified(WhisperNative.segmentText(contextPtr, index).trim(), languageCode)
+                    if (text.isEmpty()) return@mapNotNull null
+                    val startMs = WhisperNative.segmentStartMs(contextPtr, index)
+                    val endMs = WhisperNative.segmentEndMs(contextPtr, index)
+                    TranscriptionSegment(
+                        text = text,
+                        timestamp = startMs / 1000.0,
+                        duration = ((endMs - startMs).coerceAtLeast(0)) / 1000.0
+                    )
+                }
+                val text = segments.joinToString(" ") { it.text }.trim()
+                if (text.isEmpty()) throw TranscriptionError.Failed("No speech was recognized.")
+
+                TranscriptionResult(
+                    text = text,
+                    languageCode = languageCode,
+                    isOnDevice = true,
+                    segments = segments
+                )
+            } finally {
+                if (retainCount == 0) freeCachedContext()
+            }
         }
     }
 

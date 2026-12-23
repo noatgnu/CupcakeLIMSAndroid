@@ -110,6 +110,9 @@ import coil.compose.AsyncImage
 import info.proteo.cupcakelims.session.data.CalculatorHistoryEntry
 import info.proteo.cupcakelims.session.data.MolarityHistoryEntry
 import info.proteo.cupcakelims.session.data.StepAnnotationEntity
+import info.proteo.cupcakelims.transcription.queue.TranscriptionJobEntity
+import info.proteo.cupcakelims.transcription.queue.TranscriptionJobState
+import info.proteo.cupcakelims.transcription.queue.TranscriptionQueueProcessor
 import info.proteo.cupcakelims.bench.data.BenchOCRStreamRecorder
 import info.proteo.cupcakelims.session.data.WebVTTFormatter
 import info.proteo.cupcakelims.tutorial.ui.TutorialScreenEffect
@@ -144,6 +147,7 @@ fun SessionDetailScreen(
     val keepScreenOnEnabled by viewModel.keepScreenOnEnabled.collectAsState()
     val spokenLanguage by viewModel.spokenLanguage.collectAsState()
     val transcribingServerIds by viewModel.transcribingServerIds.collectAsState()
+    val transcriptionJobs by viewModel.transcriptionJobs.collectAsState()
     val timeKeepers by viewModel.timeKeepers.collectAsState()
     val isPinnedToWear by viewModel.isPinnedToWear.collectAsState()
     val checklistProgress by viewModel.checklistProgress.collectAsState()
@@ -514,6 +518,8 @@ fun SessionDetailScreen(
                                     isRetranscribing = viewModel.retranscribingClientId == annotation.clientId,
                                     isServerTranscribing = annotation.serverId != null &&
                                         transcribingServerIds.contains(annotation.serverId),
+                                    deviceTranscriptionJob = transcriptionJobs[annotation.clientId],
+                                    onCancelDeviceTranscription = { viewModel.cancelDeviceTranscription(annotation) },
                                     addedBy = viewModel.addedBy(annotation, annotationAuthors)
                                 )
                             }
@@ -694,12 +700,11 @@ fun SessionDetailScreen(
 
     viewModel.audioDialogStepClientId?.let { stepClientId ->
         AudioRecorderDialog(
-            onSave = { bytes, webVtt, language, translation ->
-                viewModel.saveAudioAnnotation(stepClientId, bytes, webVtt, language, translation)
+            onSave = { file, duration, translate ->
+                viewModel.saveAudioAnnotation(stepClientId, file, duration, translate)
             },
-            onTranscribe = { file, duration -> viewModel.transcribeRecording(file, duration) },
-            onTranslate = { text, language -> viewModel.translateToEnglish(text, language) },
             spokenLanguageCode = spokenLanguage,
+            transcribesOnDevice = viewModel.audioTranscribesOnDevice,
             onDismiss = viewModel::dismissAudioDialog
         )
     }
@@ -767,6 +772,8 @@ private fun StepAnnotationRow(
     onRetranscribe: (StepAnnotationEntity) -> Unit,
     isRetranscribing: Boolean,
     isServerTranscribing: Boolean = false,
+    deviceTranscriptionJob: TranscriptionJobEntity? = null,
+    onCancelDeviceTranscription: () -> Unit = {},
     addedBy: String? = null
 ) {
     val context = LocalContext.current
@@ -923,15 +930,42 @@ private fun StepAnnotationRow(
                             Text(" View sketch")
                         }
                     }
-                    annotation.annotationType == "audio" && annotation.fileUrl != null -> {
-                        TextButton(
-                            onClick = { openExternally("audio/*") },
-                            contentPadding = PaddingValues(0.dp)
-                        ) {
-                            Icon(Icons.Outlined.PlayArrow, contentDescription = null)
-                            Text(" Play audio")
+                    annotation.annotationType == "audio" && (annotation.fileUrl != null || deviceTranscriptionJob != null) -> {
+                        if (annotation.fileUrl != null) {
+                            TextButton(
+                                onClick = { openExternally("audio/*") },
+                                contentPadding = PaddingValues(0.dp)
+                            ) {
+                                Icon(Icons.Outlined.PlayArrow, contentDescription = null)
+                                Text(" Play audio")
+                            }
                         }
-                        if (isServerTranscribing || isRetranscribing) {
+                        if (deviceTranscriptionJob != null) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.testTag("deviceTranscriptionStatus_${annotation.clientId.lowercase()}")
+                            ) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.height(14.dp).width(14.dp),
+                                    strokeWidth = 2.dp
+                                )
+                                Text(
+                                    when {
+                                        deviceTranscriptionJob.state == TranscriptionJobState.RUNNING.name ->
+                                            "  Transcribing on this device…"
+                                        deviceTranscriptionJob.lastError == TranscriptionQueueProcessor.WAITING_FOR_MODEL ->
+                                            "  Waiting for the model to download…"
+                                        else -> "  Waiting to transcribe on this device…"
+                                    },
+                                    style = MaterialTheme.typography.bodySmall,
+                                    modifier = Modifier.weight(1f, fill = false)
+                                )
+                                TextButton(
+                                    onClick = onCancelDeviceTranscription,
+                                    modifier = Modifier.testTag("cancelDeviceTranscription_${annotation.clientId.lowercase()}")
+                                ) { Text("Cancel") }
+                            }
+                        } else if (isServerTranscribing || isRetranscribing) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 CircularProgressIndicator(
                                     modifier = Modifier.height(14.dp).width(14.dp),
@@ -944,8 +978,20 @@ private fun StepAnnotationRow(
                                 annotation.transcription
                                     ?.let { WebVTTFormatter.extractPlainText(it).ifBlank { "No captions yet" } }
                                     ?: "Not transcribed yet",
-                                style = MaterialTheme.typography.bodySmall
+                                style = MaterialTheme.typography.bodySmall,
+                                modifier = Modifier.testTag("annotationTranscript_${annotation.clientId.lowercase()}")
                             )
+                            annotation.translation
+                                ?.let { WebVTTFormatter.extractPlainText(it) }
+                                ?.takeIf { it.isNotBlank() }
+                                ?.let { translated ->
+                                    Text(
+                                        "English: $translated",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.testTag("annotationTranslation_${annotation.clientId.lowercase()}")
+                                    )
+                                }
                         }
                     }
                 }

@@ -71,7 +71,7 @@ class SessionRepositoryTest {
 
         repository = SessionRepository(
             apiClientProvider, databaseProvider, secureTokenStore, knownInstanceStore, outboxRepository, protocolRepository,
-            pendingAnnotationFileStorage, okHttpClient, mockk(relaxed = true), mockk(relaxed = true)
+            pendingAnnotationFileStorage, okHttpClient, mockk(relaxed = true), mockk(relaxed = true), mockk(relaxed = true)
         )
     }
 

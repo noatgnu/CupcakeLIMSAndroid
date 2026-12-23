@@ -30,8 +30,8 @@ class ProjectMembershipMigrationTest {
         val databaseName = "cupcake-$instanceId.db"
         context.deleteDatabase(databaseName)
         try {
-            helper.createDatabase(databaseName, 28).use { db ->
-                db.execSQL("PRAGMA user_version = 29")
+            helper.createDatabase(databaseName, 29).use { db ->
+                db.execSQL("PRAGMA user_version = 30")
                 db.execSQL(
                     "INSERT INTO outbox (id, operationType, relatedClientId, status, retryCount, createdAt, sequence) " +
                         "VALUES ('operation', 'CREATE_JOB', 'job', 'pending', 0, 1, 1)"
@@ -50,7 +50,7 @@ class ProjectMembershipMigrationTest {
                 null,
                 SQLiteDatabase.OPEN_READONLY
             ).use { db ->
-                assertEquals(29, db.version)
+                assertEquals(30, db.version)
                 db.rawQuery("SELECT relatedClientId FROM outbox WHERE id = 'operation'", null).use { row ->
                     assertTrue(row.moveToFirst())
                     assertEquals("job", row.getString(0))
@@ -90,7 +90,7 @@ class ProjectMembershipMigrationTest {
                 val room = CupcakeDatabaseProvider(context).databaseFor(instanceId)
                 try {
                     val db = room.openHelper.writableDatabase
-                    assertEquals("Schema starting at $version", 28, db.version)
+                    assertEquals("Schema starting at $version", 29, db.version)
                     db.query("SELECT username, isForceOffline FROM instance_metadata WHERE id = 0").use { row ->
                         assertTrue("Metadata starting at $version", row.moveToFirst())
                         assertEquals("offline-user", row.getString(0))
@@ -133,7 +133,7 @@ class ProjectMembershipMigrationTest {
             val first = CupcakeDatabaseProvider(context).databaseFor(instanceId)
             try {
                 val database = first.openHelper.writableDatabase
-                assertEquals(28, database.version)
+                assertEquals(29, database.version)
                 database.execSQL("UPDATE sessions SET name = 'Edited after upgrade' WHERE clientId = 'session'")
                 database.execSQL("UPDATE step_annotations SET pendingFileName = NULL WHERE clientId = 'annotation'")
             } finally {
@@ -199,19 +199,19 @@ class ProjectMembershipMigrationTest {
             val generations = original.resolveSibling("${original.name}.generations")
 
             assertThrows(IOException::class.java) {
-                NotebookMigrationStorage(context).prepare(original, 28) { staged ->
+                NotebookMigrationStorage(context).prepare(original, 29) { staged ->
                     staged.writeText("interrupted migration")
                     throw IOException("Simulated interrupted migration")
                 }
             }
 
             assertOriginalSession(original)
-            assertFalse(generations.resolve("28").exists())
+            assertFalse(generations.resolve("29").exists())
             assertArrayEquals(bytes, generations.resolve("recovery-24").resolve(sourceAttachment.name).readBytes())
 
             val retry = CupcakeDatabaseProvider(context).databaseFor(instanceId)
             try {
-                assertEquals(28, retry.openHelper.writableDatabase.version)
+                assertEquals(29, retry.openHelper.writableDatabase.version)
             } finally {
                 retry.close()
             }
@@ -227,10 +227,10 @@ class ProjectMembershipMigrationTest {
                     room.openHelper.writableDatabase
                 }
                 assertOriginalSession(original)
-                assertFalse(original.resolveSibling("${original.name}.generations").resolve("28").exists())
+                assertFalse(original.resolveSibling("${original.name}.generations").resolve("29").exists())
 
                 sourceAttachment.writeBytes(bytes)
-                assertEquals(28, room.openHelper.writableDatabase.version)
+                assertEquals(29, room.openHelper.writableDatabase.version)
             } finally {
                 room.close()
             }
@@ -329,6 +329,42 @@ class ProjectMembershipMigrationTest {
                     assertTrue(row.moveToFirst())
                     assertEquals("Synced session", row.getString(0))
                     assertEquals("RAB8A", row.getString(1))
+                }
+            }
+        } finally {
+            InstrumentationRegistry.getInstrumentation().targetContext.deleteDatabase(name)
+        }
+    }
+
+    @Test
+    fun transcriptionJobsMigrationAddsTheQueueAndKeepsAnnotations() {
+        val name = "transcription-jobs-${UUID.randomUUID()}.db"
+        helper.createDatabase(name, 28).use { db ->
+            db.execSQL(
+                "INSERT INTO sessions (clientId, serverId, name, enabled, status, protocolServerIds, protocolClientIds, " +
+                    "isLocallyAuthored, createdAt, projectIds) VALUES ('session', 71, 'Synced session', 0, 'draft', '[]', '[]', 0, 1, '[]')"
+            )
+            db.execSQL(
+                "INSERT INTO step_annotations (clientId, serverId, sessionClientId, stepClientId, annotationText, annotationType, " +
+                    "transcription, scratched, `order`, createdAt) VALUES ('note', 5, 'session', 'step', '', 'audio', 'WEBVTT', 0, 0, 1)"
+            )
+        }
+        try {
+            helper.runMigrationsAndValidate(name, 29, true, transcriptionJobsMigration).use { db ->
+                db.query("SELECT transcription, transcriptionLanguage, translation FROM step_annotations WHERE clientId = 'note'").use { row ->
+                    assertTrue(row.moveToFirst())
+                    assertEquals("WEBVTT", row.getString(0))
+                    assertTrue(row.isNull(1))
+                    assertTrue(row.isNull(2))
+                }
+                db.execSQL(
+                    "INSERT INTO transcription_jobs (annotationClientId, audioFileName, languageCode, engineKind, vocabularyJson, " +
+                        "spokenFormsJson, translateToEnglish, clipDurationSeconds, state, attempts, createdAt) " +
+                        "VALUES ('note', 'note.m4a', 'fr-FR', 'WHISPER', '[]', '{}', 1, 8.0, 'QUEUED', 0, 1)"
+                )
+                db.query("SELECT COUNT(*) FROM transcription_jobs").use { row ->
+                    assertTrue(row.moveToFirst())
+                    assertEquals(1, row.getInt(0))
                 }
             }
         } finally {

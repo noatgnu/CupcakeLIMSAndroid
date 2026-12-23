@@ -2,12 +2,12 @@ package info.proteo.cupcakelims.bench.data
 
 import android.content.Context
 import dagger.hilt.android.qualifiers.ApplicationContext
+import info.proteo.cupcakelims.downloads.DownloadKind
+import info.proteo.cupcakelims.downloads.DownloadRequest
+import info.proteo.cupcakelims.downloads.DownloadVerificationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import okhttp3.OkHttpClient
-import okhttp3.Request
 import java.io.File
-import java.io.FileOutputStream
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -21,8 +21,7 @@ data class BenchWakeWordModelPaths(
 
 @Singleton
 class BenchWakeWordModelStore @Inject constructor(
-    @ApplicationContext private val context: Context,
-    private val okHttpClient: OkHttpClient
+    @ApplicationContext private val context: Context
 ) {
     companion object {
         const val MODEL_ARCHIVE_URL =
@@ -34,6 +33,8 @@ class BenchWakeWordModelStore @Inject constructor(
         const val TOKENS_FILE_NAME = "tokens.txt"
         const val KEYWORDS_FILE_NAME = "cupcake_keywords.txt"
         const val DEFAULT_PHRASE = "Hey Cupcake"
+        const val DOWNLOAD_KEY = "wakeword:default"
+        private const val APPROX_ARCHIVE_BYTES = 15_700_000L
 
         val REQUIRED_FILES = setOf(
             ENCODER_FILE_NAME,
@@ -75,43 +76,23 @@ class BenchWakeWordModelStore @Inject constructor(
         )
     }
 
-    suspend fun download(onProgress: (Float) -> Unit): Result<Unit> = withContext(Dispatchers.IO) {
-        runCatching {
-            onProgress(0.01f)
-            val tempArchive = File(context.cacheDir, "cupcake_kws_${System.currentTimeMillis()}.tar.bz2")
-            try {
-                val request = Request.Builder().url(MODEL_ARCHIVE_URL).build()
-                okHttpClient.newCall(request).execute().use { response ->
-                    check(response.isSuccessful) { "Download failed (HTTP ${response.code})." }
-                    val body = response.body ?: error("Empty download response.")
-                    val totalBytes = body.contentLength().takeIf { it > 0L } ?: 15_700_000L
-                    var received = 0L
-                    val buffer = ByteArray(65_536)
-                    body.byteStream().use { input ->
-                        FileOutputStream(tempArchive).use { output ->
-                            while (true) {
-                                val read = input.read(buffer)
-                                if (read <= 0) break
-                                output.write(buffer, 0, read)
-                                received += read
-                                val fraction = (received.toFloat() / totalBytes.toFloat() * 0.85f).coerceIn(0.01f, 0.85f)
-                                onProgress(fraction)
-                            }
-                        }
-                    }
-                }
-                onProgress(0.90f)
-                BenchWakeWordTarBz2Extractor.extractFilesFromTarBz2(
-                    archiveFile = tempArchive,
-                    matchingBasenames = REQUIRED_FILES,
-                    destinationDir = modelDirectory()
-                )
-                prepareModelPaths(DEFAULT_PHRASE, BenchWakeWordSensitivity.NORMAL_LAB)
-                onProgress(1.0f)
-            } finally {
-                tempArchive.delete()
-            }
-        }
+    fun downloadRequest() = DownloadRequest(
+        key = DOWNLOAD_KEY,
+        kind = DownloadKind.WAKE_WORD_MODEL,
+        label = "Wake-word model",
+        url = MODEL_ARCHIVE_URL,
+        target = MODEL_ID,
+        expectedBytes = APPROX_ARCHIVE_BYTES
+    )
+
+    suspend fun install(archive: File) = withContext(Dispatchers.IO) {
+        BenchWakeWordTarBz2Extractor.extractFilesFromTarBz2(
+            archiveFile = archive,
+            matchingBasenames = REQUIRED_FILES,
+            destinationDir = modelDirectory()
+        )
+        if (!isDownloaded()) throw DownloadVerificationException("The wake-word archive was missing model files")
+        prepareModelPaths(DEFAULT_PHRASE, BenchWakeWordSensitivity.NORMAL_LAB)
     }
 
     fun deleteModel() {

@@ -15,6 +15,9 @@ import info.proteo.cupcakelims.bench.data.BenchWakeWordSensitivity
 import info.proteo.cupcakelims.core.storage.ActiveContext
 import info.proteo.cupcakelims.core.storage.instanceIdOrNull
 import info.proteo.cupcakelims.core.storage.TranscriptionStore
+import info.proteo.cupcakelims.downloads.DeviceDownload
+import info.proteo.cupcakelims.downloads.DeviceDownloadState
+import info.proteo.cupcakelims.downloads.DownloadQueue
 import info.proteo.cupcakelims.transcription.data.DeviceSpeechTranscriptionEngine
 import info.proteo.cupcakelims.transcription.data.TranscriptionEngineKind
 import info.proteo.cupcakelims.transcription.data.WhisperModelStore
@@ -39,7 +42,8 @@ class TranscriptionSettingsViewModel @Inject constructor(
     private val whisperModelStore: WhisperModelStore,
     private val wakeWordModelStore: BenchWakeWordModelStore,
     private val slmModelStore: BenchSLMModelStore,
-    private val slmEngine: BenchSLMEngine
+    private val slmEngine: BenchSLMEngine,
+    private val downloadQueue: DownloadQueue
 ) : ViewModel() {
 
     data class ModelRow(
@@ -83,6 +87,38 @@ class TranscriptionSettingsViewModel @Inject constructor(
     var slmError by mutableStateOf<String?>(null)
         private set
 
+    private var activeDownloadKeys = emptySet<String>()
+    private val reportedFailures = mutableSetOf<String>()
+
+    init {
+        viewModelScope.launch {
+            downloadQueue.observe().collect { applyDownloads(it) }
+        }
+    }
+
+    private fun applyDownloads(downloads: List<DeviceDownload>) {
+        val byKey = downloads.associateBy { it.key }
+        fun progressOf(key: String): Float? = byKey[key]?.takeIf { it.isActive }?.let { it.fraction ?: 0f }
+        val nowActive = downloads.filter { it.isActive }.map { it.key }.toSet()
+        val finished = activeDownloadKeys - nowActive
+        activeDownloadKeys = nowActive
+        modelRows = modelRows.map { row -> row.copy(progress = progressOf(whisperModelStore.downloadRequest(row.variant).key)) }
+        slmDownloadProgress = progressOf(BenchSLMModelStore.DOWNLOAD_KEY)
+        wakeWordDownloadProgress = progressOf(BenchWakeWordModelStore.DOWNLOAD_KEY)
+        downloads.filter { it.state == DeviceDownloadState.FAILED && reportedFailures.add(it.key) }.forEach { failed ->
+            val message = "Couldn't download ${failed.request.label}: ${failed.error ?: "unknown error"}"
+            when (failed.key) {
+                BenchSLMModelStore.DOWNLOAD_KEY -> slmError = message
+                BenchWakeWordModelStore.DOWNLOAD_KEY -> wakeWordError = message
+                else -> if (failed.key.startsWith("whisper:")) modelError = message
+            }
+        }
+        if (finished.isNotEmpty()) {
+            refreshModels()
+            refreshAvailability()
+        }
+    }
+
     fun refreshModels() {
         modelRows = whisperModelStore.variants.map { variant ->
             val existing = modelRows.firstOrNull { it.variant.id == variant.id }
@@ -105,14 +141,10 @@ class TranscriptionSettingsViewModel @Inject constructor(
     fun downloadSlmModel() {
         slmError = null
         slmDownloadProgress = 0f
+        reportedFailures.remove(BenchSLMModelStore.DOWNLOAD_KEY)
         viewModelScope.launch {
             slmEngine.unloadModel()
-            val result = slmModelStore.downloadDefaultModel { fraction -> slmDownloadProgress = fraction }
-            slmDownloadProgress = null
-            result.onFailure { slmError = "Couldn't download SLM model: ${it.message}" }
-            val customPath = transcriptionStore.benchSlmModelPath.first()
-            slmModelReady = slmModelStore.isModelReady(customPath)
-            slmModelSummary = slmModelStore.activeModelSummary(customPath)
+            downloadQueue.enqueue(slmModelStore.downloadRequest())
         }
     }
 
@@ -143,12 +175,8 @@ class TranscriptionSettingsViewModel @Inject constructor(
     fun downloadWakeWordModel() {
         wakeWordError = null
         wakeWordDownloadProgress = 0f
-        viewModelScope.launch {
-            val result = wakeWordModelStore.download { fraction -> wakeWordDownloadProgress = fraction }
-            wakeWordDownloadProgress = null
-            result.onFailure { wakeWordError = "Couldn't download wake-word model: ${it.message}" }
-            wakeWordDownloaded = wakeWordModelStore.isDownloaded()
-        }
+        reportedFailures.remove(BenchWakeWordModelStore.DOWNLOAD_KEY)
+        downloadQueue.enqueue(wakeWordModelStore.downloadRequest())
     }
 
     fun deleteWakeWordModel() {
@@ -176,13 +204,9 @@ class TranscriptionSettingsViewModel @Inject constructor(
     fun downloadModel(variant: WhisperModelVariant) {
         modelError = null
         setProgress(variant.id, 0f)
-        viewModelScope.launch {
-            val result = whisperModelStore.download(variant) { fraction -> setProgress(variant.id, fraction) }
-            setProgress(variant.id, null)
-            result.onFailure { modelError = "Couldn't download ${variant.label}: ${it.message}" }
-            refreshModels()
-            refreshAvailability()
-        }
+        val request = whisperModelStore.downloadRequest(variant)
+        reportedFailures.remove(request.key)
+        downloadQueue.enqueue(request)
     }
 
     fun deleteModel(variant: WhisperModelVariant) {
