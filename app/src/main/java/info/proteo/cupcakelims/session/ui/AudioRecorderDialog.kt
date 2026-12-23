@@ -37,6 +37,14 @@ import info.proteo.cupcakelims.transcription.data.TranslateGating
 import info.proteo.cupcakelims.transcription.data.TranscriptionOutcome
 import java.io.File
 
+object AudioRecorderTestHooks {
+    @Volatile
+    var fixtureFile: File? = null
+
+    @Volatile
+    var fixtureDurationSeconds: Int = 0
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AudioRecorderDialog(
@@ -121,6 +129,15 @@ fun AudioRecorderDialog(
 
     fun startRecording() {
         errorMessage = null
+        val fixture = AudioRecorderTestHooks.fixtureFile
+        if (fixture != null && fixture.exists()) {
+            val copy = File.createTempFile("audio_annotation_", ".${fixture.extension}", context.cacheDir)
+            fixture.copyTo(copy, overwrite = true)
+            recordedFile = copy
+            elapsedSeconds = AudioRecorderTestHooks.fixtureDurationSeconds
+            transcribeRecording()
+            return
+        }
         val file = File.createTempFile("audio_annotation_", ".m4a", context.cacheDir)
         val mediaRecorder = if (android.os.Build.VERSION.SDK_INT >= 31) {
             @Suppress("NewApi")

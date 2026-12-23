@@ -1,5 +1,7 @@
 package info.proteo.cupcakelims.auth.data
 
+import kotlinx.serialization.EncodeDefault
+import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.Serializable
 
 @Serializable
@@ -60,11 +62,12 @@ data class ChangePasswordResponse(
     val message: String
 )
 
+@OptIn(ExperimentalSerializationApi::class)
 @Serializable
 data class DeviceTokenCreateRequest(
     val label: String,
     val description: String? = null,
-    val permission: String = "write",
+    @EncodeDefault val permission: String = "write",
     val expiresAt: String? = null
 )
 
