@@ -96,81 +96,79 @@ class WearBenchRepository(private val context: Context) : DataClient.OnDataChang
                 WearBenchSession(
                     sessionClientId = "preview-session-1",
                     sessionServerId = 1L,
-                    name = "HEp-3 Dormancy Run 1",
-                    activeStepIndex = 0,
+                    name = "Rab10 Prep, Batch 12",
+                    activeStepIndex = if (previewScreen == "step") 1 else 0,
                     isPinned = true,
                     metadataSummary = listOf(
-                        WearBenchMetadataItem("Organism", "Homo sapiens"),
-                        WearBenchMetadataItem("Tissue", "Cell culture")
+                        WearBenchMetadataItem("Organism", "Homo sapiens")
                     ),
                     steps = listOf(
                         WearBenchStep(
                             stepClientId = "preview-step-1",
-                            stepServerId = 10L,
-                            sectionTitle = "Cell lysis in RIPA buffer",
+                            stepServerId = 107L,
+                            sectionTitle = "Overnight culture",
                             stepNumber = 1,
-                            plainInstructions = "Resuspend pellet in 500 uL ice-cold RIPA buffer and incubate on ice.",
-                            presetDurationSeconds = 300,
-                            timer = WearBenchTimerState(
-                                started = runningTimer,
-                                startTimeEpochMs = if (runningTimer) nowMs - 7_000L else null,
-                                currentDurationSeconds = 300,
-                                originalDurationSeconds = 300
-                            ),
+                            plainInstructions = "Using a 200 µL pipette tip, remove one of the colonies from the plate and drop the tip into 300 mL LB Broth Medium, supplemented with 50 mg/L Kanamycin Monosulphate.",
                             reagents = listOf(
                                 WearBenchStepReagent(
-                                    stepReagentServerId = 1L,
-                                    reagentName = "RIPA Lysis Buffer",
-                                    requiredQuantity = 500.0,
-                                    unit = "µL",
+                                    stepReagentServerId = 38L,
+                                    reagentName = "LB Broth Medium",
+                                    requiredQuantity = 300.0,
+                                    unit = "mL",
                                     linkedStoredReagentClientId = "preview-stored-1",
-                                    storedReagentCurrentQuantity = 45.0,
-                                    storedReagentUnit = "mL",
-                                    locationBreadcrumb = "Cold Room > Fridge 1"
+                                    storedReagentCurrentQuantity = 4.5,
+                                    storedReagentUnit = "L",
+                                    locationBreadcrumb = "Media Room > Shelf 2"
                                 ),
                                 WearBenchStepReagent(
-                                    stepReagentServerId = 2L,
-                                    reagentName = "Trypsin (MS Grade)",
-                                    requiredQuantity = 20.0,
-                                    unit = "µg",
+                                    stepReagentServerId = 39L,
+                                    reagentName = "Kanamycin Monosulphate",
+                                    requiredQuantity = 50.0,
+                                    unit = "mg/L",
                                     linkedStoredReagentClientId = "preview-stored-2",
-                                    storedReagentCurrentQuantity = 80.0,
-                                    storedReagentUnit = "µg",
-                                    locationBreadcrumb = "Freezer A > Shelf 2"
+                                    storedReagentCurrentQuantity = 25.0,
+                                    storedReagentUnit = "mL",
+                                    locationBreadcrumb = "Freezer A > Antibiotics"
                                 )
                             ),
                             recentNotes = listOf(
                                 WearBenchNote(
                                     id = "preview-note-1",
-                                    text = "Pellets lysed cleanly on ice",
+                                    text = "Selected an isolated colony. Labelled the flask Rab10-01.",
                                     createdAtEpochMs = nowMs
                                 )
                             )
                         ),
                         WearBenchStep(
                             stepClientId = "preview-step-2",
-                            stepServerId = 11L,
-                            sectionTitle = "Clarification",
+                            stepServerId = 108L,
+                            sectionTitle = "Overnight culture",
                             stepNumber = 2,
-                            plainInstructions = "Centrifuge lysate at 14,000 x g for 15 minutes at 4 C and transfer supernatant.",
-                            presetDurationSeconds = 900
+                            plainInstructions = "Incubate at 37 °C with 180 rpm rotational shaking overnight. The culture medium should become totally opaque in the morning.",
+                            presetDurationSeconds = 14400,
+                            timer = WearBenchTimerState(
+                                started = runningTimer,
+                                startTimeEpochMs = if (runningTimer) nowMs - 7_000L else null,
+                                currentDurationSeconds = 14400,
+                                originalDurationSeconds = 14400
+                            )
                         )
                     )
                 ),
                 WearBenchSession(
                     sessionClientId = "preview-session-2",
                     sessionServerId = 2L,
-                    name = "Protein Digestion Assay",
+                    name = "Rab10 Starter Culture Run",
                     activeStepIndex = 0,
                     isPinned = false,
                     steps = listOf(
                         WearBenchStep(
                             stepClientId = "preview-step-3",
-                            stepServerId = 20L,
-                            sectionTitle = "Reduction",
+                            stepServerId = 200L,
+                            sectionTitle = "Overnight culture",
                             stepNumber = 1,
-                            plainInstructions = "Add 10 mM DTT and incubate at 56 C for 30 minutes.",
-                            presetDurationSeconds = 1800
+                            plainInstructions = "Transfer the selected colony into 300 mL LB Broth Medium.",
+                            presetDurationSeconds = 1200
                         )
                     )
                 )
@@ -186,7 +184,7 @@ class WearBenchRepository(private val context: Context) : DataClient.OnDataChang
                     sessionClientId = "preview-session-1",
                     stepClientId = "preview-step-1",
                     occurredAtEpochMs = nowMs,
-                    kind = WearBenchActionKind.AddNote("Incubation started on ice")
+                    kind = WearBenchActionKind.AddNote("Flask moved to the 37 °C shaker")
                 )
             )
         }

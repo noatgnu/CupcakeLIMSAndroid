@@ -59,7 +59,7 @@ class ProjectHistoryManualStepsTest {
         token = request("auth/token/", json = JSONObject().put("username", "testuser").put("password", "testuser123"))
             .getString("access")
         val project = create("projects/", JSONObject().put("project_name", projectName))
-        val session = create("sessions/", JSONObject().put("name", "HEp-3 Dormancy Run 1").put("projects", JSONArray().put(project)))
+        val session = create("sessions/", JSONObject().put("name", "Rab10 Prep, Batch 11").put("projects", JSONArray().put(project)))
         val annotation = create(
             "session-annotations/",
             JSONObject().put("session", session).put(

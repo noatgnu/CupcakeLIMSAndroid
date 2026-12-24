@@ -9,6 +9,7 @@ import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
@@ -65,25 +66,26 @@ class BenchModeManualStepsTest {
         composeRule.onNodeWithText("Sessions").assertExistsWithWait()
         composeRule.onNodeWithText("Sessions").performClick()
 
-        if (composeRule.onAllNodesWithText("HEp-3 Dormancy Run 1", substring = true).fetchSemanticsNodes().isEmpty()) {
+        if (composeRule.onAllNodesWithText("Rab10 Prep, Batch 12", substring = true).fetchSemanticsNodes().isEmpty()) {
             composeRule.waitUntil(10_000) {
-                composeRule.onAllNodesWithText("HEp-3 Dormancy Run 1", substring = true).fetchSemanticsNodes().isNotEmpty() ||
+                composeRule.onAllNodesWithText("Rab10 Prep, Batch 12", substring = true).fetchSemanticsNodes().isNotEmpty() ||
                     composeRule.onAllNodesWithText("Sync Now").fetchSemanticsNodes().isNotEmpty()
             }
-            if (composeRule.onAllNodesWithText("HEp-3 Dormancy Run 1", substring = true).fetchSemanticsNodes().isEmpty() &&
+            if (composeRule.onAllNodesWithText("Rab10 Prep, Batch 12", substring = true).fetchSemanticsNodes().isEmpty() &&
                 composeRule.onAllNodesWithText("Sync Now").fetchSemanticsNodes().isNotEmpty()
             ) {
                 composeRule.onAllNodesWithText("Sync Now").onFirst().performClick()
             }
         }
 
-        composeRule.onNode(hasText("HEp-3 Dormancy Run 1", substring = true)).assertExistsWithWait(25_000)
-        composeRule.onNode(hasText("HEp-3 Dormancy Run 1", substring = true)).performClick()
+        composeRule.onNode(hasText("Rab10 Prep, Batch 12", substring = true)).assertExistsWithWait(25_000)
+        composeRule.onNode(hasText("Rab10 Prep, Batch 12", substring = true)).performClick()
 
         composeRule.onNodeWithContentDescription("Bench Mode").assertExistsWithWait()
         composeRule.onNodeWithContentDescription("Bench Mode").performClick()
 
         composeRule.onNodeWithTag("benchCommandField").assertExistsWithWait()
+        moveBenchToTimedStep()
         composeRule.waitForIdle()
         Thread.sleep(600)
         val isTablet = InstrumentationRegistry.getInstrumentation().targetContext.resources.configuration.smallestScreenWidthDp >= 600
@@ -107,7 +109,7 @@ class BenchModeManualStepsTest {
         )
 
         val commandField = composeRule.onNodeWithTag("benchCommandField")
-        commandField.performTextInput("Note: pellets lysed cleanly on ice")
+        commandField.performTextInput("Note: culture fully opaque in the morning")
         composeRule.onNodeWithText("Run").performClick()
         runCatching { Espresso.closeSoftKeyboard() }
         waitForAnyText("Added note to step")
@@ -127,10 +129,13 @@ class BenchModeManualStepsTest {
         commandField.performTextInput("Reset timer")
         composeRule.onNodeWithText("Run").performClick()
         runCatching { Espresso.closeSoftKeyboard() }
+        composeRule.onNodeWithText("Confirm").assertExistsWithWait()
+        composeRule.onNodeWithText("Confirm").performScrollTo()
+        composeRule.onNodeWithText("Confirm").performClick()
         waitForAnyText("Timer reset")
         Thread.sleep(400)
 
-        commandField.performTextInput("Variation: incubated 25 minutes instead of 20")
+        commandField.performTextInput("Variation: shaken at 200 rpm instead of 180")
         composeRule.onNodeWithText("Run").performClick()
         runCatching { Espresso.closeSoftKeyboard() }
         composeRule.onNodeWithText("Confirm").assertExistsWithWait()
@@ -193,25 +198,26 @@ class BenchModeManualStepsTest {
         composeRule.onNodeWithText("Sessions").assertExistsWithWait()
         composeRule.onNodeWithText("Sessions").performClick()
 
-        if (composeRule.onAllNodesWithText("HEp-3 Dormancy Run 1", substring = true).fetchSemanticsNodes().isEmpty()) {
+        if (composeRule.onAllNodesWithText("Rab10 Prep, Batch 12", substring = true).fetchSemanticsNodes().isEmpty()) {
             composeRule.waitUntil(10_000) {
-                composeRule.onAllNodesWithText("HEp-3 Dormancy Run 1", substring = true).fetchSemanticsNodes().isNotEmpty() ||
+                composeRule.onAllNodesWithText("Rab10 Prep, Batch 12", substring = true).fetchSemanticsNodes().isNotEmpty() ||
                     composeRule.onAllNodesWithText("Sync Now").fetchSemanticsNodes().isNotEmpty()
             }
-            if (composeRule.onAllNodesWithText("HEp-3 Dormancy Run 1", substring = true).fetchSemanticsNodes().isEmpty() &&
+            if (composeRule.onAllNodesWithText("Rab10 Prep, Batch 12", substring = true).fetchSemanticsNodes().isEmpty() &&
                 composeRule.onAllNodesWithText("Sync Now").fetchSemanticsNodes().isNotEmpty()
             ) {
                 composeRule.onAllNodesWithText("Sync Now").onFirst().performClick()
             }
         }
 
-        composeRule.onNode(hasText("HEp-3 Dormancy Run 1", substring = true)).assertExistsWithWait(25_000)
-        composeRule.onNode(hasText("HEp-3 Dormancy Run 1", substring = true)).performClick()
+        composeRule.onNode(hasText("Rab10 Prep, Batch 12", substring = true)).assertExistsWithWait(25_000)
+        composeRule.onNode(hasText("Rab10 Prep, Batch 12", substring = true)).performClick()
 
         composeRule.onNodeWithContentDescription("Bench Mode").assertExistsWithWait()
         composeRule.onNodeWithContentDescription("Bench Mode").performClick()
 
         composeRule.onNodeWithTag("benchCommandField").assertExistsWithWait()
+        moveBenchToTimedStep()
         composeRule.waitForIdle()
         Thread.sleep(500)
 
@@ -235,7 +241,7 @@ class BenchModeManualStepsTest {
 
         val commandField = composeRule.onNodeWithTag("benchCommandField")
         commandField.performTextInput(
-            "Used 20 micrograms of Trypsin Gold instead of 15, pH was 7.42, starting incubation on ice."
+            "Used 60 mg/L of Kanamycin Monosulphate instead of 50, OD was 0.8, starting incubation at 37 degrees."
         )
         composeRule.onNodeWithText("Run").performClick()
         runCatching { Espresso.closeSoftKeyboard() }
@@ -284,25 +290,26 @@ class BenchModeManualStepsTest {
             composeRule.onNodeWithText("Sessions").assertExistsWithWait()
             composeRule.onNodeWithText("Sessions").performClick()
 
-            if (composeRule.onAllNodesWithText("HEp-3 Dormancy Run 1", substring = true).fetchSemanticsNodes().isEmpty()) {
+            if (composeRule.onAllNodesWithText("Rab10 Prep, Batch 12", substring = true).fetchSemanticsNodes().isEmpty()) {
                 composeRule.waitUntil(10_000) {
-                    composeRule.onAllNodesWithText("HEp-3 Dormancy Run 1", substring = true).fetchSemanticsNodes().isNotEmpty() ||
+                    composeRule.onAllNodesWithText("Rab10 Prep, Batch 12", substring = true).fetchSemanticsNodes().isNotEmpty() ||
                         composeRule.onAllNodesWithText("Sync Now").fetchSemanticsNodes().isNotEmpty()
                 }
-                if (composeRule.onAllNodesWithText("HEp-3 Dormancy Run 1", substring = true).fetchSemanticsNodes().isEmpty() &&
+                if (composeRule.onAllNodesWithText("Rab10 Prep, Batch 12", substring = true).fetchSemanticsNodes().isEmpty() &&
                     composeRule.onAllNodesWithText("Sync Now").fetchSemanticsNodes().isNotEmpty()
                 ) {
                     composeRule.onAllNodesWithText("Sync Now").onFirst().performClick()
                 }
             }
 
-            composeRule.onNode(hasText("HEp-3 Dormancy Run 1", substring = true)).assertExistsWithWait(25_000)
-            composeRule.onNode(hasText("HEp-3 Dormancy Run 1", substring = true)).performClick()
+            composeRule.onNode(hasText("Rab10 Prep, Batch 12", substring = true)).assertExistsWithWait(25_000)
+            composeRule.onNode(hasText("Rab10 Prep, Batch 12", substring = true)).performClick()
 
             composeRule.onNodeWithContentDescription("Bench Mode").assertExistsWithWait()
             composeRule.onNodeWithContentDescription("Bench Mode").performClick()
 
             composeRule.onNodeWithTag("benchCommandField").assertExistsWithWait()
+        moveBenchToTimedStep()
             composeRule.waitForIdle()
             Thread.sleep(400)
 
@@ -357,12 +364,12 @@ class BenchModeManualStepsTest {
         composeRule.onNodeWithText("Sessions").assertExistsWithWait()
         composeRule.onNodeWithText("Sessions").performClick()
 
-        if (composeRule.onAllNodesWithText("HEp-3 Dormancy Run 1", substring = true).fetchSemanticsNodes().isEmpty()) {
+        if (composeRule.onAllNodesWithText("Rab10 Prep, Batch 12", substring = true).fetchSemanticsNodes().isEmpty()) {
             composeRule.waitUntil(10_000) {
-                composeRule.onAllNodesWithText("HEp-3 Dormancy Run 1", substring = true).fetchSemanticsNodes().isNotEmpty() ||
+                composeRule.onAllNodesWithText("Rab10 Prep, Batch 12", substring = true).fetchSemanticsNodes().isNotEmpty() ||
                     composeRule.onAllNodesWithText("Sync Now").fetchSemanticsNodes().isNotEmpty()
             }
-            if (composeRule.onAllNodesWithText("HEp-3 Dormancy Run 1", substring = true).fetchSemanticsNodes().isEmpty() &&
+            if (composeRule.onAllNodesWithText("Rab10 Prep, Batch 12", substring = true).fetchSemanticsNodes().isEmpty() &&
                 composeRule.onAllNodesWithText("Sync Now").fetchSemanticsNodes().isNotEmpty()
             ) {
                 composeRule.onAllNodesWithText("Sync Now").onFirst().performClick()
@@ -370,24 +377,24 @@ class BenchModeManualStepsTest {
         }
 
         composeRule.waitUntil(25_000) {
-            composeRule.onAllNodesWithText("HEp-3 Dormancy Run 1", substring = true).fetchSemanticsNodes().isNotEmpty()
+            composeRule.onAllNodesWithText("Rab10 Prep, Batch 12", substring = true).fetchSemanticsNodes().isNotEmpty()
         }
-        val sessionCount = composeRule.onAllNodesWithText("HEp-3 Dormancy Run 1", substring = true).fetchSemanticsNodes().size
+        val sessionCount = composeRule.onAllNodesWithText("Rab10 Prep, Batch 12", substring = true).fetchSemanticsNodes().size
         var openedSessionWithSteps = false
         for (index in 0 until sessionCount) {
-            composeRule.onAllNodesWithText("HEp-3 Dormancy Run 1", substring = true)[index].performClick()
+            composeRule.onAllNodesWithText("Rab10 Prep, Batch 12", substring = true)[index].performClick()
             openedSessionWithSteps = runCatching {
                 composeRule.waitUntil(5_000) {
-                    composeRule.onAllNodesWithText("Resuspend pellet", substring = true).fetchSemanticsNodes().isNotEmpty()
+                    composeRule.onAllNodesWithText("Using a 200", substring = true).fetchSemanticsNodes().isNotEmpty()
                 }
             }.isSuccess
             if (openedSessionWithSteps) break
             composeRule.onNodeWithContentDescription("Back").performClick()
             composeRule.waitUntil(5_000) {
-                composeRule.onAllNodesWithText("HEp-3 Dormancy Run 1", substring = true).fetchSemanticsNodes().size == sessionCount
+                composeRule.onAllNodesWithText("Rab10 Prep, Batch 12", substring = true).fetchSemanticsNodes().size == sessionCount
             }
         }
-        assert(openedSessionWithSteps) { "One HEp-3 Dormancy Run 1 session should have the protocol attached" }
+        assert(openedSessionWithSteps) { "One Rab10 Prep, Batch 12 session should have the protocol attached" }
 
         runCatching {
             composeRule.waitUntil(5_000) { composeRule.onAllNodesWithText("Not Now").fetchSemanticsNodes().isNotEmpty() }
@@ -426,6 +433,7 @@ class BenchModeManualStepsTest {
         composeRule.onNodeWithContentDescription("Bench Mode").assertExistsWithWait()
         composeRule.onNodeWithContentDescription("Bench Mode").performClick()
         composeRule.onNodeWithTag("benchCommandField").assertExistsWithWait()
+        moveBenchToTimedStep()
         composeRule.waitForIdle()
         Thread.sleep(400)
 
@@ -461,20 +469,20 @@ class BenchModeManualStepsTest {
             composeRule.onNodeWithText("Sessions").assertExistsWithWait()
             composeRule.onNodeWithText("Sessions").performClick()
 
-            if (composeRule.onAllNodesWithText("HEp-3 Dormancy Run 1", substring = true).fetchSemanticsNodes().isEmpty()) {
+            if (composeRule.onAllNodesWithText("Rab10 Prep, Batch 12", substring = true).fetchSemanticsNodes().isEmpty()) {
                 composeRule.waitUntil(10_000) {
-                    composeRule.onAllNodesWithText("HEp-3 Dormancy Run 1", substring = true).fetchSemanticsNodes().isNotEmpty() ||
+                    composeRule.onAllNodesWithText("Rab10 Prep, Batch 12", substring = true).fetchSemanticsNodes().isNotEmpty() ||
                         composeRule.onAllNodesWithText("Sync Now").fetchSemanticsNodes().isNotEmpty()
                 }
-                if (composeRule.onAllNodesWithText("HEp-3 Dormancy Run 1", substring = true).fetchSemanticsNodes().isEmpty() &&
+                if (composeRule.onAllNodesWithText("Rab10 Prep, Batch 12", substring = true).fetchSemanticsNodes().isEmpty() &&
                     composeRule.onAllNodesWithText("Sync Now").fetchSemanticsNodes().isNotEmpty()
                 ) {
                     composeRule.onAllNodesWithText("Sync Now").onFirst().performClick()
                 }
             }
 
-            composeRule.onNode(hasText("HEp-3 Dormancy Run 1", substring = true)).assertExistsWithWait(25_000)
-            composeRule.onNode(hasText("HEp-3 Dormancy Run 1", substring = true)).performClick()
+            composeRule.onNode(hasText("Rab10 Prep, Batch 12", substring = true)).assertExistsWithWait(25_000)
+            composeRule.onNode(hasText("Rab10 Prep, Batch 12", substring = true)).performClick()
 
             composeRule.onNodeWithContentDescription("Bench Mode").assertExistsWithWait()
             composeRule.onNodeWithContentDescription("Bench Mode").performClick()
@@ -519,6 +527,14 @@ class BenchModeManualStepsTest {
     private fun SemanticsNodeInteraction.assertExistsWithWait(timeoutMillis: Long = 15_000) {
         composeRule.waitUntil(timeoutMillis) {
             runCatching { fetchSemanticsNode() }.isSuccess
+        }
+    }
+
+    private fun moveBenchToTimedStep() {
+        if (composeRule.onAllNodesWithText("Incubate at", substring = true).fetchSemanticsNodes().isNotEmpty()) return
+        composeRule.onAllNodesWithContentDescription("Next step").onFirst().performClick()
+        composeRule.waitUntil(10_000) {
+            composeRule.onAllNodesWithText("Incubate at", substring = true).fetchSemanticsNodes().isNotEmpty()
         }
     }
 

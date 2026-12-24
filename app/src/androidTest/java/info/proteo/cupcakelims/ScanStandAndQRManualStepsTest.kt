@@ -110,20 +110,20 @@ class ScanStandAndQRManualStepsTest {
         composeRule.onNodeWithText("Sessions").assertExistsWithWait()
         composeRule.onNodeWithText("Sessions").performClick()
 
-        if (composeRule.onAllNodesWithText("HEp-3 Dormancy Run 1", substring = true).fetchSemanticsNodes().isEmpty()) {
+        if (composeRule.onAllNodesWithText("Rab10 Prep, Batch 12", substring = true).fetchSemanticsNodes().isEmpty()) {
             composeRule.waitUntil(10_000) {
-                composeRule.onAllNodesWithText("HEp-3 Dormancy Run 1", substring = true).fetchSemanticsNodes().isNotEmpty() ||
+                composeRule.onAllNodesWithText("Rab10 Prep, Batch 12", substring = true).fetchSemanticsNodes().isNotEmpty() ||
                     composeRule.onAllNodesWithText("Sync Now").fetchSemanticsNodes().isNotEmpty()
             }
-            if (composeRule.onAllNodesWithText("HEp-3 Dormancy Run 1", substring = true).fetchSemanticsNodes().isEmpty() &&
+            if (composeRule.onAllNodesWithText("Rab10 Prep, Batch 12", substring = true).fetchSemanticsNodes().isEmpty() &&
                 composeRule.onAllNodesWithText("Sync Now").fetchSemanticsNodes().isNotEmpty()
             ) {
                 composeRule.onAllNodesWithText("Sync Now").onFirst().performClick()
             }
         }
 
-        composeRule.onNode(hasText("HEp-3 Dormancy Run 1", substring = true)).assertExistsWithWait(25_000)
-        composeRule.onNode(hasText("HEp-3 Dormancy Run 1", substring = true)).performClick()
+        composeRule.onNode(hasText("Rab10 Prep, Batch 12", substring = true)).assertExistsWithWait(25_000)
+        composeRule.onNode(hasText("Rab10 Prep, Batch 12", substring = true)).performClick()
 
         composeRule.onNodeWithContentDescription("Bench Mode").assertExistsWithWait()
         composeRule.onNodeWithContentDescription("Bench Mode").performClick()

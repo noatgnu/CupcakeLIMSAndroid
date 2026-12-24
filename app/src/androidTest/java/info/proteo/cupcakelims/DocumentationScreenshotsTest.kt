@@ -102,7 +102,7 @@ class DocumentationScreenshotsTest {
     }
 
     private fun signIn(
-        baseUrl: String = "http://10.0.2.2:8002/api/v1/",
+        baseUrl: String = "http://10.0.2.2:8003/api/v1/",
         username: String = "testuser",
         password: String = "testuser123"
     ) {

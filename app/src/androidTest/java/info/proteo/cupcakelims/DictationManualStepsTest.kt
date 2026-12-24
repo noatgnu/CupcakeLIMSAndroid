@@ -222,7 +222,7 @@ class DictationManualStepsTest {
         returnToTabs()
 
         bottomTab("Protocols").await().performClick()
-        composeRule.onAllNodesWithText("HEp-3 Cell Lysis and Tryptic Digestion").await().onFirst().performClick()
+        composeRule.onAllNodesWithText("Expression and purification of Rab10 (1-181)").await().onFirst().performClick()
         composeRule.onNodeWithContentDescription("More options").await().performClick()
         composeRule.onNodeWithTag("protocolDictationTermsButton").await().performClick()
         addTerm("SDS-PAGE", "s d s page", "protocol")
@@ -397,10 +397,10 @@ class DictationManualStepsTest {
     }
 
     private fun openSessionWithSteps() {
-        composeRule.onAllNodesWithText("HEp-3 Dormancy Run 1", substring = true).await()
-        val count = composeRule.onAllNodesWithText("HEp-3 Dormancy Run 1", substring = true).fetchSemanticsNodes().size
+        composeRule.onAllNodesWithText("Rab10 Prep, Batch 12", substring = true).await()
+        val count = composeRule.onAllNodesWithText("Rab10 Prep, Batch 12", substring = true).fetchSemanticsNodes().size
         for (index in 0 until count) {
-            composeRule.onAllNodesWithText("HEp-3 Dormancy Run 1", substring = true)[index].performClick()
+            composeRule.onAllNodesWithText("Rab10 Prep, Batch 12", substring = true)[index].performClick()
             val opened = runCatching {
                 composeRule.waitUntil(8_000) {
                     composeRule.onAllNodes(addAnnotationButton).fetchSemanticsNodes().isNotEmpty()
@@ -410,7 +410,7 @@ class DictationManualStepsTest {
             returnToTabs()
             bottomTab("Sessions").await().performClick()
         }
-        error("No HEp-3 Dormancy Run 1 session with steps was found")
+        error("No Rab10 Prep, Batch 12 session with steps was found")
     }
 
     private fun addTerm(text: String, spokenForm: String?, scope: String) {
