@@ -93,6 +93,8 @@ internal data class PortableAnnotationRecordV1(
                 scratched = entity.scratched,
                 createdAtUnixMs = entity.createdAt,
                 transcription = entity.transcription,
+                language = entity.transcriptionLanguage,
+                translation = entity.translation,
                 attachment = attachment
             ).also { it.validate() }
         }

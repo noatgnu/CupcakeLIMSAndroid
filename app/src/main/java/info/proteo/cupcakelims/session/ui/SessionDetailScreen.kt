@@ -63,6 +63,7 @@ import androidx.compose.material.icons.outlined.TableChart
 import androidx.compose.material.icons.outlined.Videocam
 import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.heading
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material.icons.outlined.People
 import androidx.compose.material3.DropdownMenuItem
@@ -336,6 +337,68 @@ fun SessionDetailScreen(
                         modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 12.dp).testTag("sessionMissingProtocols"),
                         lookup = viewModel::lookupMissingProtocols
                     )
+                }
+                HorizontalDivider()
+            }
+            item(key = "sessionAnnotations") {
+                val sessionNotes = stepAnnotations[""].orEmpty()
+                    .sortedWith(compareBy({ it.order }, { it.createdAt }))
+                    .let { if (viewModel.hideScratched) it.filterNot { a -> a.scratched } else it }
+                var showSessionSheet by remember { mutableStateOf(false) }
+                Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp).testTag("sessionAnnotationsSection")) {
+                    Text(
+                        "Session annotations",
+                        style = MaterialTheme.typography.titleMedium,
+                        modifier = Modifier.semantics { heading() }
+                    )
+                    if (sessionNotes.isEmpty()) {
+                        Text(
+                            "Photos, videos, sketches and audio notes for the whole session.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.secondary
+                        )
+                    }
+                    sessionNotes.forEach { annotation ->
+                        StepAnnotationRow(
+                            annotation,
+                            onToggleScratch = { viewModel.toggleScratched(annotation) },
+                            onDelete = { viewModel.requestDeleteAnnotation(annotation) },
+                            onViewSketch = { fileUrl -> viewModel.viewSketch(fileUrl) },
+                            onEditCaptions = { viewModel.openCaptionEditor(annotation) },
+                            onRetranscribe = { viewModel.retranscribe(annotation) },
+                            isRetranscribing = viewModel.retranscribingClientId == annotation.clientId,
+                            isServerTranscribing = annotation.serverId != null &&
+                                transcribingServerIds.contains(annotation.serverId),
+                            deviceTranscriptionJob = transcriptionJobs[annotation.clientId],
+                            onCancelDeviceTranscription = { viewModel.cancelDeviceTranscription(annotation) },
+                            addedBy = viewModel.addedBy(annotation, annotationAuthors)
+                        )
+                    }
+                    TextButton(
+                        onClick = { showSessionSheet = true },
+                        modifier = Modifier.testTag("addSessionAnnotation")
+                    ) {
+                        Icon(Icons.Outlined.Add, contentDescription = null)
+                        Text(" Add annotation")
+                    }
+                    if (showSessionSheet) {
+                        AddAnnotationSheet(
+                            onDismiss = { showSessionSheet = false },
+                            onPick = { kind ->
+                                showSessionSheet = false
+                                onPickAnnotationKind(viewModel, SESSION_TARGET, kind)
+                            },
+                            photoPicker = { bytes ->
+                                showSessionSheet = false
+                                viewModel.addPhotoAnnotation(SESSION_TARGET, bytes)
+                            },
+                            videoPicker = { bytes, ext ->
+                                showSessionSheet = false
+                                viewModel.addVideoAnnotation(SESSION_TARGET, bytes, ext)
+                            },
+                            kinds = SessionAnnotationKinds
+                        )
+                    }
                 }
                 HorizontalDivider()
             }
@@ -746,6 +809,8 @@ fun SessionDetailScreen(
         )
     }
 }
+
+private const val SESSION_TARGET = ""
 
 private data class AnnotationPresentation(val icon: ImageVector, val label: String)
 

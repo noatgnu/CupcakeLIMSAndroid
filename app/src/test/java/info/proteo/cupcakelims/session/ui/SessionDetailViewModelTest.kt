@@ -89,6 +89,7 @@ class SessionDetailViewModelTest {
             transcriptionQueue = mockk<info.proteo.cupcakelims.transcription.queue.TranscriptionQueue>(relaxed = true) {
                 every { observe(any()) } returns flowOf(emptyList())
             },
+            sessionNotesRepository = mockk(relaxed = true),
             appearanceStore = mockk<AppearanceStore>(relaxed = true)
         )
         advanceUntilIdle()

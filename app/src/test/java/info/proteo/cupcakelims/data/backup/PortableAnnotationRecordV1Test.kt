@@ -33,6 +33,25 @@ class PortableAnnotationRecordV1Test {
     }
 
     @Test
+    fun sessionAudioNoteKeepsItsTranscriptPendingFileAndNoStep() {
+        val record = PortableAnnotationRecordV1.from(
+            StepAnnotationEntity(
+                clientId = id, sessionClientId = session, stepClientId = "", annotationText = "",
+                annotationType = "audio", pendingFileName = "$id.m4a", transcription = "WEBVTT",
+                transcriptionLanguage = "fr-FR", translation = "Keep the supernatant on ice.", createdAt = 1_234
+            )
+        )
+        assertEquals(null, record.stepId)
+        assertEquals(session, record.sessionId)
+        assertEquals("audio", record.annotationType)
+        assertEquals("WEBVTT", record.transcription)
+        assertEquals("fr-FR", record.language)
+        assertEquals("Keep the supernatant on ice.", record.translation)
+        assertEquals("m4a", record.attachment?.fileExtension)
+        assertEquals(record, PortableAnnotationRecordV1.decode(Json.encodeToString(record)))
+    }
+
+    @Test
     fun authorshipRoundTripsAndAnUnknownAuthorStaysOutOfTheRecord() {
         val entity = StepAnnotationEntity(
             clientId = id, serverId = 9, sessionClientId = session, stepClientId = step,

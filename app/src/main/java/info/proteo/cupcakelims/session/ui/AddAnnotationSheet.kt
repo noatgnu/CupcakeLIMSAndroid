@@ -39,6 +39,14 @@ internal object AnnotationTestMediaHook {
     var photoBytes: ByteArray? = null
 }
 
+val SessionAnnotationKinds = listOf(
+    AnnotationKind.PHOTO,
+    AnnotationKind.VIDEO,
+    AnnotationKind.RECORD_VIDEO,
+    AnnotationKind.AUDIO,
+    AnnotationKind.SKETCH
+)
+
 enum class AnnotationKind(val label: String, val icon: ImageVector) {
     TEXT("Text note", Icons.Outlined.Notes),
     PHOTO("Photo", Icons.Outlined.Photo),
@@ -57,7 +65,8 @@ fun AddAnnotationSheet(
     onDismiss: () -> Unit,
     onPick: (AnnotationKind) -> Unit,
     photoPicker: (ByteArray) -> Unit,
-    videoPicker: (ByteArray, String) -> Unit
+    videoPicker: (ByteArray, String) -> Unit,
+    kinds: List<AnnotationKind> = AnnotationKind.entries
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
 
@@ -93,7 +102,7 @@ fun AddAnnotationSheet(
                 style = MaterialTheme.typography.titleMedium,
                 modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp)
             )
-            AnnotationKind.entries.forEach { kind ->
+            kinds.forEach { kind ->
                 ListItem(
                     headlineContent = { Text(kind.label) },
                     leadingContent = { Icon(kind.icon, contentDescription = null) },

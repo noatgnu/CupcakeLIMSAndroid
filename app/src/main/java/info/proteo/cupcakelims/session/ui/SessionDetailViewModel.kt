@@ -33,6 +33,7 @@ import info.proteo.cupcakelims.protocol.data.ProtocolWithSectionsAndSteps
 import info.proteo.cupcakelims.protocol.data.StepReagentEntity
 import info.proteo.cupcakelims.session.data.PendingAnnotationFileStorage
 import info.proteo.cupcakelims.session.data.SessionEntity
+import info.proteo.cupcakelims.session.data.SessionNotesRepository
 import info.proteo.cupcakelims.session.data.SessionRepository
 import info.proteo.cupcakelims.storage.data.ReagentRepository
 import info.proteo.cupcakelims.transcription.data.DictationTermContext
@@ -82,6 +83,7 @@ class SessionDetailViewModel @AssistedInject constructor(
     private val backupReplayRepository: BackupReplayRepository,
     private val benchChecklistStore: BenchChecklistStore,
     private val transcriptionQueue: TranscriptionQueue,
+    private val sessionNotesRepository: SessionNotesRepository,
     appearanceStore: AppearanceStore
 ) : ViewModel() {
 
@@ -225,6 +227,7 @@ class SessionDetailViewModel @AssistedInject constructor(
                     stepAnnotationsRefreshed = true
                     val instanceId = activeContext.value.instanceIdOrNull()
                     sessionRepository.refetchStepAnnotations(instanceId, clientId, current.serverId)
+                    runCatching { sessionNotesRepository.refreshSessionNotes(instanceId, clientId) }
                 }
             }
         }
@@ -290,7 +293,7 @@ class SessionDetailViewModel @AssistedInject constructor(
             result.fold(
                 onSuccess = {
                     val sessionServerId = session.value?.serverId
-                    if (sessionServerId != null) sessionRepository.refetchStepAnnotations(instanceId, clientId, sessionServerId)
+                    if (sessionServerId != null) refreshAnnotations(instanceId, sessionServerId)
                 },
                 onFailure = { error -> photoErrorMessage = (error as? ApiError)?.userFacingMessage ?: error.message }
             )
@@ -307,7 +310,7 @@ class SessionDetailViewModel @AssistedInject constructor(
             result.fold(
                 onSuccess = {
                     val sessionServerId = session.value?.serverId
-                    if (sessionServerId != null) sessionRepository.refetchStepAnnotations(instanceId, clientId, sessionServerId)
+                    if (sessionServerId != null) refreshAnnotations(instanceId, sessionServerId)
                 },
                 onFailure = { error -> photoErrorMessage = (error as? ApiError)?.userFacingMessage ?: error.message }
             )
@@ -382,7 +385,7 @@ class SessionDetailViewModel @AssistedInject constructor(
             result.fold(
                 onSuccess = {
                     val sessionServerId = session.value?.serverId
-                    if (sessionServerId != null) sessionRepository.refetchStepAnnotations(instanceId, clientId, sessionServerId)
+                    if (sessionServerId != null) refreshAnnotations(instanceId, sessionServerId)
                 },
                 onFailure = { error -> errorMessage = (error as? ApiError)?.userFacingMessage ?: error.message }
             )
@@ -605,7 +608,7 @@ class SessionDetailViewModel @AssistedInject constructor(
             result.fold(
                 onSuccess = {
                     val sessionServerId = session.value?.serverId
-                    if (sessionServerId != null) sessionRepository.refetchStepAnnotations(instanceId, clientId, sessionServerId)
+                    if (sessionServerId != null) refreshAnnotations(instanceId, sessionServerId)
                 },
                 onFailure = { error -> photoErrorMessage = (error as? ApiError)?.userFacingMessage ?: error.message }
             )
@@ -688,11 +691,16 @@ class SessionDetailViewModel @AssistedInject constructor(
             result.fold(
                 onSuccess = {
                     val sessionServerId = session.value?.serverId
-                    if (sessionServerId != null) sessionRepository.refetchStepAnnotations(instanceId, clientId, sessionServerId)
+                    if (sessionServerId != null) refreshAnnotations(instanceId, sessionServerId)
                 },
                 onFailure = { error -> errorMessage = (error as? ApiError)?.userFacingMessage ?: error.message }
             )
         }
+    }
+
+    private suspend fun refreshAnnotations(instanceId: String?, sessionServerId: Long) {
+        sessionRepository.refetchStepAnnotations(instanceId, clientId, sessionServerId)
+        runCatching { sessionNotesRepository.refreshSessionNotes(instanceId, clientId) }
     }
 
     fun cancelDeviceTranscription(annotation: StepAnnotationEntity) {

@@ -84,6 +84,37 @@ interface SessionApi {
         @Body body: CreateSessionAnnotationRequest
     ): SessionAnnotationDto
 
+    @PATCH("session-annotations/{id}/")
+    suspend fun updateSessionAnnotation(
+        @Header("Authorization") authorization: String,
+        @Path("id") id: Long,
+        @Body body: UpdateStepAnnotationRequest
+    ): SessionAnnotationDto
+
+    @POST("session-annotations/{id}/retrigger_transcription/")
+    suspend fun requestSessionAnnotationTranscription(
+        @Header("Authorization") authorization: String,
+        @Path("id") id: Long
+    )
+
+    @DELETE("session-annotations/{id}/")
+    suspend fun deleteSessionAnnotation(
+        @Header("Authorization") authorization: String,
+        @Path("id") id: Long
+    )
+
+    @Multipart
+    @POST("upload/session-annotation-chunks/")
+    suspend fun uploadSessionAnnotationFile(
+        @Header("Authorization") authorization: String,
+        @Part("session_id") sessionId: RequestBody,
+        @Part("annotation_type") annotationType: RequestBody,
+        @Part("auto_transcribe") autoTranscribe: RequestBody,
+        @Part("sha256") sha256: RequestBody,
+        @Part("filename") filename: RequestBody,
+        @Part file: MultipartBody.Part
+    ): AnnotationChunkedUploadResponse
+
     @GET("session-annotations/{id}/metadata_table/")
     suspend fun sessionAnnotationMetadataTable(
         @Header("Authorization") authorization: String,

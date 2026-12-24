@@ -58,6 +58,9 @@ interface StepAnnotationDao {
     @Query("SELECT * FROM step_annotations WHERE sessionClientId = :sessionClientId AND serverId IS NOT NULL AND stepClientId != ''")
     suspend fun allSyncedForSession(sessionClientId: String): List<StepAnnotationEntity>
 
+    @Query("SELECT * FROM step_annotations WHERE sessionClientId = :sessionClientId AND serverId IS NOT NULL AND stepClientId = ''")
+    suspend fun allSyncedSessionNotes(sessionClientId: String): List<StepAnnotationEntity>
+
     @Query("SELECT * FROM step_annotations WHERE serverId = :serverId AND stepClientId = '' LIMIT 1")
     suspend fun getSessionNoteByServerId(serverId: Long): StepAnnotationEntity?
 

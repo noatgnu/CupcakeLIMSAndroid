@@ -443,7 +443,7 @@ class SessionRepository @Inject constructor(
         baseUrl: String,
         auth: String,
         sessionServerId: Long,
-        stepServerId: Long,
+        stepServerId: Long?,
         entity: StepAnnotationEntity
     ): AnnotationChunkedUploadResponse {
         val fileName = entity.pendingFileName ?: throw IllegalStateException("No pending file for annotation ${entity.clientId}")
@@ -454,21 +454,37 @@ class SessionRepository @Inject constructor(
         val filePart = MultipartBody.Part.createFormData(
             "file", fileName, bytes.toRequestBody(mimeType.toMediaTypeOrNull())
         )
-        return apiClientProvider.sessionApi(baseUrl).uploadStepAnnotationFile(
+        val autoTranscribe = textPart(
+            if (entity.annotationType in setOf("audio", "video") && entity.transcription == null &&
+                !transcriptionQueue.hasPendingJob(instanceId, entity.clientId)
+            ) "true" else "false"
+        )
+        val api = apiClientProvider.sessionApi(baseUrl)
+        if (stepServerId == null) {
+            return api.uploadSessionAnnotationFile(
+                auth,
+                sessionId = textPart(sessionServerId.toString()),
+                annotationType = textPart(entity.annotationType),
+                autoTranscribe = autoTranscribe,
+                sha256 = textPart(sha256Hex(bytes)),
+                filename = textPart(fileName),
+                file = filePart
+            )
+        }
+        return api.uploadStepAnnotationFile(
             auth,
             sessionId = textPart(sessionServerId.toString()),
             stepId = textPart(stepServerId.toString()),
             annotationType = textPart(entity.annotationType),
-            autoTranscribe = textPart(
-                if (entity.annotationType == "audio" && entity.transcription == null &&
-                    !transcriptionQueue.hasPendingJob(instanceId, entity.clientId)
-                ) "true" else "false"
-            ),
+            autoTranscribe = autoTranscribe,
             sha256 = textPart(sha256Hex(bytes)),
             filename = textPart(fileName),
             file = filePart
         )
     }
+
+    private fun uploadedAnnotationId(entity: StepAnnotationEntity, response: AnnotationChunkedUploadResponse): Long? =
+        if (entity.stepClientId.isEmpty()) response.sessionAnnotationId else response.stepAnnotationId
 
     suspend fun createImageAnnotation(
         instanceId: String?,
@@ -744,6 +760,12 @@ class SessionRepository @Inject constructor(
         val clientId = UUID.randomUUID().toString()
         val contextKey = PendingAnnotationFileStorage.contextKey(instanceId)
         val fileName = pendingAnnotationFileStorage.persist(fileBytes, clientId, fileExtension, contextKey)
+        val isSessionNote = stepClientId.isEmpty()
+        val order = if (isSessionNote) {
+            (stepAnnotationDao(instanceId).sessionNotes(sessionClientId).maxOfOrNull { it.order } ?: -1) + 1
+        } else {
+            0
+        }
         val entity = StepAnnotationEntity(
             clientId = clientId,
             sessionClientId = sessionClientId,
@@ -754,16 +776,16 @@ class SessionRepository @Inject constructor(
             transcription = transcription,
             transcriptionLanguage = transcription?.let { languageCode },
             translation = transcription?.let { translation },
+            order = order,
             createdAt = System.currentTimeMillis()
         )
         stepAnnotationDao(instanceId).upsert(entity)
         onPersisted(clientId)
 
         val session = sessionDao(instanceId).getByClientId(sessionClientId)
-        val step = protocolRepository.getStep(instanceId, stepClientId)
         val sessionServerId = session?.serverId
-        val stepServerId = step?.serverId
-        if (sessionServerId == null || stepServerId == null) {
+        val stepServerId = if (isSessionNote) null else protocolRepository.getStep(instanceId, stepClientId)?.serverId
+        if (sessionServerId == null || (!isSessionNote && stepServerId == null)) {
             outboxRepository.enqueue(instanceId, OutboxOperationType.CREATE_FILE_ANNOTATION, entity.clientId)
             return Result.success(clientId)
         }
@@ -775,10 +797,10 @@ class SessionRepository @Inject constructor(
         val result = safeApiCall { uploadFileAnnotation(instanceId, baseUrl, auth, sessionServerId, stepServerId, entity) }
         return result.fold(
             onSuccess = { response ->
-                val stepAnnotationId = response.stepAnnotationId
+                val stepAnnotationId = uploadedAnnotationId(entity, response)
                 if (stepAnnotationId == null || response.warning != null) {
                     return Result.failure(
-                        IllegalStateException(response.warning ?: response.message ?: "Upload did not return a step annotation id")
+                        IllegalStateException(response.warning ?: response.message ?: "Upload did not return an annotation id")
                     )
                 }
                 pendingAnnotationFileStorage.remove(
@@ -805,16 +827,19 @@ class SessionRepository @Inject constructor(
         if (entity.serverId != null) return
         val sessionServerId = sessionDao(instanceId).getByClientId(entity.sessionClientId)?.serverId
             ?: throw SyncDependencyException()
-        val stepServerId = protocolRepository.getStep(instanceId, entity.stepClientId)?.serverId
-            ?: throw SyncDependencyException()
+        val stepServerId = if (entity.stepClientId.isEmpty()) {
+            null
+        } else {
+            protocolRepository.getStep(instanceId, entity.stepClientId)?.serverId ?: throw SyncDependencyException()
+        }
         val baseUrl = resolveBaseUrl(instanceId) ?: throw SyncDependencyException("No server configured")
         val auth = authHeader(instanceId) ?: throw SyncDependencyException("Not signed in")
 
         val contextKey = PendingAnnotationFileStorage.contextKey(instanceId)
         val response = uploadFileAnnotation(instanceId, baseUrl, auth, sessionServerId, stepServerId, entity)
-        val stepAnnotationId = response.stepAnnotationId
+        val stepAnnotationId = uploadedAnnotationId(entity, response)
         if (stepAnnotationId == null || response.warning != null) {
-            throw IllegalStateException(response.warning ?: response.message ?: "Upload did not return a step annotation id")
+            throw IllegalStateException(response.warning ?: response.message ?: "Upload did not return an annotation id")
         }
         entity.pendingFileName?.let {
             pendingAnnotationFileStorage.remove(
@@ -830,7 +855,8 @@ class SessionRepository @Inject constructor(
         val database = databaseProvider.databaseFor(instanceId)
         database.withTransaction {
             val dao = database.stepAnnotationDao()
-            val duplicate = dao.getByServerId(stepAnnotationId)
+            val isSessionNote = dao.getByClientId(clientId)?.stepClientId?.isEmpty() == true
+            val duplicate = if (isSessionNote) dao.getSessionNoteByServerId(stepAnnotationId) else dao.getByServerId(stepAnnotationId)
             if (duplicate != null && duplicate.clientId != clientId) dao.deleteByClientIds(listOf(duplicate.clientId))
             dao.markUploaded(clientId, stepAnnotationId)
         }
@@ -856,8 +882,9 @@ class SessionRepository @Inject constructor(
         if (baseUrl == null || auth == null) return Result.failure(ApiError.Transport(IOException("Not signed in")))
 
         val result = safeApiCall {
-            apiClientProvider.sessionApi(baseUrl)
-                .updateStepAnnotation(auth, serverId, UpdateStepAnnotationRequest(AnnotationDataPayload(scratched = scratched)))
+            val api = apiClientProvider.sessionApi(baseUrl)
+            val body = UpdateStepAnnotationRequest(AnnotationDataPayload(scratched = scratched))
+            if (entity.stepClientId.isEmpty()) api.updateSessionAnnotation(auth, serverId, body) else api.updateStepAnnotation(auth, serverId, body)
         }
         return result.fold(
             onSuccess = { stepAnnotationDao(instanceId).upsert(entity.copy(scratched = scratched)); Result.success(Unit) },
@@ -907,18 +934,16 @@ class SessionRepository @Inject constructor(
     private suspend fun pushTranscription(instanceId: String?, serverId: Long, entity: StepAnnotationEntity) {
         val baseUrl = resolveBaseUrl(instanceId) ?: throw SyncDependencyException("No server configured")
         val auth = authHeader(instanceId) ?: throw SyncDependencyException("Not signed in")
-        safeApiCall {
-            apiClientProvider.sessionApi(baseUrl).updateStepAnnotation(
-                auth,
-                serverId,
-                UpdateStepAnnotationRequest(
-                    AnnotationDataPayload(
-                        transcription = entity.transcription,
-                        language = entity.transcriptionLanguage,
-                        translation = entity.translation
-                    )
-                )
+        val body = UpdateStepAnnotationRequest(
+            AnnotationDataPayload(
+                transcription = entity.transcription,
+                language = entity.transcriptionLanguage,
+                translation = entity.translation
             )
+        )
+        safeApiCall {
+            val api = apiClientProvider.sessionApi(baseUrl)
+            if (entity.stepClientId.isEmpty()) api.updateSessionAnnotation(auth, serverId, body) else api.updateStepAnnotation(auth, serverId, body)
         }.getOrThrow()
     }
 
@@ -927,7 +952,7 @@ class SessionRepository @Inject constructor(
             ?: return Result.success(Unit)
         if (!entity.transcription.isNullOrBlank()) return Result.success(Unit)
         val serverId = entity.serverId ?: return Result.success(Unit)
-        val result = runCatching { pushServerTranscriptionRequest(instanceId, serverId) }
+        val result = runCatching { pushServerTranscriptionRequest(instanceId, serverId, entity.stepClientId.isEmpty()) }
         return result.fold(
             onSuccess = { Result.success(Unit) },
             onFailure = { error ->
@@ -945,13 +970,16 @@ class SessionRepository @Inject constructor(
         val entity = stepAnnotationDao(instanceId).getByClientId(clientId) ?: return
         val serverId = entity.serverId ?: throw SyncDependencyException()
         if (!entity.transcription.isNullOrBlank()) return
-        pushServerTranscriptionRequest(instanceId, serverId)
+        pushServerTranscriptionRequest(instanceId, serverId, entity.stepClientId.isEmpty())
     }
 
-    private suspend fun pushServerTranscriptionRequest(instanceId: String?, serverId: Long) {
+    private suspend fun pushServerTranscriptionRequest(instanceId: String?, serverId: Long, isSessionNote: Boolean) {
         val baseUrl = resolveBaseUrl(instanceId) ?: throw SyncDependencyException("No server configured")
         val auth = authHeader(instanceId) ?: throw SyncDependencyException("Not signed in")
-        safeApiCall { apiClientProvider.sessionApi(baseUrl).requestStepAnnotationTranscription(auth, serverId) }.getOrThrow()
+        safeApiCall {
+            val api = apiClientProvider.sessionApi(baseUrl)
+            if (isSessionNote) api.requestSessionAnnotationTranscription(auth, serverId) else api.requestStepAnnotationTranscription(auth, serverId)
+        }.getOrThrow()
     }
 
     suspend fun deleteStepAnnotation(instanceId: String?, clientId: String): Result<Unit> {
@@ -968,7 +996,10 @@ class SessionRepository @Inject constructor(
         val auth = authHeader(instanceId)
         if (baseUrl == null || auth == null) return Result.failure(ApiError.Transport(IOException("Not signed in")))
 
-        val result = safeApiCall { apiClientProvider.sessionApi(baseUrl).deleteStepAnnotation(auth, serverId) }
+        val result = safeApiCall {
+            val api = apiClientProvider.sessionApi(baseUrl)
+            if (entity.stepClientId.isEmpty()) api.deleteSessionAnnotation(auth, serverId) else api.deleteStepAnnotation(auth, serverId)
+        }
         return result.fold(
             onSuccess = { stepAnnotationDao(instanceId).deleteByClientIds(listOf(clientId)); Result.success(Unit) },
             onFailure = { Result.failure(it) }

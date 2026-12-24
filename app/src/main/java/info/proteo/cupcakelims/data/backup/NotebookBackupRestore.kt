@@ -939,6 +939,8 @@ internal object NotebookBackupRestore {
                     pendingFileName = pendingFileName,
                     fileUrl = null,
                     transcription = annotation.transcription,
+                    transcriptionLanguage = annotation.language,
+                    translation = annotation.translation,
                     scratched = annotation.scratched,
                     order = annotation.order,
                     createdAt = annotation.createdAtUnixMs

@@ -104,14 +104,26 @@ class SessionNotesRepository @Inject constructor(
     suspend fun loadNoteTable(instanceId: String?, noteClientId: String): MetadataTableDto? =
         metadataTableCacheStore.loadTable(instanceId, MetadataTableCacheStore.sessionAnnotationKey(noteClientId))
 
-    suspend fun createLocalTextNote(instanceId: String?, sessionClientId: String, text: String): StepAnnotationEntity {
+    suspend fun createSessionNote(instanceId: String?, sessionClientId: String, text: String, annotationType: String = "text"): String {
+        val created = createLocalTextNote(instanceId, sessionClientId, text, annotationType)
+        val synced = attempt { syncLocallyCreatedTextNote(instanceId, created.clientId) }
+        if (!synced) outboxRepository.enqueue(instanceId, OutboxOperationType.CREATE_SESSION_TEXT_ANNOTATION, created.clientId)
+        return created.clientId
+    }
+
+    suspend fun createLocalTextNote(
+        instanceId: String?,
+        sessionClientId: String,
+        text: String,
+        annotationType: String = "text"
+    ): StepAnnotationEntity {
         val dao = noteDao(instanceId)
         val entity = StepAnnotationEntity(
             clientId = UUID.randomUUID().toString(),
             sessionClientId = sessionClientId,
             stepClientId = "",
             annotationText = text,
-            annotationType = "text",
+            annotationType = annotationType,
             order = (dao.sessionNotes(sessionClientId).maxOfOrNull { it.order } ?: -1) + 1,
             createdAt = System.currentTimeMillis()
         )
@@ -132,7 +144,7 @@ class SessionNotesRepository @Inject constructor(
             CreateSessionAnnotationRequest(
                 session = sessionServerId,
                 order = entity.order,
-                annotationData = AnnotationDataPayload(annotationType = "text", annotation = entity.annotationText, autoTranscribe = false)
+                annotationData = AnnotationDataPayload(annotationType = entity.annotationType, annotation = entity.annotationText, autoTranscribe = false)
             )
         )
         dao.upsert(entity.copy(serverId = dto.id))
@@ -208,6 +220,7 @@ class SessionNotesRepository @Inject constructor(
             all += page.results
         }
         val dao = noteDao(instanceId)
+        val syncedBeforeFetch = dao.allSyncedSessionNotes(sessionClientId)
         val authors = databaseProvider.databaseFor(instanceId).recordAuthorDao()
         for (dto in all) {
             authors.record(RecordAuthorKind.SessionAnnotation, dto.id, dto.annotationOwner, dto.annotationOwnerUsername)
@@ -220,8 +233,10 @@ class SessionNotesRepository @Inject constructor(
                 annotationText = dto.annotationText.orEmpty(),
                 annotationType = dto.annotationType,
                 pendingFileName = existing?.pendingFileName,
-                fileUrl = existing?.fileUrl,
-                transcription = dto.transcription,
+                fileUrl = dto.fileUrl ?: existing?.fileUrl,
+                transcription = dto.transcription ?: existing?.transcription,
+                transcriptionLanguage = dto.language ?: existing?.transcriptionLanguage,
+                translation = dto.translation ?: existing?.translation,
                 scratched = dto.scratched,
                 order = dto.order,
                 createdAt = existing?.createdAt ?: System.currentTimeMillis()
@@ -231,6 +246,9 @@ class SessionNotesRepository @Inject constructor(
                 refreshNoteTable(instanceId, entity.clientId, dto.id)
             }
         }
+        val seen = all.map { it.id }.toSet()
+        val stale = syncedBeforeFetch.filter { it.serverId !in seen }
+        if (stale.isNotEmpty()) dao.deleteByClientIds(stale.map { it.clientId })
     }
 
     suspend fun refreshNoteTable(instanceId: String?, noteClientId: String, noteServerId: Long) {

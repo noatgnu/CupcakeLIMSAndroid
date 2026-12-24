@@ -121,6 +121,7 @@ class DictationManualStepsTest {
             ontologyPreferencesStore.markPreloadPromptAnswered()
         }
         removeFixtureNotes()
+        removeSessionFixtureNotes()
         val fixture = File(targetContext.cacheDir, "manual_dictation_fr_centrifuge.wav")
         InstrumentationRegistry.getInstrumentation().context.assets.open("dictation_fixtures/fr_centrifuge.wav").use { input ->
             fixture.outputStream().use { output -> input.copyTo(output) }
@@ -139,6 +140,62 @@ class DictationManualStepsTest {
         }
         runCatching { removeAllTerms() }
         runCatching { removeFixtureNotes() }
+    }
+
+    @Test
+    fun sessionAudioNoteTranscribesInTheBackground() {
+        signIn()
+        bottomTab("Sessions").await().performClick()
+        openSessionWithSteps()
+        val instanceId = instanceRepository.currentContext().instanceIdOrNull()
+        val started = System.currentTimeMillis()
+
+        composeRule.onNodeWithTag("addSessionAnnotation").await().performScrollTo().performClick()
+        composeRule.onNodeWithTag("annotationKind_audio").await().performClick()
+        composeRule.onNodeWithText("Start Recording").await().performClick()
+        composeRule.onNodeWithText("Recording ready", substring = true).await()
+        composeRule.onNodeWithText("Save").performClick()
+
+        composeRule.waitUntil(20_000) {
+            composeRule.onAllNodesWithText("Record Audio").fetchSemanticsNodes().isEmpty() &&
+                composeRule.onAllNodesWithText("on this device…", substring = true).fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithTag("sessionAnnotationsSection").performScrollTo()
+        composeRule.waitForIdle()
+        composeRule.captureManualScreenshot(
+            "steps-android", "session-annotations-01-queued",
+            "A session audio note is saved straight away and waits in the on-device transcription queue.",
+            fullWindow = true
+        )
+
+        composeRule.waitUntil(600_000) { runBlocking { transcriptionQueue.pendingCount(instanceId) } == 0 }
+        val dao = databaseProvider.databaseFor(instanceId).stepAnnotationDao()
+        composeRule.waitUntil(60_000) {
+            runBlocking { dao.all() }.any { it.stepClientId.isEmpty() && it.annotationType == "audio" && it.createdAt >= started && it.serverId != null }
+        }
+        val note = runBlocking { dao.all() }.first {
+            it.stepClientId.isEmpty() && it.annotationType == "audio" && it.createdAt >= started
+        }
+        org.junit.Assert.assertTrue("Transcript: ${note.transcription}", note.transcription.orEmpty().contains("surnageant", ignoreCase = true))
+        org.junit.Assert.assertEquals("fr-FR", note.transcriptionLanguage)
+
+        composeRule.waitUntil(30_000) {
+            request("session-annotations/${note.serverId}/").optString("transcription").contains("surnageant", ignoreCase = true)
+        }
+        val server = request("session-annotations/${note.serverId}/")
+        org.junit.Assert.assertTrue(server.optBoolean("transcribed"))
+
+        composeRule.waitUntil(30_000) {
+            composeRule.onAllNodesWithText("surnageant", substring = true, ignoreCase = true).fetchSemanticsNodes().isNotEmpty() &&
+                composeRule.onAllNodesWithText("Uploading audio note", substring = true).fetchSemanticsNodes().isEmpty()
+        }
+        composeRule.onNodeWithTag("sessionAnnotationsSection").performScrollTo()
+        composeRule.waitForIdle()
+        composeRule.captureManualScreenshot(
+            "steps-android", "session-annotations-02-transcribed",
+            "The transcript fills in under the session audio note when the device finishes.",
+            fullWindow = true
+        )
     }
 
     @Test
@@ -324,6 +381,14 @@ class DictationManualStepsTest {
                     it.optString("transcription").contains("supernatant", ignoreCase = true)
             }
             .forEach { request("step-annotations/${it.getLong("id")}/", method = "DELETE") }
+    }
+
+    private fun removeSessionFixtureNotes() {
+        val results = request("session-annotations/?limit=1000").getJSONArray("results")
+        (0 until results.length()).map { results.getJSONObject(it) }
+            .filter { it.optString("annotation_type") == "audio" }
+            .filter { it.isNull("transcription") || it.optString("transcription").contains("surnageant") }
+            .forEach { request("session-annotations/${it.getLong("id")}/", method = "DELETE") }
     }
 
     private fun serverAnnotationIds(): Set<Long?> {
