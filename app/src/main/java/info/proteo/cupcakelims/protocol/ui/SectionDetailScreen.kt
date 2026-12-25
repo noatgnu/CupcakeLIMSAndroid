@@ -1,9 +1,8 @@
 package info.proteo.cupcakelims.protocol.ui
 
-import info.proteo.cupcakelims.ui.restored.isEditableInContext
-import info.proteo.cupcakelims.data.backup.DeletedResourceDto
-import info.proteo.cupcakelims.ui.components.MissingResourceBadge
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -11,58 +10,61 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.MoreVert
+import androidx.compose.material.icons.outlined.Science
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.ArrowBack
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.foundation.layout.Box
-import androidx.compose.material.icons.outlined.Delete
-import androidx.compose.material.icons.outlined.Edit
-import androidx.compose.material.icons.outlined.MoreVert
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
-import androidx.compose.material.icons.outlined.Science
-import androidx.compose.material.icons.outlined.Close
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
-import androidx.compose.foundation.selection.toggleable
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
+import info.proteo.cupcakelims.data.backup.DeletedResourceDto
 import info.proteo.cupcakelims.protocol.data.ProtocolStepEntity
 import info.proteo.cupcakelims.protocol.data.StepReagentEntity
 import info.proteo.cupcakelims.tutorial.ui.TutorialScreenEffect
 import info.proteo.cupcakelims.tutorial.ui.tutorialAnchor
+import info.proteo.cupcakelims.ui.components.DurationInputFields
+import info.proteo.cupcakelims.ui.components.MissingResourceBadge
+import info.proteo.cupcakelims.ui.restored.isEditableInContext
 import info.proteo.cupcakelims.ui.text.StepTemplateRenderer
 import info.proteo.cupcakelims.ui.theme.LocalReadingComfort
+import info.proteo.cupcakelims.wear.shared.CupcakeDuration
 import kotlinx.coroutines.flow.emptyFlow
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -212,11 +214,10 @@ fun SectionDetailScreen(
                         Icon(Icons.Outlined.Science, contentDescription = null)
                         Text("Insert Reagent")
                     }
-                    OutlinedTextField(
-                        value = viewModel.newStepMinutes,
-                        onValueChange = viewModel::onNewStepMinutesChange,
-                        label = { Text("Minutes (optional)") },
-                        modifier = Modifier.fillMaxWidth()
+                    DurationInputFields(
+                        values = viewModel.newStepDuration,
+                        onValuesChange = viewModel::onNewStepDurationChange,
+                        testTagPrefix = "stepDuration"
                     )
                     viewModel.errorMessage?.let { Text(it, color = MaterialTheme.colorScheme.error) }
                 }
@@ -508,7 +509,7 @@ private fun StepRow(
                 else -> "Local only"
             }
         )
-        step.stepDuration?.let { append(" · ${it / 60} min") }
+        step.stepDuration?.let { append(" · ${CupcakeDuration.compact(it)}") }
     }
     val readingComfort = LocalReadingComfort.current
     val stepEditable = isEditableInContext(step.serverId)

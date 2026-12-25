@@ -1,8 +1,5 @@
 package info.proteo.cupcakelims.protocol.ui
 
-import info.proteo.cupcakelims.data.backup.DeletedResourceQuery
-import info.proteo.cupcakelims.data.backup.DeletedResourceDto
-import info.proteo.cupcakelims.data.backup.BackupReplayRepository
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -18,23 +15,27 @@ import info.proteo.cupcakelims.core.network.ApiError
 import info.proteo.cupcakelims.core.network.userFacingMessage
 import info.proteo.cupcakelims.core.storage.ActiveContext
 import info.proteo.cupcakelims.core.storage.instanceIdOrNull
+import info.proteo.cupcakelims.data.backup.BackupReplayRepository
+import info.proteo.cupcakelims.data.backup.DeletedResourceDto
+import info.proteo.cupcakelims.data.backup.DeletedResourceQuery
 import info.proteo.cupcakelims.navigation.SectionDetailRoute
 import info.proteo.cupcakelims.protocol.data.ProtocolRepository
+import info.proteo.cupcakelims.protocol.data.ProtocolStepEntity
 import info.proteo.cupcakelims.protocol.data.ReagentDto
+import info.proteo.cupcakelims.protocol.data.SectionWithSteps
 import info.proteo.cupcakelims.protocol.data.StepReagentEntity
+import info.proteo.cupcakelims.ui.components.DurationFieldValues
+import javax.inject.Inject
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
-import info.proteo.cupcakelims.protocol.data.ProtocolStepEntity
-import info.proteo.cupcakelims.protocol.data.SectionWithSteps
-import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
-import javax.inject.Inject
 
 @OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel
@@ -262,7 +263,7 @@ class SectionDetailViewModel @Inject constructor(
         private set
     var newStepDescription by mutableStateOf(TextFieldValue(""))
         private set
-    var newStepMinutes by mutableStateOf("")
+    var newStepDuration by mutableStateOf(DurationFieldValues())
         private set
     var editingStepClientId by mutableStateOf<String?>(null)
         private set
@@ -274,14 +275,14 @@ class SectionDetailViewModel @Inject constructor(
     fun openAddStepDialog() {
         editingStepClientId = null
         newStepDescription = TextFieldValue("")
-        newStepMinutes = ""
+        newStepDuration = DurationFieldValues()
         showAddStepDialog = true
     }
 
     fun openEditStepDialog(step: ProtocolStepEntity) {
         editingStepClientId = step.clientId
         newStepDescription = TextFieldValue(step.stepDescription)
-        newStepMinutes = step.stepDuration?.let { (it / 60).toString() } ?: ""
+        newStepDuration = DurationFieldValues.fromTotalSeconds(step.stepDuration)
         showAddStepDialog = true
     }
 
@@ -301,8 +302,8 @@ class SectionDetailViewModel @Inject constructor(
         newStepDescription = TextFieldValue(newText, TextRange(newCursor))
     }
 
-    fun onNewStepMinutesChange(value: String) {
-        if (value.isEmpty() || value.all { it.isDigit() }) newStepMinutes = value
+    fun onNewStepDurationChange(value: DurationFieldValues) {
+        newStepDuration = value
     }
 
     fun saveStep() {
@@ -311,13 +312,13 @@ class SectionDetailViewModel @Inject constructor(
             isSaving = true
             errorMessage = null
             val instanceId = activeContext.value.instanceIdOrNull()
-            val minutes = newStepMinutes.toIntOrNull()
+            val durationSeconds = newStepDuration.totalSeconds
             val editingClientId = editingStepClientId
             val description = newStepDescription.text.trim()
             val result = if (editingClientId != null) {
-                protocolRepository.updateStep(instanceId, editingClientId, description, minutes)
+                protocolRepository.updateStep(instanceId, editingClientId, description, durationSeconds)
             } else {
-                protocolRepository.createStep(instanceId, clientId, description, minutes)
+                protocolRepository.createStep(instanceId, clientId, description, durationSeconds)
             }
             isSaving = false
             result.fold(

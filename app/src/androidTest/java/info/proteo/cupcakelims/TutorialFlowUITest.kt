@@ -360,7 +360,7 @@ class TutorialFlowUITest {
         composeRule.onNode(hasText("Prepare buffer") and !hasTestTag("tutorialStepBody")).await().performClick()
         composeRule.onNodeWithTag("section.addStep").await().performClick()
         composeRule.onNode(hasSetTextAction() and hasText("Description")).await().performTextInput("Dissolve Tris in water")
-        composeRule.onNode(hasSetTextAction() and hasText("Minutes (optional)")).await().performTextInput("15")
+        composeRule.onNodeWithTag("stepDurationMinutes").await().performTextInput("15")
         Espresso.closeSoftKeyboard()
         composeRule.onNodeWithText("Add").await().performClick()
 
@@ -727,9 +727,10 @@ class TutorialFlowUITest {
         awaitStepTitle("Time the column run")
         composeRule.onNodeWithTag("step.actions.$SIZE_EXCLUSION_STEP_2_ID").await().performScrollTo().performClick()
         composeRule.onNodeWithText("Edit step").await().performClick()
-        val minutesField = hasSetTextAction() and hasText("Minutes (optional)")
-        composeRule.onNode(minutesField).await().performTextClearance()
-        composeRule.onNode(minutesField).performTextInput("90")
+        listOf("stepDurationDays", "stepDurationHours", "stepDurationMinutes", "stepDurationSeconds").forEach { tag ->
+            composeRule.onNodeWithTag(tag).await().performTextClearance()
+        }
+        composeRule.onNodeWithTag("stepDurationMinutes").performTextInput("90")
         dismissKeyboardIfOpen()
         composeRule.onNodeWithText("Save").await().performClick()
 

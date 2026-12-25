@@ -16,10 +16,10 @@ import androidx.wear.watchface.complications.data.TimeDifferenceStyle
 import androidx.wear.watchface.complications.datasource.ComplicationDataSourceUpdateRequester
 import androidx.wear.watchface.complications.datasource.ComplicationRequest
 import androidx.wear.watchface.complications.datasource.SuspendingComplicationDataSourceService
+import info.proteo.cupcakelims.wear.shared.CupcakeDuration
 import info.proteo.cupcakelims.wear.shared.WearBenchReconciler
 import info.proteo.cupcakelims.wear.shared.WearBenchTileSummary
 import java.time.Instant
-import java.util.Locale
 
 class CupcakeBenchComplicationService : SuspendingComplicationDataSourceService() {
 
@@ -132,12 +132,7 @@ class CupcakeBenchComplicationService : SuspendingComplicationDataSourceService(
         )
     }
 
-    private fun formatShortDuration(seconds: Int): String {
-        val clamped = maxOf(0, seconds)
-        val mins = clamped / 60
-        val secs = clamped % 60
-        return String.format(Locale.US, "%02d:%02d", mins, secs)
-    }
+    private fun formatShortDuration(seconds: Int): String = CupcakeDuration.clock(seconds)
 
     companion object {
         fun requestUpdate(context: Context) {

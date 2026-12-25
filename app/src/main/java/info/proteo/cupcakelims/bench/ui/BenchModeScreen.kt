@@ -809,7 +809,8 @@ fun BenchModeScreen(
                                 completedStepCount = completedStepCount,
                                 onToggleStepComplete = { viewModel.toggleStepComplete() },
                                 onPrevious = { viewModel.goToPreviousStep() },
-                                onNext = { viewModel.goToNextStep() }
+                                onNext = { viewModel.goToNextStep() },
+                                showsNavigation = false
                             )
                         }
                         visualCue?.let { cue ->
@@ -1085,6 +1086,16 @@ fun BenchModeScreen(
                         ) {
                             Text("Run")
                         }
+                    }
+                    if (currentEntry != null) {
+                        BenchStepNavigationRow(
+                            stepIndex = viewModel.currentStepIndex,
+                            totalSteps = steps.size,
+                            isStepCompleted = checklistProgress.isStepCompleted(currentEntry.step.clientId),
+                            onToggleStepComplete = { viewModel.toggleStepComplete() },
+                            onPrevious = { viewModel.goToPreviousStep() },
+                            onNext = { viewModel.goToNextStep() }
+                        )
                     }
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(controlSpacing)) {
                         Button(
@@ -1396,7 +1407,8 @@ private fun BenchStepHeader(
     completedStepCount: Int,
     onToggleStepComplete: () -> Unit,
     onPrevious: () -> Unit,
-    onNext: () -> Unit
+    onNext: () -> Unit,
+    showsNavigation: Boolean = true
 ) {
     val readingComfort = LocalReadingComfort.current
     val useStackedLayout = LocalDensity.current.fontScale >= 1.5f
@@ -1407,6 +1419,30 @@ private fun BenchStepHeader(
         MaterialTheme.colorScheme.onSurface
     } else {
         MaterialTheme.colorScheme.secondary
+    }
+    if (!showsNavigation) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            Text(
+                sectionTitle,
+                style = MaterialTheme.typography.labelLarge,
+                color = titleColor
+            )
+            Text(
+                "Step ${stepIndex + 1} of $totalSteps",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier.testTag("benchStepCounter")
+            )
+            if (completedStepCount > 0) {
+                Text(
+                    "$completedStepCount/$totalSteps done",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = titleColor,
+                    modifier = Modifier.testTag("benchChecklistProgress")
+                )
+            }
+        }
+        return
     }
     Column(
         modifier = Modifier.fillMaxWidth(),
@@ -1521,6 +1557,65 @@ private fun BenchStepHeader(
                 color = titleColor,
                 modifier = Modifier.testTag("benchChecklistProgress")
             )
+        }
+    }
+}
+
+@Composable
+private fun BenchStepNavigationRow(
+    stepIndex: Int,
+    totalSteps: Int,
+    isStepCompleted: Boolean,
+    onToggleStepComplete: () -> Unit,
+    onPrevious: () -> Unit,
+    onNext: () -> Unit
+) {
+    val readingComfort = LocalReadingComfort.current
+    val stepBtnSize = AccessibleTapTargetMetrics.benchStepButtonSizeDp(readingComfort.largerTapTargets).dp
+    val btnSpacing = AccessibleTapTargetMetrics.spacingDp(readingComfort.largerTapTargets).dp
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(btnSpacing)
+    ) {
+        OutlinedButton(
+            onClick = onToggleStepComplete,
+            modifier = Modifier
+                .weight(1f)
+                .defaultMinSize(minHeight = stepBtnSize)
+                .testTag("benchStepCompleteToggle")
+                .semantics {
+                    contentDescription = if (isStepCompleted) {
+                        "Step ${stepIndex + 1} done, tap to mark not done"
+                    } else {
+                        "Mark step ${stepIndex + 1} done"
+                    }
+                }
+        ) {
+            Icon(
+                if (isStepCompleted) Icons.Outlined.CheckCircle else Icons.Outlined.RadioButtonUnchecked,
+                contentDescription = null
+            )
+            Spacer(Modifier.width(6.dp))
+            Text(if (isStepCompleted) "Step Done" else "Mark Step Done", maxLines = 1)
+        }
+        OutlinedButton(
+            onClick = onPrevious,
+            enabled = stepIndex > 0,
+            modifier = Modifier
+                .defaultMinSize(minWidth = stepBtnSize, minHeight = stepBtnSize)
+                .testTag("benchPreviousStepButton")
+        ) {
+            Icon(Icons.AutoMirrored.Outlined.KeyboardArrowLeft, contentDescription = "Previous step")
+        }
+        OutlinedButton(
+            onClick = onNext,
+            enabled = stepIndex < totalSteps - 1,
+            modifier = Modifier
+                .defaultMinSize(minWidth = stepBtnSize, minHeight = stepBtnSize)
+                .tutorialAnchor("bench.nextStep")
+        ) {
+            Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, contentDescription = "Next step")
         }
     }
 }

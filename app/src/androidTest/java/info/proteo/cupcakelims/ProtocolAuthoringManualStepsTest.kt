@@ -105,12 +105,12 @@ class ProtocolAuthoringManualStepsTest {
 
         composeRule.onNode(hasText(sectionName) and !hasSetTextAction()).performClick()
         composeRule.onNode(hasText("Add Step") and hasClickAction()).await().performClick()
-        composeRule.onNode(hasText("Minutes (optional)")).await()
+        composeRule.onNodeWithTag("stepDurationMinutes").await()
         shot("protocol-06-add-step", "Opening a section and tapping Add Step to define a procedure step.")
 
         field("Description").performTextInput(stepText)
-        field("Minutes (optional)").performTextInput("20")
-        shot("protocol-07-step-filled", "Entering the step instructions and an optional duration in minutes.")
+        composeRule.onNodeWithTag("stepDurationMinutes").performTextInput("20")
+        shot("protocol-07-step-filled", "Entering the step instructions and an optional duration in days, hours, minutes and seconds.")
         composeRule.onNode(hasText("Add") and hasClickAction()).performClick()
         composeRule.onNode(hasText("Transfer the selected colony", substring = true) and !hasSetTextAction()).await()
         shot("protocol-08-step-added", "The saved step listed in the section with its 20 minute duration.")

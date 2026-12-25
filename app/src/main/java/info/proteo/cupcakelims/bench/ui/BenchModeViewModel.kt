@@ -1,6 +1,5 @@
 package info.proteo.cupcakelims.bench.ui
 
-import info.proteo.cupcakelims.ui.restored.locksServerRecords
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -13,20 +12,15 @@ import dagger.assisted.AssistedInject
 import dagger.hilt.android.lifecycle.HiltViewModel
 import info.proteo.cupcakelims.auth.data.InstanceRepository
 import info.proteo.cupcakelims.bench.data.BenchAudioFeedback
-import info.proteo.cupcakelims.bench.data.BenchChecklistStore
-import info.proteo.cupcakelims.bench.data.BenchSessionChecklistProgress
-import info.proteo.cupcakelims.bench.data.BenchUnitConverter
 import info.proteo.cupcakelims.bench.data.BenchAuditEntry
 import info.proteo.cupcakelims.bench.data.BenchBLEController
 import info.proteo.cupcakelims.bench.data.BenchBLEReading
 import info.proteo.cupcakelims.bench.data.BenchBLESessionFormatter
+import info.proteo.cupcakelims.bench.data.BenchChecklistStore
 import info.proteo.cupcakelims.bench.data.BenchCommand
 import info.proteo.cupcakelims.bench.data.BenchCommandParser
 import info.proteo.cupcakelims.bench.data.BenchCommandTrigger
 import info.proteo.cupcakelims.bench.data.BenchContextualVocabulary
-import info.proteo.cupcakelims.transcription.data.DictationTermContext
-import info.proteo.cupcakelims.transcription.data.ProtocolTranscriptionContext
-import info.proteo.cupcakelims.transcription.data.TranscriptionTermRepository
 import info.proteo.cupcakelims.bench.data.BenchEarconKind
 import info.proteo.cupcakelims.bench.data.BenchEntityResolver
 import info.proteo.cupcakelims.bench.data.BenchFavouriteCandidate
@@ -43,7 +37,9 @@ import info.proteo.cupcakelims.bench.data.BenchRunningTimerSnapshot
 import info.proteo.cupcakelims.bench.data.BenchSLMContext
 import info.proteo.cupcakelims.bench.data.BenchSLMEngine
 import info.proteo.cupcakelims.bench.data.BenchSLMNarrationExtractor
+import info.proteo.cupcakelims.bench.data.BenchSessionChecklistProgress
 import info.proteo.cupcakelims.bench.data.BenchTimerMilestoneTracker
+import info.proteo.cupcakelims.bench.data.BenchUnitConverter
 import info.proteo.cupcakelims.bench.data.BenchWakeWordEngine
 import info.proteo.cupcakelims.bench.data.BenchWakeWordModelStore
 import info.proteo.cupcakelims.bench.data.BenchWakeWordSensitivity
@@ -53,8 +49,8 @@ import info.proteo.cupcakelims.core.storage.TranscriptionStore
 import info.proteo.cupcakelims.core.storage.instanceIdOrNull
 import info.proteo.cupcakelims.data.db.CupcakeDatabaseProvider
 import info.proteo.cupcakelims.instrument.data.InstrumentRepository
-import info.proteo.cupcakelims.metadata.data.MetadataOntologySuggester
 import info.proteo.cupcakelims.metadata.data.MetadataColumnDto
+import info.proteo.cupcakelims.metadata.data.MetadataOntologySuggester
 import info.proteo.cupcakelims.metadata.data.MetadataTableDto
 import info.proteo.cupcakelims.metadata.data.SdrfColumnOntologyMapping
 import info.proteo.cupcakelims.ontology.data.OfflineOntologySearch
@@ -82,9 +78,16 @@ import info.proteo.cupcakelims.storage.data.ReagentRepository
 import info.proteo.cupcakelims.storage.data.StorageLocationEntity
 import info.proteo.cupcakelims.storage.data.StorageLocationRepository
 import info.proteo.cupcakelims.storage.data.StoredReagentEntity
+import info.proteo.cupcakelims.transcription.data.DictationTermContext
+import info.proteo.cupcakelims.transcription.data.ProtocolTranscriptionContext
+import info.proteo.cupcakelims.transcription.data.TranscriptionTermRepository
+import info.proteo.cupcakelims.ui.restored.locksServerRecords
 import info.proteo.cupcakelims.ui.text.StepTemplateRenderer
-import info.proteo.cupcakelims.wear.WearBenchSyncManager
 import info.proteo.cupcakelims.ui.text.htmlToPlainText
+import info.proteo.cupcakelims.wear.WearBenchSyncManager
+import info.proteo.cupcakelims.wear.shared.CupcakeDuration
+import java.util.Locale
+import java.util.UUID
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
@@ -100,8 +103,6 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.Json
-import java.util.Locale
-import java.util.UUID
 
 data class BenchStepEntry(
     val sectionTitle: String,
@@ -1984,8 +1985,7 @@ class BenchModeViewModel @AssistedInject constructor(
 
     private fun stockUnitLabel(unit: String?): String = unit?.takeIf { it.isNotBlank() } ?: "no unit"
 
-    private fun formatTimerLabel(seconds: Int): String =
-        if (seconds % 60 == 0) "${seconds / 60}m" else "${seconds / 60}m ${seconds % 60}s"
+    private fun formatTimerLabel(seconds: Int): String = CupcakeDuration.compact(seconds)
 
     private suspend fun resolveOntologyCandidates(columnName: String, explicitOntologyType: String?, query: String): List<BenchOntologyCandidate> {
         val config = ontologySuggester.resolveOntologyConfig(columnName, explicitOntologyType) ?: return emptyList()

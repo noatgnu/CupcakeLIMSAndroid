@@ -127,7 +127,7 @@ class ProtocolRepository @Inject constructor(
         )
     }
 
-    suspend fun createStep(instanceId: String?, sectionClientId: String, description: String, durationMinutes: Int?): Result<Unit> {
+    suspend fun createStep(instanceId: String?, sectionClientId: String, description: String, durationSeconds: Int?): Result<Unit> {
         val section = sectionDao(instanceId).getByClientId(sectionClientId)
             ?: return Result.failure(IllegalStateException("Section not found"))
         val order = stepDao(instanceId).countForSection(sectionClientId)
@@ -136,7 +136,7 @@ class ProtocolRepository @Inject constructor(
             sectionClientId = sectionClientId,
             stepDescription = description,
             order = order,
-            stepDuration = durationMinutes?.let { it * 60 }
+            stepDuration = durationSeconds
         )
         stepDao(instanceId).upsert(entity)
 
@@ -609,10 +609,10 @@ class ProtocolRepository @Inject constructor(
         )
     }
 
-    suspend fun updateStep(instanceId: String?, clientId: String, description: String, durationMinutes: Int?): Result<Unit> {
+    suspend fun updateStep(instanceId: String?, clientId: String, description: String, durationSeconds: Int?): Result<Unit> {
         val entity = stepDao(instanceId).getByClientId(clientId)
             ?: return Result.failure(IllegalStateException("Step not found"))
-        val duration = durationMinutes?.let { it * 60 }
+        val duration = durationSeconds
         if (entity.serverId == null) {
             stepDao(instanceId).upsert(entity.copy(stepDescription = description, stepDuration = duration))
             return Result.success(Unit)

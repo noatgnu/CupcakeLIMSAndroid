@@ -19,9 +19,9 @@ import androidx.wear.tiles.TileBuilders
 import androidx.wear.tiles.TileService
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
+import info.proteo.cupcakelims.wear.shared.CupcakeDuration
 import info.proteo.cupcakelims.wear.shared.WearBenchReconciler
 import info.proteo.cupcakelims.wear.shared.WearBenchTileSummary
-import java.util.Locale
 
 class CupcakeBenchTileService : TileService() {
 
@@ -222,17 +222,7 @@ class CupcakeBenchTileService : TileService() {
             .build()
     }
 
-    private fun formatDuration(seconds: Int): String {
-        val clamped = maxOf(0, seconds)
-        val hrs = clamped / 3600
-        val mins = (clamped % 3600) / 60
-        val secs = clamped % 60
-        return if (hrs > 0) {
-            String.format(Locale.US, "%d:%02d:%02d", hrs, mins, secs)
-        } else {
-            String.format(Locale.US, "%02d:%02d", mins, secs)
-        }
-    }
+    private fun formatDuration(seconds: Int): String = CupcakeDuration.clock(seconds)
 
     companion object {
         private const val RESOURCES_VERSION = "1"

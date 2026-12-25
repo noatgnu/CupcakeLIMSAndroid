@@ -3,53 +3,53 @@ package info.proteo.cupcakelims.session.ui
 import android.view.InputDevice
 import android.view.KeyEvent
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Surface
-import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.semantics.liveRegion
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.material.icons.outlined.Lock
-import info.proteo.cupcakelims.bench.data.BenchCommandTrigger
-import info.proteo.cupcakelims.ui.restored.isEditableInContext
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.ui.text.font.FontWeight
-import info.proteo.cupcakelims.bench.data.AccessibleTapTargetMetrics
-import info.proteo.cupcakelims.ui.theme.LocalBenchInputConfig
-import info.proteo.cupcakelims.ui.theme.LocalReadingComfort
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.Timer
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import info.proteo.cupcakelims.bench.data.AccessibleTapTargetMetrics
+import info.proteo.cupcakelims.bench.data.BenchCommandTrigger
 import info.proteo.cupcakelims.session.data.TimeKeeperEntity
-import kotlinx.coroutines.delay
+import info.proteo.cupcakelims.ui.restored.isEditableInContext
+import info.proteo.cupcakelims.ui.theme.LocalBenchInputConfig
+import info.proteo.cupcakelims.ui.theme.LocalReadingComfort
+import info.proteo.cupcakelims.wear.shared.CupcakeDuration
 import java.time.Instant
-import java.util.Locale
+import kotlinx.coroutines.delay
 
 internal fun remainingSeconds(timeKeeper: TimeKeeperEntity, nowMillis: Long): Int {
     if (!timeKeeper.started) return timeKeeper.currentDuration
@@ -60,8 +60,7 @@ internal fun remainingSeconds(timeKeeper: TimeKeeperEntity, nowMillis: Long): In
     return (timeKeeper.currentDuration - elapsed).coerceAtLeast(0)
 }
 
-internal fun formatTimer(seconds: Int): String =
-    String.format(Locale.US, "%02d:%02d", seconds / 60, seconds % 60)
+internal fun formatTimer(seconds: Int): String = CupcakeDuration.clock(seconds)
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable

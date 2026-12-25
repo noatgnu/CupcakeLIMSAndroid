@@ -87,15 +87,16 @@ import androidx.wear.compose.navigation.composable
 import androidx.wear.compose.navigation.rememberSwipeDismissableNavController
 import androidx.wear.input.RemoteInputIntentHelper
 import info.proteo.cupcakelims.wear.shared.BenchBLESessionFormatter
+import info.proteo.cupcakelims.wear.shared.CupcakeDuration
 import info.proteo.cupcakelims.wear.shared.WearBenchSession
 import info.proteo.cupcakelims.wear.shared.WearBenchStep
 import info.proteo.cupcakelims.wear.shared.WearBenchStepReagent
 import info.proteo.cupcakelims.wear.shared.WearBenchWireKeys
-import kotlinx.coroutines.delay
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import java.util.UUID
+import kotlinx.coroutines.delay
 
 @Composable
 fun WearCupcakeApp(
@@ -1081,15 +1082,7 @@ private fun WearNotesInfoScreen(
 }
 
 private fun formatTimerDuration(seconds: Int): String {
-    val clamped = maxOf(0, seconds)
-    val hrs = clamped / 3600
-    val mins = (clamped % 3600) / 60
-    val secs = clamped % 60
-    return if (hrs > 0) {
-        String.format(Locale.US, "%d:%02d:%02d", hrs, mins, secs)
-    } else {
-        String.format(Locale.US, "%02d:%02d", mins, secs)
-    }
+    return CupcakeDuration.clock(seconds)
 }
 
 private fun formatWearQuantity(value: Double): String {

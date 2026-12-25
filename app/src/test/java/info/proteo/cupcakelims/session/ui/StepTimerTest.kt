@@ -51,9 +51,11 @@ class StepTimerTest {
     }
 
     @Test
-    fun `formats as zero-padded minutes and seconds`() {
+    fun `formats as minutes and seconds, adding hours once the timer reaches an hour`() {
         assertEquals("02:00", formatTimer(120))
         assertEquals("00:07", formatTimer(7))
         assertEquals("10:05", formatTimer(605))
+        assertEquals("4:00:00", formatTimer(14_400))
+        assertEquals("1:30:05", formatTimer(5_405))
     }
 }
