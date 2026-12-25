@@ -93,7 +93,7 @@ class BenchModeManualStepsTest {
             composeRule.captureManualScreenshot(
                 "gui-android-tablet",
                 "bench-mode-tablet",
-                "On Android tablets, Bench Mode uses a two-pane layout with rich step instructions and timers on the left and live status, hotkeys, notes, and command history on the right."
+                "On Android tablets, Bench Mode uses a two-pane layout with step instructions and timers on the left and live status, hotkeys and recent step notes on the right."
             )
             val context = InstrumentationRegistry.getInstrumentation().targetContext
             val screenshotsDir = File(context.getExternalFilesDir(null), "manual_screenshots")
