@@ -31,6 +31,10 @@ internal fun operationLabel(operationType: String): String =
         OutboxOperationType.DELETE_TRANSCRIPTION_TERM -> "Remove dictation term"
         OutboxOperationType.UPDATE_ANNOTATION_TRANSCRIPTION -> "Save transcript"
         OutboxOperationType.REQUEST_SERVER_TRANSCRIPTION -> "Request server transcription"
+        OutboxOperationType.CREATE_JOB_TEXT_NOTE -> "Add job note"
+        OutboxOperationType.CREATE_JOB_FILE_NOTE -> "Upload job note file"
+        OutboxOperationType.UPDATE_JOB_NOTE_TRANSCRIPTION -> "Save job note transcript"
+        OutboxOperationType.REQUEST_JOB_NOTE_TRANSCRIPTION -> "Request job note transcription"
         null -> "Pending change"
     }
 

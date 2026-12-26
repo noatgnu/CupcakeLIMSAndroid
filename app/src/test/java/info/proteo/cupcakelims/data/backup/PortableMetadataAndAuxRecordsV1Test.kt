@@ -6,6 +6,7 @@ import info.proteo.cupcakelims.metadata.data.FavouriteMetadataOptionEntity
 import info.proteo.cupcakelims.metadata.data.MetadataColumnDto
 import info.proteo.cupcakelims.metadata.data.MetadataTableDto
 import info.proteo.cupcakelims.protocol.data.ProtocolRatingEntity
+import info.proteo.cupcakelims.session.data.StepVariationEntity
 import java.util.UUID
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -59,6 +60,29 @@ class PortableMetadataAndAuxRecordsV1Test {
         assertNull(decoded.columns[0].localTempColumnId)
         assertNull(decoded.columns[1].sourceServerId)
         assertEquals("-1", decoded.columns[1].localTempColumnId)
+    }
+
+    @Test
+    fun stepVariationExportsWithTheAppleIdAndRoundTrips() {
+        val record = PortableStepVariationRecordV1.from(
+            entity = StepVariationEntity(
+                serverId = 42,
+                stepServerId = 7,
+                sessionServerId = 48,
+                variationDescription = "Shaken at 200 rpm instead of 180",
+                variationDuration = 5_400
+            ),
+            resolvedStepId = "11111111-0002-4000-8000-000000070002"
+        )
+        assertEquals("22b3bc4a-7593-3109-9cfa-2b4972c3d206", record.id)
+        assertEquals("48", record.sessionServerId)
+        assertNull(record.sessionId)
+        assertEquals(record, PortableStepVariationRecordV1.decode(Json.encodeToString(record)))
+        assertThrows(IllegalArgumentException::class.java) {
+            PortableStepVariationRecordV1.from(
+                StepVariationEntity(serverId = 43, stepServerId = 7, sessionServerId = null, variationDescription = "x", variationDuration = -1)
+            )
+        }
     }
 
     @Test

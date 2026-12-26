@@ -30,8 +30,8 @@ class ProjectMembershipMigrationTest {
         val databaseName = "cupcake-$instanceId.db"
         context.deleteDatabase(databaseName)
         try {
-            helper.createDatabase(databaseName, 29).use { db ->
-                db.execSQL("PRAGMA user_version = 30")
+            helper.createDatabase(databaseName, 30).use { db ->
+                db.execSQL("PRAGMA user_version = 32")
                 db.execSQL(
                     "INSERT INTO outbox (id, operationType, relatedClientId, status, retryCount, createdAt, sequence) " +
                         "VALUES ('operation', 'CREATE_JOB', 'job', 'pending', 0, 1, 1)"
@@ -50,7 +50,7 @@ class ProjectMembershipMigrationTest {
                 null,
                 SQLiteDatabase.OPEN_READONLY
             ).use { db ->
-                assertEquals(30, db.version)
+                assertEquals(32, db.version)
                 db.rawQuery("SELECT relatedClientId FROM outbox WHERE id = 'operation'", null).use { row ->
                     assertTrue(row.moveToFirst())
                     assertEquals("job", row.getString(0))
@@ -90,7 +90,7 @@ class ProjectMembershipMigrationTest {
                 val room = CupcakeDatabaseProvider(context).databaseFor(instanceId)
                 try {
                     val db = room.openHelper.writableDatabase
-                    assertEquals("Schema starting at $version", 29, db.version)
+                    assertEquals("Schema starting at $version", 31, db.version)
                     db.query("SELECT username, isForceOffline FROM instance_metadata WHERE id = 0").use { row ->
                         assertTrue("Metadata starting at $version", row.moveToFirst())
                         assertEquals("offline-user", row.getString(0))
@@ -133,7 +133,7 @@ class ProjectMembershipMigrationTest {
             val first = CupcakeDatabaseProvider(context).databaseFor(instanceId)
             try {
                 val database = first.openHelper.writableDatabase
-                assertEquals(29, database.version)
+                assertEquals(31, database.version)
                 database.execSQL("UPDATE sessions SET name = 'Edited after upgrade' WHERE clientId = 'session'")
                 database.execSQL("UPDATE step_annotations SET pendingFileName = NULL WHERE clientId = 'annotation'")
             } finally {
@@ -199,19 +199,19 @@ class ProjectMembershipMigrationTest {
             val generations = original.resolveSibling("${original.name}.generations")
 
             assertThrows(IOException::class.java) {
-                NotebookMigrationStorage(context).prepare(original, 29) { staged ->
+                NotebookMigrationStorage(context).prepare(original, 31) { staged ->
                     staged.writeText("interrupted migration")
                     throw IOException("Simulated interrupted migration")
                 }
             }
 
             assertOriginalSession(original)
-            assertFalse(generations.resolve("29").exists())
+            assertFalse(generations.resolve("31").exists())
             assertArrayEquals(bytes, generations.resolve("recovery-24").resolve(sourceAttachment.name).readBytes())
 
             val retry = CupcakeDatabaseProvider(context).databaseFor(instanceId)
             try {
-                assertEquals(29, retry.openHelper.writableDatabase.version)
+                assertEquals(31, retry.openHelper.writableDatabase.version)
             } finally {
                 retry.close()
             }
@@ -227,10 +227,10 @@ class ProjectMembershipMigrationTest {
                     room.openHelper.writableDatabase
                 }
                 assertOriginalSession(original)
-                assertFalse(original.resolveSibling("${original.name}.generations").resolve("29").exists())
+                assertFalse(original.resolveSibling("${original.name}.generations").resolve("31").exists())
 
                 sourceAttachment.writeBytes(bytes)
-                assertEquals(29, room.openHelper.writableDatabase.version)
+                assertEquals(31, room.openHelper.writableDatabase.version)
             } finally {
                 room.close()
             }
@@ -365,6 +365,67 @@ class ProjectMembershipMigrationTest {
                 db.query("SELECT COUNT(*) FROM transcription_jobs").use { row ->
                     assertTrue(row.moveToFirst())
                     assertEquals(1, row.getInt(0))
+                }
+            }
+        } finally {
+            InstrumentationRegistry.getInstrumentation().targetContext.deleteDatabase(name)
+        }
+    }
+
+    @Test
+    fun jobNotesMigrationAddsNotesTableAndOwnerAndKeepsJobs() {
+        val name = "job-notes-${UUID.randomUUID()}.db"
+        helper.createDatabase(name, 30).use { db ->
+            db.execSQL(
+                "INSERT INTO jobs (clientId, serverId, jobName, jobType, status, staffUsernames, canEditStaffOnlyColumns, " +
+                    "isLocallyAuthored, createdAt, updatedAt) VALUES ('job', 3, 'HEp-3', 'analysis', 'submitted', '[]', 0, 0, 1, 1)"
+            )
+        }
+        try {
+            helper.runMigrationsAndValidate(name, 31, true, jobNotesMigration).use { db ->
+                db.query("SELECT serverId, ownerUsername FROM jobs WHERE clientId = 'job'").use { row ->
+                    assertTrue(row.moveToFirst())
+                    assertEquals(3L, row.getLong(0))
+                    assertTrue(row.isNull(1))
+                }
+                db.execSQL(
+                    "INSERT INTO job_notes (clientId, jobClientId, annotationText, annotationType, role, `order`, transcribed, " +
+                        "scratched, canEdit, canDelete, createdAt) VALUES ('note', 'job', 'Rack B', 'text', 'user', 0, 0, 0, 1, 1, 1)"
+                )
+                db.execSQL("PRAGMA foreign_keys = ON")
+                db.execSQL("DELETE FROM jobs WHERE clientId = 'job'")
+                db.query("SELECT COUNT(*) FROM job_notes").use { row ->
+                    assertTrue(row.moveToFirst())
+                    assertEquals(0, row.getInt(0))
+                }
+            }
+        } finally {
+            InstrumentationRegistry.getInstrumentation().targetContext.deleteDatabase(name)
+        }
+    }
+
+    @Test
+    fun stepVariationsMigrationAddsAnEmptyVariationTableAndKeepsSessions() {
+        val name = "step-variations-${UUID.randomUUID()}.db"
+        helper.createDatabase(name, 29).use { db ->
+            db.execSQL(
+                "INSERT INTO sessions (clientId, serverId, name, enabled, status, protocolServerIds, protocolClientIds, " +
+                    "isLocallyAuthored, createdAt, projectIds) VALUES ('session', 48, 'Synced session', 0, 'draft', '[]', '[]', 0, 1, '[]')"
+            )
+        }
+        try {
+            helper.runMigrationsAndValidate(name, 30, true, stepVariationsMigration).use { db ->
+                db.query("SELECT serverId FROM sessions WHERE clientId = 'session'").use { row ->
+                    assertTrue(row.moveToFirst())
+                    assertEquals(48L, row.getLong(0))
+                }
+                db.execSQL(
+                    "INSERT INTO step_variations (serverId, stepServerId, sessionServerId, variationDescription, variationDuration) " +
+                        "VALUES (5, 31, 48, 'Shaken at 200 rpm', 5400)"
+                )
+                db.query("SELECT variationDuration FROM step_variations WHERE sessionServerId = 48").use { row ->
+                    assertTrue(row.moveToFirst())
+                    assertEquals(5400, row.getInt(0))
                 }
             }
         } finally {

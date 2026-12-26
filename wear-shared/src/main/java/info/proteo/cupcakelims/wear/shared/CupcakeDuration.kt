@@ -51,6 +51,15 @@ object CupcakeDuration {
         return if (pieces.isEmpty()) "0 seconds" else pieces.joinToString(" ")
     }
 
+    private val shortDuration = Regex("""(?<![\w.])(\d+)([dhms])(?!\w)""")
+    private val unitWords = mapOf("d" to "day", "h" to "hour", "m" to "minute", "s" to "second")
+
+    fun speakable(text: String): String = shortDuration.replace(text) { match ->
+        val value = match.groupValues[1].toIntOrNull() ?: return@replace match.value
+        val unit = unitWords[match.groupValues[2]] ?: return@replace match.value
+        "$value $unit${if (value == 1) "" else "s"}"
+    }
+
     fun clock(totalSeconds: Int): String {
         val clamped = totalSeconds.coerceAtLeast(0)
         val hours = clamped / 3_600

@@ -13,6 +13,7 @@ import androidx.work.WorkerParameters
 import dagger.assisted.Assisted
 import dagger.assisted.AssistedInject
 import info.proteo.cupcakelims.R
+import info.proteo.cupcakelims.job.data.JobNotesRepository
 import info.proteo.cupcakelims.session.data.SessionRepository
 import info.proteo.cupcakelims.session.data.WebVTTFormatter
 import info.proteo.cupcakelims.transcription.data.OnDeviceTranslator
@@ -27,7 +28,8 @@ class TranscriptionQueueWorker @AssistedInject constructor(
     private val queue: TranscriptionQueue,
     private val coordinator: TranscriptionCoordinator,
     private val translator: OnDeviceTranslator,
-    private val sessionRepository: SessionRepository
+    private val sessionRepository: SessionRepository,
+    private val jobNotesRepository: JobNotesRepository
 ) : CoroutineWorker(context, params) {
 
     override suspend fun doWork(): Result {
@@ -38,9 +40,19 @@ class TranscriptionQueueWorker @AssistedInject constructor(
             transcribe = { job -> coordinator.transcribe(queue.audioFile(instanceId, job), TranscriptionQueue.snapshotOf(job), job.clipDurationSeconds) },
             translate = { text, language -> translator.translateToEnglish(text, language).getOrNull() },
             applyTranscript = { clientId, transcript, language, translation ->
-                sessionRepository.updateTranscription(instanceId, clientId, transcript, language, translation).isSuccess
+                if (jobNotesRepository.contains(instanceId, clientId)) {
+                    jobNotesRepository.updateTranscription(instanceId, clientId, transcript, language, translation).isSuccess
+                } else {
+                    sessionRepository.updateTranscription(instanceId, clientId, transcript, language, translation).isSuccess
+                }
             },
-            requestServerTranscription = { clientId -> sessionRepository.requestServerTranscription(instanceId, clientId) },
+            requestServerTranscription = { clientId ->
+                if (jobNotesRepository.contains(instanceId, clientId)) {
+                    jobNotesRepository.requestServerTranscription(instanceId, clientId)
+                } else {
+                    sessionRepository.requestServerTranscription(instanceId, clientId)
+                }
+            },
             onProgress = { remaining -> runCatching { setForeground(foregroundInfo(remaining)) } }
         )
         val waiting = coordinator.withEnginesWarm { processor.drain(instanceId) }

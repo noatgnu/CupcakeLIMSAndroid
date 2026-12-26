@@ -1743,7 +1743,7 @@ class BenchModeViewModel @AssistedInject constructor(
             val spokenItems = items.take(4).joinToString("; ") { it.title }
             val spoken = "Proposed ${items.size} action${if (items.size == 1) "" else "s"}: $spokenItems. Confirm or cancel?"
             audioFeedback.playEarcon(BenchEarconKind.CONFIRM_NEEDED, verbosity)
-            audioFeedback.speak(spoken, verbosity)
+            audioFeedback.speak(CupcakeDuration.speakable(spoken), verbosity)
             val fallbackNote = result.fallbackReason?.let { " (Fallback: $it)" }.orEmpty()
             recordAudit(
                 transcript,

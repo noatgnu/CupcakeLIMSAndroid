@@ -3,6 +3,7 @@ package info.proteo.cupcakelims.data.sync
 import info.proteo.cupcakelims.data.backup.RestoredNotebookSummary
 import info.proteo.cupcakelims.data.backup.TutorialNotebook
 import info.proteo.cupcakelims.instrument.data.InstrumentRepository
+import info.proteo.cupcakelims.job.data.JobNotesRepository
 import info.proteo.cupcakelims.job.data.JobRepository
 import info.proteo.cupcakelims.labgroup.data.LabGroupRepository
 import info.proteo.cupcakelims.metadata.data.FavouriteMetadataOptionRepository
@@ -34,6 +35,7 @@ class SyncCoordinator @Inject constructor(
     private val projectRepository: ProjectRepository,
     private val favouriteMetadataOptionRepository: FavouriteMetadataOptionRepository,
     private val sessionNotesRepository: SessionNotesRepository,
+    private val jobNotesRepository: JobNotesRepository,
     private val transcriptionTermRepository: TranscriptionTermRepository
 ) {
     private val json = Json { ignoreUnknownKeys = true }
@@ -115,6 +117,14 @@ class SyncCoordinator @Inject constructor(
                     remappedColumnIds[payload.localColumnId] = serverId
                     outboxRepository.remapMetadataColumnId(instanceId, payload.localColumnId, serverId)
                 }
+                OutboxOperationType.CREATE_JOB_TEXT_NOTE ->
+                    jobNotesRepository.syncLocallyCreatedTextNote(instanceId, entry.relatedClientId)
+                OutboxOperationType.CREATE_JOB_FILE_NOTE ->
+                    jobNotesRepository.syncLocallyCreatedFileNote(instanceId, entry.relatedClientId)
+                OutboxOperationType.UPDATE_JOB_NOTE_TRANSCRIPTION ->
+                    jobNotesRepository.syncTranscription(instanceId, entry.relatedClientId)
+                OutboxOperationType.REQUEST_JOB_NOTE_TRANSCRIPTION ->
+                    jobNotesRepository.syncServerTranscriptionRequest(instanceId, entry.relatedClientId)
                 OutboxOperationType.CREATE_SESSION_TEXT_ANNOTATION -> {
                     sessionNotesRepository.syncLocallyCreatedTextNote(instanceId, entry.relatedClientId)
                 }

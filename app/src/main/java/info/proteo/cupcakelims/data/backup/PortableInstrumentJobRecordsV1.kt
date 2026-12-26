@@ -216,6 +216,7 @@ internal data class PortableInstrumentJobRecordV1(
             funder = entity.funder,
             costCenter = entity.costCenter,
             isLocallyAuthored = entity.isLocallyAuthored,
+            ownerUsername = entity.ownerUsername,
             createdAtUnixMs = entity.createdAt,
             updatedAtUnixMs = entity.updatedAt
         ).also { it.validate() }

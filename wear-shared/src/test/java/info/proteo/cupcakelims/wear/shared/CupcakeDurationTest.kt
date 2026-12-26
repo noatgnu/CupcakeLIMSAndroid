@@ -33,6 +33,17 @@ class CupcakeDurationTest {
     }
 
     @Test
+    fun speakableTurnsShortDurationsIntoWords() {
+        assertEquals("Timer started (4 hours).", CupcakeDuration.speakable("Timer started (4h)."))
+        assertEquals("Start step timer (1 hour 30 minutes 1 second)", CupcakeDuration.speakable("Start step timer (1h 30m 1s)"))
+        assertEquals("You said 1 day 4 hours", CupcakeDuration.speakable("You said 1d 4h"))
+        assertEquals(
+            "Spin at 5000 rpm in 10 mM Tris, 2.5h, 5ms",
+            CupcakeDuration.speakable("Spin at 5000 rpm in 10 mM Tris, 2.5h, 5ms")
+        )
+    }
+
+    @Test
     fun fieldsResolveToSecondsAndBack() {
         val parts = CupcakeDurationParts(days = 1, hours = 2, minutes = 3, seconds = 4)
         assertEquals(93_784, parts.totalSeconds)

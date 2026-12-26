@@ -6,6 +6,7 @@ import info.proteo.cupcakelims.metadata.data.FavouriteMetadataOptionEntity
 import info.proteo.cupcakelims.metadata.data.MetadataTableCacheStore
 import info.proteo.cupcakelims.metadata.data.MetadataTableDto
 import info.proteo.cupcakelims.protocol.data.ProtocolRatingEntity
+import info.proteo.cupcakelims.session.data.StepVariationEntity
 import info.proteo.cupcakelims.transcription.data.TranscriptionTermEntity
 import info.proteo.cupcakelims.transcription.data.TranscriptionTermScope
 import java.util.UUID
@@ -283,6 +284,27 @@ internal data class PortableStepVariationRecordV1(
 
         fun decode(line: String): PortableStepVariationRecordV1 =
             json.decodeFromString<PortableStepVariationRecordV1>(line).also { it.validate() }
+
+        fun localId(serverId: Long): String {
+            val text = serverId.toString()
+            require(PortableRecordValuesV1.isServerId(text)) { "Invalid step variation server ID" }
+            return UUID.nameUUIDFromBytes("cupcake:portable:v1:step-variation:$text".encodeToByteArray()).toString()
+        }
+
+        fun from(
+            entity: StepVariationEntity,
+            resolvedStepId: String? = null,
+            resolvedSessionId: String? = null
+        ): PortableStepVariationRecordV1 = PortableStepVariationRecordV1(
+            id = localId(entity.serverId),
+            sourceServerId = entity.serverId.toString(),
+            stepId = resolvedStepId,
+            stepServerId = entity.stepServerId.toString(),
+            sessionId = resolvedSessionId,
+            sessionServerId = entity.sessionServerId?.toString(),
+            description = entity.variationDescription,
+            durationSeconds = entity.variationDuration
+        ).also { it.validate() }
     }
 }
 

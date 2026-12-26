@@ -28,6 +28,13 @@ import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
+import info.proteo.cupcakelims.session.data.StepVariationRepository
+import info.proteo.cupcakelims.ui.components.DurationFieldValues
+import io.mockk.coEvery
+import kotlinx.coroutines.launch
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.After
 import org.junit.Before
 import org.junit.Test
@@ -46,8 +53,18 @@ class SessionDetailViewModelTest {
         Dispatchers.resetMain()
     }
 
-    @Test
-    fun `a timekeeper push event for the open session triggers a refetch, a different session's event does not`() = runTest(testDispatcher) {
+    private class Fixture(
+        val viewModel: SessionDetailViewModel,
+        val sessionRepository: SessionRepository,
+        val stepVariationRepository: StepVariationRepository
+    )
+
+    private fun fixture(
+        events: MutableSharedFlow<TimeKeeperEvent> = MutableSharedFlow(),
+        stepVariationRepository: StepVariationRepository = mockk(relaxed = true) {
+            every { observeForSession(any(), any()) } returns flowOf(emptyList())
+        }
+    ): Fixture {
         val instance = KnownInstance("inst-1", "Lab", "https://example.test/api/v1/")
         val instanceRepository = mockk<InstanceRepository> {
             every { activeContext } returns flowOf(ActiveContext.Instance(instance))
@@ -61,13 +78,12 @@ class SessionDetailViewModelTest {
             every { observeStepAnnotations("inst-1", "sess-1") } returns flowOf(emptyList())
         }
 
-        val events = MutableSharedFlow<TimeKeeperEvent>()
         val notificationSocket = mockk<NotificationSocket> {
             every { timeKeeperEvents(any()) } returns events
             every { transcriptionEvents(any()) } returns flowOf()
         }
 
-        SessionDetailViewModel(
+        val viewModel = SessionDetailViewModel(
             clientId = "sess-1",
             instanceRepository = instanceRepository,
             sessionRepository = sessionRepository,
@@ -90,8 +106,16 @@ class SessionDetailViewModelTest {
                 every { observe(any()) } returns flowOf(emptyList())
             },
             sessionNotesRepository = mockk(relaxed = true),
+            stepVariationRepository = stepVariationRepository,
             appearanceStore = mockk<AppearanceStore>(relaxed = true)
         )
+        return Fixture(viewModel, sessionRepository, stepVariationRepository)
+    }
+
+    @Test
+    fun `a timekeeper push event for the open session triggers a refetch, a different session's event does not`() = runTest(testDispatcher) {
+        val events = MutableSharedFlow<TimeKeeperEvent>()
+        val sessionRepository = fixture(events).sessionRepository
         advanceUntilIdle()
 
         events.emit(TimeKeeperEvent.Started(timeKeeperServerId = 1L, sessionServerId = 999L, stepServerId = null, startTime = null))
@@ -101,5 +125,39 @@ class SessionDetailViewModelTest {
         events.emit(TimeKeeperEvent.Started(timeKeeperServerId = 1L, sessionServerId = 7L, stepServerId = null, startTime = null))
         advanceUntilIdle()
         coVerify(exactly = 1) { sessionRepository.refetchTimeKeepers("inst-1", "sess-1", 7L) }
+    }
+
+    @Test
+    fun `saving a variation sends the resolved seconds for the open session and closes the dialog`() = runTest(testDispatcher) {
+        val stepVariationRepository = mockk<StepVariationRepository>(relaxed = true) {
+            every { observeForSession(any(), any()) } returns flowOf(emptyList())
+            coEvery { create(any(), any(), any(), any(), any()) } returns Result.success(Unit)
+        }
+        val viewModel = fixture(stepVariationRepository = stepVariationRepository).viewModel
+        val collector = backgroundScope.launch { viewModel.session.collect {} }
+        advanceUntilIdle()
+        coVerify { stepVariationRepository.refetch("inst-1", 7L) }
+
+        viewModel.openAddVariation(stepServerId = 31L)
+        viewModel.onVariationDescriptionChange("  Shaken at 200 rpm  ")
+        assertFalse(viewModel.canSaveVariation)
+        viewModel.onVariationDurationChange(DurationFieldValues(minutes = "90"))
+        assertTrue(viewModel.canSaveVariation)
+        viewModel.saveVariation()
+        advanceUntilIdle()
+
+        coVerify { stepVariationRepository.create("inst-1", 31L, 7L, "Shaken at 200 rpm", 5_400) }
+        assertNull(viewModel.variationTargetStepServerId)
+        collector.cancel()
+    }
+
+    @Test
+    fun `a zero duration is allowed but empty duration boxes are not`() = runTest(testDispatcher) {
+        val viewModel = fixture().viewModel
+        viewModel.openAddVariation(stepServerId = 31L)
+        viewModel.onVariationDescriptionChange("No incubation")
+        assertFalse(viewModel.canSaveVariation)
+        viewModel.onVariationDurationChange(DurationFieldValues(seconds = "0"))
+        assertTrue(viewModel.canSaveVariation)
     }
 }

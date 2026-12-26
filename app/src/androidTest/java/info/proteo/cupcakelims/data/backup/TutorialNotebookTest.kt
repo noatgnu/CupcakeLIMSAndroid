@@ -310,7 +310,8 @@ class TutorialNotebookTest {
                 projectRepository = mockk(relaxed = true),
                 favouriteMetadataOptionRepository = mockk(relaxed = true),
                 sessionNotesRepository = mockk(relaxed = true),
-                transcriptionTermRepository = mockk(relaxed = true)
+                transcriptionTermRepository = mockk(relaxed = true),
+                jobNotesRepository = mockk(relaxed = true)
             )
             coordinator.syncAll(TutorialNotebook.STORAGE_KEY, pullAll = true)
 

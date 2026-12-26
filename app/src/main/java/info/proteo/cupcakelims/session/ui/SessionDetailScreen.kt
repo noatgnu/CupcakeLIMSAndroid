@@ -120,6 +120,8 @@ import info.proteo.cupcakelims.ui.theme.LocalReadingComfort
 import info.proteo.cupcakelims.wear.shared.CupcakeDuration
 import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.json.Json
+import info.proteo.cupcakelims.ui.components.DurationInputFields
+import androidx.compose.material.icons.automirrored.outlined.CallSplit
 
 private val calculatorHistoryDecoder = Json { ignoreUnknownKeys = true }
 
@@ -152,6 +154,7 @@ fun SessionDetailScreen(
     val timeKeepers by viewModel.timeKeepers.collectAsState()
     val isPinnedToWear by viewModel.isPinnedToWear.collectAsState()
     val checklistProgress by viewModel.checklistProgress.collectAsState()
+    val stepVariations by viewModel.stepVariations.collectAsState()
     var timerPendingResetClientId by remember { mutableStateOf<String?>(null) }
     val largerTapTargets = LocalReadingComfort.current.largerTapTargets
     val benchInputConfig = LocalBenchInputConfig.current
@@ -586,6 +589,17 @@ fun SessionDetailScreen(
                                     addedBy = viewModel.addedBy(annotation, annotationAuthors)
                                 )
                             }
+                            step.serverId?.let { stepServerId -> stepVariations[stepServerId] }.orEmpty().forEach { variation ->
+                                Text(
+                                    "Variation: ${variation.variationDescription} (${CupcakeDuration.compact(variation.variationDuration)})",
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(start = 48.dp, top = 4.dp)
+                                        .testTag("stepVariation_${variation.serverId}"),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
                             val isFirstTutorialStep = sectionWithSteps.section.clientId == firstSectionClientId && stepIndex == 0
                             val addButtonModifier = if (isFirstTutorialStep) {
                                 Modifier
@@ -600,6 +614,16 @@ fun SessionDetailScreen(
                             ) {
                                 Icon(Icons.Outlined.Add, contentDescription = null)
                                 Text(" Add annotation")
+                            }
+                            val variationStepServerId = step.serverId
+                            if (variationStepServerId != null && session?.serverId != null && isEditableInContext(session?.serverId)) {
+                                TextButton(
+                                    onClick = { viewModel.openAddVariation(variationStepServerId) },
+                                    modifier = Modifier.testTag("addVariation_${step.clientId.lowercase()}")
+                                ) {
+                                    Icon(Icons.AutoMirrored.Outlined.CallSplit, contentDescription = null)
+                                    Text(" Add variation")
+                                }
                             }
                             if (addSheetStep != null) {
                                 AddAnnotationSheet(
@@ -648,6 +672,43 @@ fun SessionDetailScreen(
             },
             dismissButton = {
                 TextButton(onClick = viewModel::dismissDeleteDialog) { Text("Cancel") }
+            }
+        )
+    }
+
+    if (viewModel.variationTargetStepServerId != null) {
+        AlertDialog(
+            onDismissRequest = viewModel::dismissAddVariation,
+            title = { Text("Add Variation") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = viewModel.variationDescription,
+                        onValueChange = viewModel::onVariationDescriptionChange,
+                        label = { Text("Description") },
+                        minLines = 2,
+                        modifier = Modifier.fillMaxWidth().testTag("variationDescriptionField")
+                    )
+                    DurationInputFields(
+                        values = viewModel.variationDuration,
+                        onValuesChange = viewModel::onVariationDurationChange,
+                        testTagPrefix = "variationDuration",
+                        label = "Duration"
+                    )
+                    viewModel.variationErrorMessage?.let { message ->
+                        Text(message, color = MaterialTheme.colorScheme.error)
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = viewModel::saveVariation,
+                    enabled = viewModel.canSaveVariation,
+                    modifier = Modifier.testTag("saveVariationButton")
+                ) { Text("Save") }
+            },
+            dismissButton = {
+                TextButton(onClick = viewModel::dismissAddVariation) { Text("Cancel") }
             }
         )
     }

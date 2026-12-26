@@ -136,6 +136,24 @@ interface SessionApi {
         @Body body: SessionAnnotationColumnValueRequest
     ): SessionAnnotationMessageResponse
 
+    @GET("step-variations/")
+    suspend fun listStepVariations(
+        @Header("Authorization") authorization: String,
+        @Query("session") sessionServerId: Long
+    ): PaginatedResponse<StepVariationDto>
+
+    @GET
+    suspend fun listStepVariationsPage(
+        @Url absoluteUrl: String,
+        @Header("Authorization") authorization: String
+    ): PaginatedResponse<StepVariationDto>
+
+    @POST("step-variations/")
+    suspend fun createStepVariation(
+        @Header("Authorization") authorization: String,
+        @Body body: CreateStepVariationRequest
+    ): StepVariationDto
+
     @GET("step-annotations/")
     suspend fun listStepAnnotationsForSession(
         @Header("Authorization") authorization: String,

@@ -25,6 +25,7 @@ import info.proteo.cupcakelims.metadata.data.MetadataTableDto
 import info.proteo.cupcakelims.project.data.ProjectEntity
 import info.proteo.cupcakelims.protocol.data.ProtocolEntity
 import info.proteo.cupcakelims.protocol.data.ProtocolRatingEntity
+import info.proteo.cupcakelims.session.data.StepVariationEntity
 import info.proteo.cupcakelims.protocol.data.ProtocolSectionEntity
 import info.proteo.cupcakelims.protocol.data.ProtocolStepEntity
 import info.proteo.cupcakelims.protocol.data.StepReagentEntity
@@ -44,6 +45,7 @@ import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -96,6 +98,7 @@ class NotebookBackupRestoreTest {
             sourceDb.protocolSectionDao().upsert(ProtocolSectionEntity(sectionId, 21L, protocolId, "Lysis", 0, 300))
             sourceDb.protocolStepDao().upsert(ProtocolStepEntity(stepId, 31L, sectionId, "Add lysis buffer", 0, 180))
             sourceDb.protocolRatingDao().upsert(ProtocolRatingEntity(12L, 40L, 3, 4))
+            sourceDb.stepVariationDao().upsert(StepVariationEntity(60L, 31L, 50L, "Lysed for 1h 30m instead of 3m", 5_400))
 
             val stepReagentId = UUID.randomUUID().toString()
             sourceDb.stepReagentDao().upsert(StepReagentEntity(stepReagentId, 22L, stepId, 20L, "Lysis Buffer", "mL", 2.5, true, 1.5))
@@ -231,6 +234,10 @@ class NotebookBackupRestoreTest {
                 assertEquals(1, restoredDb.jobDao().all().size)
                 assertEquals(1, restoredDb.protocolDao().allWithSectionsAndSteps().size)
                 assertEquals(1, restoredDb.protocolRatingDao().all().size)
+                assertEquals(
+                    listOf(StepVariationEntity(60L, 31L, 50L, "Lysed for 1h 30m instead of 3m", 5_400)),
+                    restoredDb.stepVariationDao().all()
+                )
                 assertEquals(1, restoredDb.stepReagentDao().all().size)
                 assertEquals(1, restoredDb.sessionDao().all().size)
                 assertEquals(2, restoredDb.stepAnnotationDao().all().size)
@@ -451,6 +458,10 @@ class NotebookBackupRestoreTest {
             val instId = PortableInstrumentRecordV1.localId(300L)
             val usageId = UUID.randomUUID().toString()
             val photoBytes = byteArrayOf(0x89.toByte(), 0x50, 0x4e, 0x47, 1, 2, 3)
+            val jobId = UUID.randomUUID().toString()
+            val textNoteId = UUID.randomUUID().toString()
+            val audioNoteId = UUID.randomUUID().toString()
+            val audioBytes = byteArrayOf(0, 0, 0, 0x18, 0x66, 0x74, 0x79, 0x70, 7, 7)
 
             val provFile = File(tempRoot, "prov.ndjson").apply {
                 writeText("""{"id":"${PortableNotebookProvenanceRecordV1.canonicalId}","baseUrl":"https://apple-lab.example.org","username":"appleuser","isStaff":false}""" + "\n")
@@ -476,8 +487,21 @@ class NotebookBackupRestoreTest {
             val maintFile = File(tempRoot, "maint.ndjson").apply {
                 writeText("""{"id":"${UUID.randomUUID()}","sourceServerId":"901","instrumentId":"$instId","instrumentServerId":"300","instrumentName":"Bench pH Meter","maintenanceType":"calibration","status":"completed","isTemplate":false}""" + "\n")
             }
+            val jobFile = File(tempRoot, "job.ndjson").apply {
+                writeText("""{"id":"$jobId","sourceServerId":"406","jobName":"Apple run","jobType":"analysis","status":"draft","staffServerIds":[],"staffUsernames":["appleuser"],"canEditStaffOnlyColumns":false,"isLocallyAuthored":false,"ownerUsername":"appleuser","createdAtUnixMs":1700000000000,"updatedAtUnixMs":1700000000000}""" + "\n")
+            }
+            val jobNoteFile = File(tempRoot, "job-notes.ndjson").apply {
+                writeText(
+                    """{"id":"$textNoteId","sourceServerId":"81","sourceAnnotationServerId":"901","instrumentJobId":"$jobId","annotationType":"text","text":"Rack B","role":"user","order":0,"scratched":false,"transcribed":false,"canEdit":false,"canDelete":false,"createdAtUnixMs":1700000003000,"createdByUsername":"requester"}""" + "\n" +
+                        """{"id":"$audioNoteId","instrumentJobId":"$jobId","annotationType":"audio","text":"","role":"staff","order":1,"scratched":false,"transcribed":true,"transcription":"WEBVTT","language":"fr","canEdit":true,"canDelete":true,"attachment":{"id":"$audioNoteId","origin":"pendingLocal","fileExtension":"m4a"},"createdAtUnixMs":1700000004000,"createdByUsername":"appleuser"}""" + "\n"
+                )
+            }
+            val audioFile = File(tempRoot, "$audioNoteId.bin").apply { writeBytes(audioBytes) }
             val pendingFile = File(tempRoot, "pending.ndjson").apply {
-                writeText("""{"id":"${UUID.randomUUID()}","sourcePlatform":"apple","operation":"createStepImageAnnotation","targetKind":"local","relatedId":"$photoId","sourceState":"pending","dispatch":"paused","retryCount":0,"createdAtUnixMs":1700000001000,"sequence":"1"}""" + "\n")
+                writeText(
+                    """{"id":"${UUID.randomUUID()}","sourcePlatform":"apple","operation":"createStepImageAnnotation","targetKind":"local","relatedId":"$photoId","sourceState":"pending","dispatch":"paused","retryCount":0,"createdAtUnixMs":1700000001000,"sequence":"1"}""" + "\n" +
+                        """{"id":"${UUID.randomUUID()}","sourcePlatform":"apple","operation":"createInstrumentJobFileNote","targetKind":"local","relatedId":"$audioNoteId","sourceState":"pending","dispatch":"paused","retryCount":0,"createdAtUnixMs":1700000004000,"sequence":"2"}""" + "\n"
+                )
             }
             val photoFile = File(tempRoot, "$photoId.bin").apply { writeBytes(photoBytes) }
 
@@ -493,8 +517,11 @@ class NotebookBackupRestoreTest {
                     NotebookBackupPayload.Source(NotebookBackupPayload.EntryKind.Records, "instruments", instFile),
                     NotebookBackupPayload.Source(NotebookBackupPayload.EntryKind.Records, "instrument_usages", usageFile),
                     NotebookBackupPayload.Source(NotebookBackupPayload.EntryKind.Records, "maintenance_logs", maintFile),
+                    NotebookBackupPayload.Source(NotebookBackupPayload.EntryKind.Records, "instrument_jobs", jobFile),
+                    NotebookBackupPayload.Source(NotebookBackupPayload.EntryKind.Records, "instrument_job_notes", jobNoteFile),
                     NotebookBackupPayload.Source(NotebookBackupPayload.EntryKind.Records, "pending_operations", pendingFile),
-                    NotebookBackupPayload.Source(NotebookBackupPayload.EntryKind.Attachment, photoId, photoFile)
+                    NotebookBackupPayload.Source(NotebookBackupPayload.EntryKind.Attachment, photoId, photoFile),
+                    NotebookBackupPayload.Source(NotebookBackupPayload.EntryKind.Attachment, audioNoteId, audioFile)
                 ),
                 payload
             )
@@ -504,7 +531,8 @@ class NotebookBackupRestoreTest {
             restoredContextKey = PendingAnnotationFileStorage.contextKey(restored.metadata.summary.storageKey)
             assertEquals(NotebookBackupPayload.Platform.Apple, restored.metadata.sourcePlatform)
             assertEquals("Restored apple-lab.example.org", restored.metadata.label)
-            assertEquals(1, restored.metadata.pausedPendingOperations.size)
+            assertEquals(2, restored.metadata.pausedPendingOperations.size)
+            assertEquals(2, restored.metadata.recordCounts["instrument_job_notes"])
 
             val db = Room.databaseBuilder(context, CupcakeDatabase::class.java, restored.databaseFile.absolutePath).build()
             try {
@@ -520,6 +548,18 @@ class NotebookBackupRestoreTest {
                     allowLegacyFallback = false
                 )
                 assertArrayEquals(photoBytes, photoOnDisk.readBytes())
+                assertEquals("appleuser", db.jobDao().getByClientId(jobId)?.ownerUsername)
+                val notes = db.jobNoteDao().forJob(jobId).sortedBy { it.order }
+                assertEquals(listOf("user", "staff"), notes.map { it.role })
+                assertEquals(81L, notes[0].serverId)
+                assertEquals(901L, notes[0].annotationServerId)
+                assertEquals("requester", notes[0].authorUsername)
+                assertEquals(false, notes[0].canEdit)
+                assertNull(notes[1].serverId)
+                assertEquals("WEBVTT", notes[1].transcription)
+                assertEquals("fr", notes[1].transcriptionLanguage)
+                val audioOnDisk = PendingAnnotationFileStorage(context).file(notes[1].pendingFileName!!, restoredContextKey, allowLegacyFallback = false)
+                assertArrayEquals(audioBytes, audioOnDisk.readBytes())
             } finally {
                 db.close()
             }

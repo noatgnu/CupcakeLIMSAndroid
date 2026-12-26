@@ -12,6 +12,8 @@ import info.proteo.cupcakelims.instrument.data.InstrumentDao
 import info.proteo.cupcakelims.instrument.data.InstrumentEntity
 import info.proteo.cupcakelims.job.data.JobDao
 import info.proteo.cupcakelims.job.data.JobEntity
+import info.proteo.cupcakelims.job.data.JobNoteDao
+import info.proteo.cupcakelims.job.data.JobNoteEntity
 import info.proteo.cupcakelims.labgroup.data.LabGroupDao
 import info.proteo.cupcakelims.labgroup.data.LabGroupEntity
 import info.proteo.cupcakelims.metadata.data.CachedMetadataTableDao
@@ -34,6 +36,8 @@ import info.proteo.cupcakelims.session.data.StepAnnotationDao
 import info.proteo.cupcakelims.project.data.ProjectDao
 import info.proteo.cupcakelims.project.data.ProjectEntity
 import info.proteo.cupcakelims.session.data.StepAnnotationEntity
+import info.proteo.cupcakelims.session.data.StepVariationDao
+import info.proteo.cupcakelims.session.data.StepVariationEntity
 import info.proteo.cupcakelims.session.data.TimeKeeperDao
 import info.proteo.cupcakelims.session.data.TimeKeeperEntity
 import info.proteo.cupcakelims.storage.data.ReagentActionDao
@@ -71,9 +75,11 @@ import info.proteo.cupcakelims.transcription.queue.TranscriptionJobEntity
         CachedMetadataTableEntity::class,
         RecordAuthorEntity::class,
         TranscriptionTermEntity::class,
-        TranscriptionJobEntity::class
+        TranscriptionJobEntity::class,
+        StepVariationEntity::class,
+        JobNoteEntity::class
     ],
-    version = 29,
+    version = 31,
     exportSchema = true,
     autoMigrations = [
         AutoMigration(from = 1, to = 2),
@@ -124,4 +130,6 @@ abstract class CupcakeDatabase : RoomDatabase() {
     abstract fun recordAuthorDao(): RecordAuthorDao
     abstract fun transcriptionTermDao(): TranscriptionTermDao
     abstract fun transcriptionJobDao(): TranscriptionJobDao
+    abstract fun stepVariationDao(): StepVariationDao
+    abstract fun jobNoteDao(): JobNoteDao
 }

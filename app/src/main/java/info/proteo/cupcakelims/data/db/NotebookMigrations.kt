@@ -55,6 +55,33 @@ internal val transcriptionJobsMigration = object : Migration(28, 29) {
     }
 }
 
+internal val stepVariationsMigration = object : Migration(29, 30) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS `step_variations` (`serverId` INTEGER NOT NULL, `stepServerId` INTEGER NOT NULL, " +
+                "`sessionServerId` INTEGER, `variationDescription` TEXT NOT NULL, `variationDuration` INTEGER NOT NULL, " +
+                "PRIMARY KEY(`serverId`))"
+        )
+    }
+}
+
+internal val jobNotesMigration = object : Migration(30, 31) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE jobs ADD COLUMN ownerUsername TEXT")
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS `job_notes` (`clientId` TEXT NOT NULL, `serverId` INTEGER, `annotationServerId` INTEGER, " +
+                "`jobClientId` TEXT NOT NULL, `annotationText` TEXT NOT NULL, `annotationType` TEXT NOT NULL, `role` TEXT NOT NULL, " +
+                "`order` INTEGER NOT NULL, `authorUsername` TEXT, `transcription` TEXT, `transcriptionLanguage` TEXT, " +
+                "`translation` TEXT, `transcribed` INTEGER NOT NULL, `pendingFileName` TEXT, `fileUrl` TEXT, " +
+                "`scratched` INTEGER NOT NULL, `canEdit` INTEGER NOT NULL, `canDelete` INTEGER NOT NULL, `createdAt` INTEGER NOT NULL, " +
+                "PRIMARY KEY(`clientId`), FOREIGN KEY(`jobClientId`) REFERENCES `jobs`(`clientId`) ON UPDATE NO ACTION ON DELETE CASCADE )"
+        )
+        db.execSQL("CREATE INDEX IF NOT EXISTS `index_job_notes_jobClientId` ON `job_notes` (`jobClientId`)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS `index_job_notes_serverId` ON `job_notes` (`serverId`)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS `index_job_notes_annotationServerId` ON `job_notes` (`annotationServerId`)")
+    }
+}
+
 internal val notebookMigrations = arrayOf(
     migration(6, 7,
         "ALTER TABLE jobs ADD COLUMN labGroupId INTEGER",
@@ -93,7 +120,9 @@ internal val notebookMigrations = arrayOf(
     jobProjectClientIdMigration,
     recordAuthorsMigration,
     transcriptionTermsMigration,
-    transcriptionJobsMigration
+    transcriptionJobsMigration,
+    stepVariationsMigration,
+    jobNotesMigration
 )
 
 private fun migration(from: Int, to: Int, vararg statements: String): Migration = object : Migration(from, to) {

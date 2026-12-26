@@ -40,7 +40,7 @@ internal data class PortablePendingOperationV1(
     fun requireAttachments(included: Set<String>) {
         val requiresBytes = when (sourcePlatform) {
             NotebookBackupPayload.Platform.Apple -> operation in appleUploadOperations
-            NotebookBackupPayload.Platform.Android -> operation == "createFileAnnotation"
+            NotebookBackupPayload.Platform.Android -> operation in androidUploadOperations
         }
         require(!requiresBytes || targetKind == TargetKind.Local && relatedId in included) {
             "Pending upload is missing its annotation attachment bytes"
@@ -75,8 +75,10 @@ internal data class PortablePendingOperationV1(
             "createStepAudioAnnotation", "createSessionAudioAnnotation",
             "createStepImageAnnotation", "createSessionImageAnnotation",
             "createStepVideoAnnotation", "createSessionVideoAnnotation",
-            "createStepSketchAnnotation", "createSessionSketchAnnotation"
+            "createStepSketchAnnotation", "createSessionSketchAnnotation",
+            "createInstrumentJobFileNote"
         )
+        private val androidUploadOperations = setOf("createFileAnnotation", "createInstrumentJobFileNote")
 
         fun from(entry: OutboxEntity): PortablePendingOperationV1 {
             val payload = entry.payloadJson?.encodeToByteArray(throwOnInvalidSequence = true)?.let {

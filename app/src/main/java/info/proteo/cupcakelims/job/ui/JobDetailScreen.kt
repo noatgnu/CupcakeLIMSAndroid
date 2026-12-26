@@ -309,6 +309,8 @@ fun JobDetailScreen(
             ) {
                 Text("Submit")
             }
+            HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
+            JobNotesSection(jobClientId = current.clientId)
         }
         }
     }

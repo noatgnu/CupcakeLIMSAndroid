@@ -21,7 +21,8 @@ data class JobDto(
     val metadataTable: Long? = null,
     val metadataTableName: String? = null,
     val canEditStaffOnlyColumns: Boolean = false,
-    val project: Long? = null
+    val project: Long? = null,
+    val userUsername: String? = null
 )
 
 @Serializable
@@ -70,4 +71,65 @@ data class CreateMetadataFromTemplateResponse(
     val message: String? = null,
     val metadataTable: MetadataTableDto,
     val jobId: Long
+)
+
+@Serializable
+data class JobNoteDto(
+    val id: Long,
+    val instrumentJob: Long,
+    val annotation: Long? = null,
+    val annotationText: String? = null,
+    val annotationType: String? = null,
+    val role: String = "user",
+    val order: Int = 0,
+    val annotationUser: String? = null,
+    val transcribed: Boolean? = null,
+    val transcription: String? = null,
+    val language: String? = null,
+    val translation: String? = null,
+    val scratched: Boolean? = null,
+    val fileUrl: String? = null,
+    val canEdit: Boolean? = null,
+    val canDelete: Boolean? = null,
+    val createdAt: String? = null
+)
+
+@Serializable
+data class JobNoteTextData(
+    val annotationType: String = "text",
+    val annotation: String,
+    val autoTranscribe: Boolean = false
+)
+
+@Serializable
+data class CreateJobNoteRequest(
+    val instrumentJob: Long,
+    val annotationData: JobNoteTextData,
+    val role: String? = null
+)
+
+@Serializable
+data class JobNoteTranscriptionData(
+    val transcription: String?,
+    val language: String?,
+    val translation: String?
+)
+
+@Serializable
+data class UpdateJobNoteTranscriptionRequest(
+    val annotationData: JobNoteTranscriptionData
+)
+
+@Serializable
+data class UpdateJobNoteScratchedRequest(
+    val scratched: Boolean
+)
+
+@Serializable
+data class JobNoteUploadResponse(
+    val annotationId: Long? = null,
+    val instrumentJobAnnotationId: Long? = null,
+    val message: String? = null,
+    val warning: String? = null,
+    val error: String? = null
 )

@@ -54,6 +54,7 @@ class ProtocolAuthoringManualStepsTest {
     private val stepText = "Transfer the selected colony into 300 mL LB Broth Medium."
     private val sessionName = "Rab10 Starter Culture Run"
     private val note = "Selected an isolated colony. Labelled the flask Rab10-01."
+    private val variationText = "Grown at 30 °C instead of 37 °C"
     private val client = OkHttpClient()
     private var token: String? = null
 
@@ -244,6 +245,17 @@ class ProtocolAuthoringManualStepsTest {
         composeRule.onNode(hasText(note) and !hasSetTextAction()).await()
         Thread.sleep(500)
         shot("session-07-annotation-added", "Saved annotations appear directly under the step they belong to.")
+
+        composeRule.onAllNodes(hasText("Add variation", substring = true) and hasClickAction()).onFirst().await().performClick()
+        composeRule.onNodeWithTag("variationDescriptionField").await().performTextInput(variationText)
+        composeRule.onNodeWithTag("variationDurationMinutes").performTextInput("90")
+        composeRule.onNode(hasText("1h 30m")).await()
+        Espresso.closeSoftKeyboard()
+        shot("session-variation-01-dialog", "Add variation records how this run differed from the step, with its own duration. 90 minutes rolls over to 1h 30m.")
+        composeRule.onNodeWithTag("saveVariationButton").performClick()
+        composeRule.onNode(hasText("Variation: $variationText (1h 30m)")).await()
+        Thread.sleep(500)
+        shot("session-variation-02-added", "The saved variation appears under its step for everyone in the session.")
 
         composeRule.onNodeWithContentDescription("Back").performClick()
         composeRule.onNode(hasText(sessionName) and !hasSetTextAction()).await()

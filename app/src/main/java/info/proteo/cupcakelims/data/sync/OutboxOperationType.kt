@@ -27,7 +27,11 @@ enum class OutboxOperationType(val wireValue: String) {
     UPDATE_TRANSCRIPTION_TERM("updateTranscriptionTerm"),
     DELETE_TRANSCRIPTION_TERM("deleteTranscriptionTerm"),
     UPDATE_ANNOTATION_TRANSCRIPTION("updateAnnotationTranscription"),
-    REQUEST_SERVER_TRANSCRIPTION("requestServerTranscription");
+    REQUEST_SERVER_TRANSCRIPTION("requestServerTranscription"),
+    CREATE_JOB_TEXT_NOTE("createInstrumentJobTextNote"),
+    CREATE_JOB_FILE_NOTE("createInstrumentJobFileNote"),
+    UPDATE_JOB_NOTE_TRANSCRIPTION("updateInstrumentJobNoteTranscription"),
+    REQUEST_JOB_NOTE_TRANSCRIPTION("requestInstrumentJobNoteTranscription");
 
     companion object {
         fun fromWireValue(value: String): OutboxOperationType =

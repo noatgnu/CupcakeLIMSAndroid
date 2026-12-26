@@ -28,6 +28,7 @@ import info.proteo.cupcakelims.protocol.data.StepReagentEntity
 import info.proteo.cupcakelims.session.data.PendingAnnotationFileStorage
 import info.proteo.cupcakelims.session.data.SessionEntity
 import info.proteo.cupcakelims.session.data.StepAnnotationEntity
+import info.proteo.cupcakelims.session.data.StepVariationEntity
 import info.proteo.cupcakelims.session.data.TimeKeeperEntity
 import info.proteo.cupcakelims.storage.data.ReagentActionEntity
 import info.proteo.cupcakelims.storage.data.StorageLocationEntity
@@ -99,7 +100,8 @@ internal object NotebookBackupRestore {
         "folder_annotations",
         "time_keepers",
         "pending_operations",
-        "transcription_terms"
+        "transcription_terms",
+        "instrument_job_notes"
     )
 
     suspend fun restore(
@@ -167,6 +169,7 @@ internal object NotebookBackupRestore {
             val decoded = decodeAndValidateRecords(extractedDir, manifest, checkCancelled)
             val pendingFileMap = stageAttachments(
                 annotations = decoded.annotations,
+                jobNotes = decoded.instrumentJobNotes,
                 extractedDir = extractedDir,
                 includedAttachmentIds = decoded.includedAttachmentIds,
                 attachmentStorage = attachmentStorage,
@@ -283,6 +286,7 @@ internal object NotebookBackupRestore {
         val maintenanceLogs: List<PortableMaintenanceLogRecordV1>,
         val instrumentJobs: List<PortableInstrumentJobRecordV1>,
         val instrumentJobAnnotations: List<PortableInstrumentJobAnnotationRecordV1>,
+        val instrumentJobNotes: List<PortableInstrumentJobNoteRecordV1>,
         val metadataTables: List<PortableMetadataTableRecordV1>,
         val metadataTableTemplates: List<PortableMetadataTableTemplateRecordV1>,
         val favouriteMetadataOptions: List<PortableFavouriteMetadataOptionRecordV1>,
@@ -331,7 +335,8 @@ internal object NotebookBackupRestore {
                 "folder_annotations" to folderAnnotations.size,
                 "time_keepers" to timeKeepers.size,
                 "pending_operations" to pendingOperations.size,
-                "transcription_terms" to transcriptionTerms.size
+                "transcription_terms" to transcriptionTerms.size,
+                "instrument_job_notes" to instrumentJobNotes.size
             ).filter { it.second > 0 }.toMap()
     }
 
@@ -369,6 +374,7 @@ internal object NotebookBackupRestore {
         val timeKeepers = readNdjson("time_keepers", extractedDir, checkCancelled, PortableTimeKeeperRecordV1::decode)
         val pendingOperations = readNdjson("pending_operations", extractedDir, checkCancelled, PortablePendingOperationV1::decode)
         val transcriptionTerms = readNdjson("transcription_terms", extractedDir, checkCancelled, PortableTranscriptionTermRecordV1::decode)
+        val instrumentJobNotes = readNdjson("instrument_job_notes", extractedDir, checkCancelled, PortableInstrumentJobNoteRecordV1::decode)
 
         val projectIds = uniqueIds(projects.map { it.id })
         val labGroupIds = uniqueIds(labGroups.map { it.id })
@@ -400,6 +406,10 @@ internal object NotebookBackupRestore {
         uniqueIds(pendingOperations.map { it.id })
         uniqueIds(provenance.map { it.id })
         uniqueIds(transcriptionTerms.map { it.id })
+        val jobNoteIds = uniqueIds(instrumentJobNotes.map { it.id })
+        if (annotations.any { it.id in jobNoteIds }) {
+            throw RestoreException(Failure.MalformedBackup, "Job note reuses an annotation ID")
+        }
 
         val linksValid =
             labGroups.all { it.parentGroupId == null || it.parentGroupId in labGroupIds } &&
@@ -415,6 +425,7 @@ internal object NotebookBackupRestore {
                 reagentActions.all { it.storedReagentId in storedReagentIds } &&
                 instrumentJobs.all { it.projectId == null || it.projectId in projectIds } &&
                 instrumentJobAnnotations.all { it.instrumentJobId in instrumentJobIds } &&
+                instrumentJobNotes.all { it.instrumentJobId in instrumentJobIds } &&
                 metadataTables.all { it.instrumentJobId == null || it.instrumentJobId in instrumentJobIds } &&
                 metadataTables.all { table ->
                     table.sessionAnnotationId == null ||
@@ -436,6 +447,13 @@ internal object NotebookBackupRestore {
         for (annotation in annotations) {
             try {
                 annotation.validateAttachmentCoverage(includedAttachmentIds, excludedAttachmentIds)
+            } catch (e: IllegalArgumentException) {
+                throw RestoreException(Failure.MissingAttachment, e.message, e)
+            }
+        }
+        for (note in instrumentJobNotes) {
+            try {
+                note.validateAttachmentCoverage(includedAttachmentIds, excludedAttachmentIds)
             } catch (e: IllegalArgumentException) {
                 throw RestoreException(Failure.MissingAttachment, e.message, e)
             }
@@ -462,6 +480,7 @@ internal object NotebookBackupRestore {
             maintenanceLogs = maintenanceLogs,
             instrumentJobs = instrumentJobs,
             instrumentJobAnnotations = instrumentJobAnnotations,
+            instrumentJobNotes = instrumentJobNotes,
             metadataTables = metadataTables,
             metadataTableTemplates = metadataTableTemplates,
             favouriteMetadataOptions = favouriteMetadataOptions,
@@ -484,6 +503,7 @@ internal object NotebookBackupRestore {
 
     private fun stageAttachments(
         annotations: List<PortableAnnotationRecordV1>,
+        jobNotes: List<PortableInstrumentJobNoteRecordV1>,
         extractedDir: File,
         includedAttachmentIds: Set<String>,
         attachmentStorage: PendingAnnotationFileStorage,
@@ -493,6 +513,9 @@ internal object NotebookBackupRestore {
         val extensionsById = annotations.mapNotNull { ann ->
             val att = ann.attachment ?: return@mapNotNull null
             att.id to (att.fileExtension ?: defaultExtension(ann.annotationType))
+        }.toMap() + jobNotes.mapNotNull { note ->
+            val att = note.attachment ?: return@mapNotNull null
+            att.id to (att.fileExtension ?: defaultExtension(note.annotationType))
         }.toMap()
         val result = mutableMapOf<String, String>()
         for (attachmentId in includedAttachmentIds.sorted()) {
@@ -743,9 +766,14 @@ internal object NotebookBackupRestore {
                     createdAt = job.createdAtUnixMs,
                     updatedAt = job.updatedAtUnixMs,
                     projectId = job.projectServerId?.toLongOrNull(),
-                    projectClientId = job.projectId
+                    projectClientId = job.projectId,
+                    ownerUsername = job.ownerUsername
                 )
             )
+        }
+
+        for (note in decoded.instrumentJobNotes) {
+            db.jobNoteDao().upsert(note.toEntity(note.instrumentJobId, note.attachment?.let { pendingFileMap[it.id] }))
         }
 
         var nextSyntheticTableId = -1L
@@ -880,6 +908,22 @@ internal object NotebookBackupRestore {
                     serverId = serverId,
                     complexityRating = rating.complexityRating,
                     durationRating = rating.durationRating
+                )
+            )
+        }
+
+        for (variation in decoded.stepVariations) {
+            val serverId = variation.sourceServerId.toLongOrNull()
+                ?: throw RestoreException(Failure.MalformedBackup, "Invalid step variation server ID")
+            val stepServerId = variation.stepServerId.toLongOrNull()
+                ?: throw RestoreException(Failure.MalformedBackup, "Invalid step variation step server ID")
+            db.stepVariationDao().upsert(
+                StepVariationEntity(
+                    serverId = serverId,
+                    stepServerId = stepServerId,
+                    sessionServerId = variation.sessionServerId?.toLongOrNull(),
+                    variationDescription = variation.description,
+                    variationDuration = variation.durationSeconds
                 )
             )
         }

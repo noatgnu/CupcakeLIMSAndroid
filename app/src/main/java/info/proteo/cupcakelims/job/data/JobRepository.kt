@@ -300,6 +300,7 @@ class JobRepository @Inject constructor(
                     metadataTableId = dto.metadataTable,
                     metadataTableName = dto.metadataTableName,
                     canEditStaffOnlyColumns = dto.canEditStaffOnlyColumns,
+                    ownerUsername = dto.userUsername,
                     isLocallyAuthored = existing?.isLocallyAuthored ?: false,
                     createdAt = existing?.createdAt ?: System.currentTimeMillis(),
                     updatedAt = System.currentTimeMillis()

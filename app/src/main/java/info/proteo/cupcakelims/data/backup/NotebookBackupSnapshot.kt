@@ -59,11 +59,13 @@ internal object NotebookBackupSnapshot {
                     records("instruments", contents.instruments, staging, checkCancelled) { it.id },
                     records("instrument_usages", contents.instrumentUsages, staging, checkCancelled) { it.id },
                     records("instrument_jobs", contents.instrumentJobs, staging, checkCancelled) { it.id },
+                    records("instrument_job_notes", contents.instrumentJobNotes, staging, checkCancelled) { it.id },
                     records("metadata_tables", contents.metadataTables, staging, checkCancelled) { it.id },
                     records("favourite_metadata_options", contents.favouriteMetadataOptions, staging, checkCancelled) { it.id },
                     records("sessions", contents.sessions, staging, checkCancelled) { it.id },
                     records("protocols", contents.protocols, staging, checkCancelled) { it.id },
                     records("protocol_ratings", contents.protocolRatings, staging, checkCancelled) { it.id },
+                    records("step_variations", contents.stepVariations, staging, checkCancelled) { it.id },
                     records("reagents", contents.reagents, staging, checkCancelled) { it.id },
                     records("step_reagents", contents.stepReagents, staging, checkCancelled) { it.id },
                     records("annotations", contents.annotations, staging, checkCancelled) { it.id },
@@ -226,6 +228,12 @@ internal object NotebookBackupSnapshot {
             )
         }
         uniqueIds(instrumentJobs.map { it.id })
+        val exportedJobIds = instrumentJobs.map { it.id }.toSet()
+        val jobNotePairs = database.jobNoteDao().all()
+            .filter { PortableRecordValuesV1.canonicalId(it.jobClientId) in exportedJobIds }
+            .map { PortableInstrumentJobNoteRecordV1.from(it) to it.pendingFileName }
+        val instrumentJobNotes = jobNotePairs.map { it.first }
+        uniqueIds(instrumentJobNotes.map { it.id })
 
         val metadataTables = database.cachedMetadataTableDao().getAll().map(PortableMetadataTableRecordV1::from)
         uniqueIds(metadataTables.map { it.id })
@@ -263,6 +271,21 @@ internal object NotebookBackupSnapshot {
         }
         uniqueIds(protocolRatings.map { it.id })
 
+        val stepIdsByServerId = graphs.flatMap { graph -> graph.sections.flatMap { it.steps } }
+            .mapNotNull { step -> step.serverId?.let { it to PortableRecordValuesV1.canonicalId(step.clientId) } }
+            .toMap()
+        val sessionIdsByServerId = database.sessionDao().all()
+            .mapNotNull { session -> session.serverId?.let { it to PortableRecordValuesV1.canonicalId(session.clientId) } }
+            .toMap()
+        val stepVariations = database.stepVariationDao().all().map { variation ->
+            PortableStepVariationRecordV1.from(
+                entity = variation,
+                resolvedStepId = stepIdsByServerId[variation.stepServerId],
+                resolvedSessionId = variation.sessionServerId?.let(sessionIdsByServerId::get)
+            )
+        }
+        uniqueIds(stepVariations.map { it.id })
+
         val timeKeeperAuthors = authors.authorsByServerId(RecordAuthorKind.TimeKeeper)
         val timeKeepers = database.timeKeeperDao().all().map {
             PortableTimeKeeperRecordV1.from(it).withAuthor(it.serverId?.let(timeKeeperAuthors::get))
@@ -277,8 +300,10 @@ internal object NotebookBackupSnapshot {
             val pending = staging.resolve("pending")
             if (!pending.mkdir()) throw IOException("Could not stage notebook attachments")
             buildList {
-                for ((record, fileName) in annotationPairs) {
-                    val attachment = record.attachment ?: continue
+                val attachmentPairs = annotationPairs.map { it.first.attachment to it.second } +
+                    jobNotePairs.map { it.first.attachment to it.second }
+                for ((recordAttachment, fileName) in attachmentPairs) {
+                    val attachment = recordAttachment ?: continue
                     val source = if (fileName != null) {
                         PendingAnnotationFileStorage.resolveExistingFile(
                             context = context,
@@ -313,15 +338,17 @@ internal object NotebookBackupSnapshot {
         }
         val included = attachments.mapTo(mutableSetOf()) { it.identifier }
         for (annotation in annotations) annotation.validateAttachmentCoverage(included, excluded)
+        check(annotations.none { annotation -> instrumentJobNotes.any { it.id == annotation.id } }) { "Job note reuses an annotation ID" }
+        for (note in instrumentJobNotes) note.validateAttachmentCoverage(included, excluded)
         val pendingOperations = database.outboxDao().fetchAll().map(PortablePendingOperationV1::from)
         uniqueIds(pendingOperations.map { it.id })
         for (operation in pendingOperations) operation.requireAttachments(included)
         return Contents(
             database.openHelper.readableDatabase.version.toString(), provenance, projects, labGroups,
             storageObjects, storedReagents, reagentActions,
-            instruments, instrumentUsages, instrumentJobs,
+            instruments, instrumentUsages, instrumentJobs, instrumentJobNotes,
             metadataTables, favouriteMetadataOptions, transcriptionTerms,
-            protocols, protocolRatings, sessions, reagents, links,
+            protocols, protocolRatings, stepVariations, sessions, reagents, links,
             annotations, timeKeepers, pendingOperations, attachments.sortedBy { it.identifier }, excluded
         )
     }
@@ -356,11 +383,13 @@ internal object NotebookBackupSnapshot {
         val instruments: List<PortableInstrumentRecordV1>,
         val instrumentUsages: List<PortableInstrumentUsageRecordV1>,
         val instrumentJobs: List<PortableInstrumentJobRecordV1>,
+        val instrumentJobNotes: List<PortableInstrumentJobNoteRecordV1>,
         val metadataTables: List<PortableMetadataTableRecordV1>,
         val favouriteMetadataOptions: List<PortableFavouriteMetadataOptionRecordV1>,
         val transcriptionTerms: List<PortableTranscriptionTermRecordV1>,
         val protocols: List<PortableProtocolRecordV1>,
         val protocolRatings: List<PortableProtocolRatingRecordV1>,
+        val stepVariations: List<PortableStepVariationRecordV1>,
         val sessions: List<PortableSessionRecordV1>,
         val reagents: List<PortableReagentRecordV1>,
         val stepReagents: List<PortableStepReagentRecordV1>,

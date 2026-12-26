@@ -50,7 +50,10 @@ import info.proteo.cupcakelims.transcription.queue.TranscriptionQueue
 import java.io.File
 import info.proteo.cupcakelims.storage.data.ReagentSuggestion
 import info.proteo.cupcakelims.session.data.StepAnnotationEntity
+import info.proteo.cupcakelims.session.data.StepVariationEntity
+import info.proteo.cupcakelims.session.data.StepVariationRepository
 import info.proteo.cupcakelims.session.data.TimeKeeperEntity
+import info.proteo.cupcakelims.ui.components.DurationFieldValues
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -84,6 +87,7 @@ class SessionDetailViewModel @AssistedInject constructor(
     private val benchChecklistStore: BenchChecklistStore,
     private val transcriptionQueue: TranscriptionQueue,
     private val sessionNotesRepository: SessionNotesRepository,
+    private val stepVariationRepository: StepVariationRepository,
     appearanceStore: AppearanceStore
 ) : ViewModel() {
 
@@ -199,6 +203,77 @@ class SessionDetailViewModel @AssistedInject constructor(
     var hideScratched by mutableStateOf(false)
         private set
 
+    val stepVariations: StateFlow<Map<Long, List<StepVariationEntity>>> = combine(activeContext, session) { ctx, current ->
+        ctx.instanceIdOrNull() to current?.serverId
+    }
+        .distinctUntilChanged()
+        .flatMapLatest { (instanceId, sessionServerId) ->
+            if (sessionServerId == null) {
+                flowOf(emptyList())
+            } else {
+                stepVariationRepository.observeForSession(instanceId, sessionServerId)
+            }
+        }
+        .map { variations -> variations.groupBy { it.stepServerId } }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())
+
+    var variationTargetStepServerId by mutableStateOf<Long?>(null)
+        private set
+    var variationDescription by mutableStateOf("")
+        private set
+    var variationDuration by mutableStateOf(DurationFieldValues())
+        private set
+    var isSavingVariation by mutableStateOf(false)
+        private set
+    var variationErrorMessage by mutableStateOf<String?>(null)
+        private set
+
+    val canSaveVariation: Boolean
+        get() = variationDescription.isNotBlank() && variationDuration.resolvedSeconds != null && !isSavingVariation
+
+    fun openAddVariation(stepServerId: Long) {
+        variationTargetStepServerId = stepServerId
+        variationDescription = ""
+        variationDuration = DurationFieldValues()
+        variationErrorMessage = null
+    }
+
+    fun dismissAddVariation() {
+        variationTargetStepServerId = null
+    }
+
+    fun onVariationDescriptionChange(value: String) {
+        variationDescription = value
+    }
+
+    fun onVariationDurationChange(value: DurationFieldValues) {
+        variationDuration = value
+    }
+
+    fun saveVariation() {
+        val stepServerId = variationTargetStepServerId ?: return
+        val sessionServerId = session.value?.serverId ?: return
+        val durationSeconds = variationDuration.resolvedSeconds ?: return
+        val description = variationDescription.trim()
+        if (description.isEmpty()) return
+        viewModelScope.launch {
+            isSavingVariation = true
+            variationErrorMessage = null
+            val result = stepVariationRepository.create(
+                activeContext.value.instanceIdOrNull(),
+                stepServerId,
+                sessionServerId,
+                description,
+                durationSeconds
+            )
+            isSavingVariation = false
+            result.fold(
+                onSuccess = { variationTargetStepServerId = null },
+                onFailure = { error -> variationErrorMessage = (error as? ApiError)?.userFacingMessage ?: error.message }
+            )
+        }
+    }
+
     var noteDialogStepClientId by mutableStateOf<String?>(null)
         private set
     var noteText by mutableStateOf("")
@@ -228,6 +303,7 @@ class SessionDetailViewModel @AssistedInject constructor(
                     val instanceId = activeContext.value.instanceIdOrNull()
                     sessionRepository.refetchStepAnnotations(instanceId, clientId, current.serverId)
                     runCatching { sessionNotesRepository.refreshSessionNotes(instanceId, clientId) }
+                    stepVariationRepository.refetch(instanceId, current.serverId)
                 }
             }
         }

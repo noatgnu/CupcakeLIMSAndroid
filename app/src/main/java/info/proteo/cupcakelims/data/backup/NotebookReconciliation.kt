@@ -435,6 +435,8 @@ internal object NotebookReconciliation {
                     add("stored_reagent", serverId("stored_reagents", id), true)
                 OutboxOperationType.CREATE_REAGENT_ACTION ->
                     add("stored_reagent", serverId("stored_reagents", column("SELECT storedReagentClientId FROM reagent_actions WHERE clientId = ?", id).firstOrNull()), true)
+                OutboxOperationType.CREATE_JOB_TEXT_NOTE, OutboxOperationType.CREATE_JOB_FILE_NOTE ->
+                    add("instrument_job", serverId("jobs", column("SELECT jobClientId FROM job_notes WHERE clientId = ?", id).firstOrNull()), false)
                 OutboxOperationType.CREATE_JOB ->
                     add("project", serverId("projects", column("SELECT projectClientId FROM jobs WHERE clientId = ?", id).firstOrNull()), false)
                 OutboxOperationType.CREATE_BOOKING ->
@@ -524,7 +526,9 @@ internal object NotebookReconciliation {
                 "This change belongs to a record that already reached a server, or depends on one, so it cannot be linked in the target notebook. Re-create it manually or discard."
             )
         }
-        if (opType == OutboxOperationType.CREATE_FILE_ANNOTATION && !attachmentExists(op.relatedId)) {
+        if ((opType == OutboxOperationType.CREATE_FILE_ANNOTATION || opType == OutboxOperationType.CREATE_JOB_FILE_NOTE) &&
+            !attachmentExists(op.relatedId)
+        ) {
             return baseRow(
                 ReconciliationDisposition.BlockedMissingAttachment,
                 "Required local attachment file is missing in this restored notebook."
@@ -564,6 +568,8 @@ internal object NotebookReconciliation {
         val restoredAnns = restoredDb.stepAnnotationDao().all()
         val restoredAnnFileById = restoredAnns.mapNotNull { ann ->
             ann.pendingFileName?.let { PortableRecordValuesV1.canonicalId(ann.clientId) to it }
+        }.toMap() + restoredDb.jobNoteDao().all().mapNotNull { note ->
+            note.pendingFileName?.let { PortableRecordValuesV1.canonicalId(note.clientId) to it }
         }.toMap()
 
         val recreationList = if (serverMatch.sharesServer) recreations(relinks) else emptyList()
@@ -647,6 +653,7 @@ internal object NotebookReconciliation {
             val annotations = restoredDb.stepAnnotationDao().all()
             val timeKeepers = restoredDb.timeKeeperDao().all()
             val jobs = restoredDb.jobDao().all()
+            val jobNotes = restoredDb.jobNoteDao().all()
             val storedReagents = restoredDb.storedReagentDao().getAll()
             val reagentActions = restoredDb.reagentActionDao().all()
             val bookings = restoredDb.bookingDao().all()
@@ -772,6 +779,23 @@ internal object NotebookReconciliation {
                                 projectId = null
                             )
                         }
+                    )
+                    copiedRecords++
+                }
+
+                for (note in jobNotes.filter { copies(it.clientId) }) {
+                    var copiedFileName: String? = null
+                    val fileName = note.pendingFileName
+                    if (fileName != null) {
+                        val srcFile = storage.file(fileName, restoredContextKey, allowLegacyFallback = false)
+                        if (srcFile.isFile) {
+                            val ext = fileName.substringAfterLast('.', "bin").ifBlank { "bin" }
+                            copiedFileName = storage.persist(srcFile.readBytes(), note.clientId, ext, targetContextKey)
+                            copiedAttachments++
+                        }
+                    }
+                    targetDb.jobNoteDao().upsert(
+                        note.copy(serverId = null, annotationServerId = null, pendingFileName = copiedFileName, fileUrl = null)
                     )
                     copiedRecords++
                 }
@@ -962,6 +986,7 @@ internal object NotebookReconciliation {
             addAll(targetDb.stepAnnotationDao().all().map { it.clientId })
             addAll(targetDb.timeKeeperDao().all().map { it.clientId })
             addAll(targetDb.jobDao().all().map { it.clientId })
+            addAll(targetDb.jobNoteDao().all().map { it.clientId })
             addAll(targetDb.storedReagentDao().getAll().map { it.clientId })
             addAll(targetDb.reagentActionDao().all().map { it.clientId })
             addAll(targetDb.bookingDao().all().map { it.clientId })
@@ -987,6 +1012,7 @@ internal object NotebookReconciliation {
                 add(RestoredRecord(it.clientId, it.serverId, listOf(it.sessionClientId, it.stepClientId)))
             }
             restoredDb.jobDao().all().forEach { add(RestoredRecord(it.clientId, it.serverId, listOf(parentOf(it.clientId, it.projectClientId)))) }
+            restoredDb.jobNoteDao().all().forEach { add(RestoredRecord(it.clientId, it.serverId, listOf(it.jobClientId))) }
             restoredDb.storedReagentDao().getAll().forEach {
                 add(RestoredRecord(it.clientId, it.serverId, listOf(serverParentKey("storage", it.storageLocationServerId))))
             }

@@ -27,17 +27,19 @@ data class DurationFieldValues(
     val isEmpty: Boolean
         get() = listOf(days, hours, minutes, seconds).all { it.isBlank() }
 
-    val totalSeconds: Int?
+    val resolvedSeconds: Int?
         get() {
             if (isEmpty) return null
-            val total = CupcakeDurationParts(
+            return CupcakeDurationParts(
                 days = days.toIntOrNull() ?: 0,
                 hours = hours.toIntOrNull() ?: 0,
                 minutes = minutes.toIntOrNull() ?: 0,
                 seconds = seconds.toIntOrNull() ?: 0
             ).totalSeconds
-            return total.takeIf { it > 0 }
         }
+
+    val totalSeconds: Int?
+        get() = resolvedSeconds?.takeIf { it > 0 }
 
     companion object {
         fun fromTotalSeconds(totalSeconds: Int?): DurationFieldValues {
@@ -54,11 +56,12 @@ fun DurationInputFields(
     values: DurationFieldValues,
     onValuesChange: (DurationFieldValues) -> Unit,
     testTagPrefix: String,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    label: String = "Duration (optional)"
 ) {
     fun digitsOnly(value: String) = value.isEmpty() || value.all { it.isDigit() }
     Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Text("Duration (optional)", style = MaterialTheme.typography.labelLarge)
+        Text(label, style = MaterialTheme.typography.labelLarge)
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             DurationField("d", "Days", values.days, "${testTagPrefix}Days", Modifier.weight(1f)) {
                 if (digitsOnly(it)) onValuesChange(values.copy(days = it))
