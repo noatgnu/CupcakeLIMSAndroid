@@ -21,6 +21,9 @@ interface CachedMetadataTableDao {
     @Query("SELECT * FROM cached_metadata_tables WHERE cacheKey = :cacheKey")
     suspend fun getByKey(cacheKey: String): CachedMetadataTableEntity?
 
+    @Query("SELECT * FROM cached_metadata_tables WHERE cacheKey = :cacheKey")
+    fun observeByKey(cacheKey: String): Flow<CachedMetadataTableEntity?>
+
     @Query("SELECT * FROM cached_metadata_tables")
     suspend fun getAll(): List<CachedMetadataTableEntity>
 

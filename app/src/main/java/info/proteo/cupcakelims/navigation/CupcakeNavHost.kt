@@ -45,6 +45,7 @@ import info.proteo.cupcakelims.protocol.ui.ImportProtocolScreen
 import info.proteo.cupcakelims.settings.ui.MetadataSettingsScreen
 import info.proteo.cupcakelims.settings.ui.OpenSourceLicensesScreen
 import info.proteo.cupcakelims.metadata.ui.FavouritesManagementScreen
+import info.proteo.cupcakelims.metadata.ui.MetadataTableEditorScreen
 import info.proteo.cupcakelims.ontology.ui.OfflineOntologyDataScreen
 import info.proteo.cupcakelims.ontology.ui.OfflineOntologyDataViewModel
 import info.proteo.cupcakelims.ontology.ui.ReferenceDataImportErrorDialog
@@ -174,6 +175,7 @@ fun CupcakeNavHost(
                 onOpenSessionFolders = { clientId -> navController.navigate(AnnotationFoldersRoute(clientId)) },
                 onOpenBenchMode = { clientId -> navController.navigate(BenchModeRoute(clientId)) },
                 onCreateJob = { navController.navigate(CreateJobRoute) },
+                onOpenMetadataEditor = { clientId -> navController.navigate(MetadataTableEditorRoute(clientId)) },
                 onOpenStorageLocation = { serverId -> navController.navigate(StorageLocationRoute(serverId)) },
                 onCreateStorageLocation = { parentServerId ->
                     navController.navigate(CreateStorageLocationRoute(parentServerId))
@@ -345,7 +347,19 @@ fun CupcakeNavHost(
 
         composable<JobDetailRoute> { backStackEntry ->
             val route = backStackEntry.toRoute<JobDetailRoute>()
-            JobDetailScreen(clientId = route.clientId, onBack = { navController.popBackStack() })
+            JobDetailScreen(
+                clientId = route.clientId,
+                onBack = { navController.popBackStack() },
+                onOpenMetadataEditor = { jobClientId -> navController.navigate(MetadataTableEditorRoute(jobClientId)) }
+            )
+        }
+
+        composable<MetadataTableEditorRoute> { backStackEntry ->
+            val route = backStackEntry.toRoute<MetadataTableEditorRoute>()
+            MetadataTableEditorScreen(
+                jobClientId = route.jobClientId,
+                onBack = { navController.popBackStack() }
+            )
         }
 
         composable<LabGroupListRoute> {

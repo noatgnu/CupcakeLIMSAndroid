@@ -60,6 +60,9 @@ data object CreateJobRoute
 data class JobDetailRoute(val clientId: String)
 
 @Serializable
+data class MetadataTableEditorRoute(val jobClientId: String)
+
+@Serializable
 data object LabGroupListRoute
 
 @Serializable

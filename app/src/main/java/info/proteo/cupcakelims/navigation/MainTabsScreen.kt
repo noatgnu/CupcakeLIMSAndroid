@@ -76,6 +76,7 @@ fun MainTabsScreen(
     onManageSessionAccess: (Long) -> Unit,
     onExportSessionToProtocolsIO: (Long) -> Unit,
     onCreateJob: () -> Unit,
+    onOpenMetadataEditor: (String) -> Unit = {},
     onOpenStorageLocation: (Long) -> Unit,
     onCreateStorageLocation: (Long?) -> Unit,
     onEditStorageLocation: (Long?, Long) -> Unit,
@@ -195,7 +196,8 @@ fun MainTabsScreen(
                     )
                     MainTab.JOBS -> JobsTwoPane(
                         onBack = null,
-                        onCreateJob = onCreateJob
+                        onCreateJob = onCreateJob,
+                        onOpenMetadataEditor = onOpenMetadataEditor
                     )
                     MainTab.STORAGE -> StorageTwoPane(
                         onBack = null,

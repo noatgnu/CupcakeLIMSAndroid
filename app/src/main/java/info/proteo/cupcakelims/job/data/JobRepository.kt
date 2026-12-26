@@ -421,6 +421,9 @@ class JobRepository @Inject constructor(
         }
     }
 
+    fun observeMetadataTable(instanceId: String?, tableId: Long): Flow<MetadataTableDto?> =
+        metadataTableCacheStore.observeTable(instanceId, MetadataTableCacheStore.tableKey(tableId))
+
     suspend fun fetchMetadataTable(instanceId: String?, tableId: Long): Result<MetadataTableDto> {
         val cacheKey = MetadataTableCacheStore.tableKey(tableId)
         val baseUrl = resolveBaseUrl(instanceId)

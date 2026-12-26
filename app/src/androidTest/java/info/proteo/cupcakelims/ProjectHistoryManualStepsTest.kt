@@ -96,6 +96,7 @@ class ProjectHistoryManualStepsTest {
         composeRule.onNodeWithText("Project: $projectName").await()
         composeRule.captureManualScreenshot("steps-android", "job-project-assignment", "The job belongs to the same project as the session.")
 
+        composeRule.onNodeWithTag("openMetadataEditorButton").await().performScrollTo().performClick()
         composeRule.onNodeWithText(columnName).await().performScrollTo().performClick()
         val suggestedValue = composeRule.onNodeWithText(suggestion).await()
         suggestedValue.performScrollTo()

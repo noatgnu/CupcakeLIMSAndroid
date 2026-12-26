@@ -1,6 +1,8 @@
 package info.proteo.cupcakelims.metadata.data
 
 import info.proteo.cupcakelims.data.db.CupcakeDatabaseProvider
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.map
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import javax.inject.Inject
@@ -48,6 +50,11 @@ class MetadataTableCacheStore @Inject constructor(
         val entity = dao(instanceId).getByKey(cacheKey) ?: return null
         return runCatching { json.decodeFromString<MetadataTableDto>(entity.payloadJson) }.getOrNull()
     }
+
+    fun observeTable(instanceId: String?, cacheKey: String): Flow<MetadataTableDto?> =
+        dao(instanceId).observeByKey(cacheKey).map { entity ->
+            entity?.let { runCatching { json.decodeFromString<MetadataTableDto>(it.payloadJson) }.getOrNull() }
+        }
 
     suspend fun findColumnMetadata(instanceId: String?, columnId: Long): Pair<Long, MetadataColumnDto>? {
         val entities = dao(instanceId).getAll()
