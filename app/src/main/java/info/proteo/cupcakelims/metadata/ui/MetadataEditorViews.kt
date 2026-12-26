@@ -1,9 +1,12 @@
 package info.proteo.cupcakelims.metadata.ui
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -66,6 +69,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.isMetaPressed
+import androidx.compose.ui.input.key.isShiftPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
@@ -76,11 +82,15 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import info.proteo.cupcakelims.metadata.data.MetadataCellCoord
 import info.proteo.cupcakelims.metadata.data.MetadataCellEvaluation
+import info.proteo.cupcakelims.metadata.data.MetadataCellRange
 import info.proteo.cupcakelims.metadata.data.MetadataCellVisualState
 import info.proteo.cupcakelims.metadata.data.MetadataColumnDto
 import info.proteo.cupcakelims.metadata.data.MetadataEditorColumnRules
 import info.proteo.cupcakelims.metadata.data.MetadataEditorEngine
+import info.proteo.cupcakelims.metadata.data.MetadataKeyboardDirection
+import info.proteo.cupcakelims.metadata.data.MetadataSpreadsheetEngine
 import kotlinx.coroutines.launch
 
 data class MetadataGridSelection(
@@ -143,6 +153,7 @@ fun MetadataCellVisualState.label(): String = when (this) {
     MetadataCellVisualState.SYNC_CONFLICT -> "Sync conflict"
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun MetadataEditorGridView(
     columns: List<MetadataColumnDto>,
@@ -152,9 +163,19 @@ fun MetadataEditorGridView(
     pendingColumnIds: Set<Long>,
     conflictColumnIds: Set<Long>,
     canEditColumn: (MetadataColumnDto) -> Boolean,
-    selectedCell: MetadataGridSelection?,
-    onSelectCell: (MetadataGridSelection) -> Unit,
+    selectedRange: MetadataCellRange?,
+    isRangeSelectionMode: Boolean,
+    onSelectRange: (MetadataCellRange?) -> Unit,
+    onSetRangeSelectionMode: (Boolean) -> Unit,
     onEditCell: (MetadataColumnDto, Int) -> Unit,
+    onFillDown: () -> Unit,
+    onOpenFillSeries: () -> Unit,
+    onClearRange: () -> Unit,
+    onCopyTsv: () -> Unit,
+    onOpenPastePreview: () -> Unit,
+    onOpenTableFindReplace: () -> Unit,
+    onUndo: () -> Unit,
+    onRedo: () -> Unit,
     onFindReplace: (MetadataColumnDto) -> Unit,
     onDeleteColumn: ((MetadataColumnDto) -> Unit)?
 ) {
@@ -185,19 +206,100 @@ fun MetadataEditorGridView(
     Column(
         modifier = Modifier
             .fillMaxSize()
+            .focusable()
             .testTag("metadataEditorGridView")
             .onPreviewKeyEvent { event ->
-                if (event.type == KeyEventType.KeyDown && (event.key == Key.Enter || event.key == Key.NumPadEnter)) {
-                    val target = selectedCell
-                    val col = target?.let { sel -> columns.firstOrNull { it.id == sel.columnId } }
-                    if (target != null && col != null && canEditColumn(col)) {
-                        onEditCell(col, target.sampleIndex)
-                        true
-                    } else {
-                        false
+                if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                val primaryMod = event.isCtrlPressed || event.isMetaPressed
+                val shift = event.isShiftPressed
+                if (primaryMod) {
+                    when (event.key) {
+                        Key.C -> { onCopyTsv(); return@onPreviewKeyEvent true }
+                        Key.V -> { onOpenPastePreview(); return@onPreviewKeyEvent true }
+                        Key.D -> { onFillDown(); return@onPreviewKeyEvent true }
+                        Key.F -> { onOpenTableFindReplace(); return@onPreviewKeyEvent true }
+                        Key.Z -> {
+                            if (shift) onRedo() else onUndo()
+                            return@onPreviewKeyEvent true
+                        }
+                        Key.Y -> { onRedo(); return@onPreviewKeyEvent true }
+                        else -> Unit
                     }
-                } else {
-                    false
+                }
+                when (event.key) {
+                    Key.DirectionUp -> {
+                        onSelectRange(
+                            MetadataSpreadsheetEngine.moveSelection(
+                                selectedRange, MetadataKeyboardDirection.UP, shift, columns.size, sampleCount
+                            )
+                        )
+                        true
+                    }
+                    Key.DirectionDown -> {
+                        onSelectRange(
+                            MetadataSpreadsheetEngine.moveSelection(
+                                selectedRange, MetadataKeyboardDirection.DOWN, shift, columns.size, sampleCount
+                            )
+                        )
+                        true
+                    }
+                    Key.DirectionLeft -> {
+                        onSelectRange(
+                            MetadataSpreadsheetEngine.moveSelection(
+                                selectedRange, MetadataKeyboardDirection.LEFT, shift, columns.size, sampleCount
+                            )
+                        )
+                        true
+                    }
+                    Key.DirectionRight -> {
+                        onSelectRange(
+                            MetadataSpreadsheetEngine.moveSelection(
+                                selectedRange, MetadataKeyboardDirection.RIGHT, shift, columns.size, sampleCount
+                            )
+                        )
+                        true
+                    }
+                    Key.Tab -> {
+                        onSelectRange(
+                            MetadataSpreadsheetEngine.moveSelection(
+                                selectedRange,
+                                if (shift) MetadataKeyboardDirection.TAB_BACKWARD else MetadataKeyboardDirection.TAB_FORWARD,
+                                false,
+                                columns.size,
+                                sampleCount
+                            )
+                        )
+                        true
+                    }
+                    Key.Enter, Key.NumPadEnter -> {
+                        val focus = selectedRange?.focus
+                        val col = focus?.let { columns.getOrNull(it.columnIndex) }
+                        if (focus != null && col != null && canEditColumn(col)) {
+                            onEditCell(col, focus.sampleIndex)
+                            true
+                        } else {
+                            false
+                        }
+                    }
+                    Key.Delete, Key.Backspace -> {
+                        if (selectedRange != null) {
+                            onClearRange()
+                            true
+                        } else {
+                            false
+                        }
+                    }
+                    Key.Escape -> {
+                        val focus = selectedRange?.focus
+                        if (focus != null) {
+                            onSelectRange(MetadataCellRange(focus, focus))
+                            onSetRangeSelectionMode(false)
+                            true
+                        } else {
+                            false
+                        }
+                    }
+                    else -> false
                 }
             }
     ) {
@@ -317,7 +419,7 @@ fun MetadataEditorGridView(
                         )
                     }
                     Row(modifier = Modifier.horizontalScroll(horizontalScrollState)) {
-                        columns.forEach { column ->
+                        columns.forEachIndexed { colIndex, column ->
                             val value = resolvedByColumn[column.id]?.get(sampleIndex).orEmpty()
                             val editable = canEditColumn(column)
                             val rules = rulesByColumnId[column.id] ?: MetadataEditorColumnRules.from(column)
@@ -330,50 +432,132 @@ fun MetadataEditorGridView(
                                 hasSyncConflict = column.id in conflictColumnIds,
                                 rules = rules
                             )
-                            val isSelected = selectedCell == MetadataGridSelection(column.id, sampleIndex)
+                            val coord = MetadataCellCoord(colIndex, sampleIndex)
+                            val isFocus = selectedRange?.focus == coord
+                            val isInRange = selectedRange?.contains(colIndex, sampleIndex) == true
                             val cellBorderColor = when {
-                                isSelected -> MaterialTheme.colorScheme.primary
+                                isFocus -> MaterialTheme.colorScheme.primary
+                                isInRange -> MaterialTheme.colorScheme.primary.copy(alpha = 0.5f)
                                 eval.state == MetadataCellVisualState.EMPTY_REQUIRED ||
                                     eval.state == MetadataCellVisualState.INVALID ||
                                     eval.state == MetadataCellVisualState.SYNC_CONFLICT -> eval.state.displayColor()
                                 else -> dividerColor
                             }
-                            val cellBorderWidth = if (isSelected) 2.dp else 0.5.dp
-                            val cellBg = if (eval.state == MetadataCellVisualState.FILLED || eval.state == MetadataCellVisualState.EMPTY_OPTIONAL) {
-                                Color.Transparent
-                            } else {
-                                eval.state.fillColor()
+                            val cellBorderWidth = when {
+                                isFocus -> 2.dp
+                                isInRange -> 1.dp
+                                else -> 0.5.dp
                             }
-                            Row(
-                                modifier = Modifier
-                                    .width(dataColWidth)
-                                    .height(rowHeight)
-                                    .background(cellBg)
-                                    .border(cellBorderWidth, cellBorderColor)
-                                    .clickable(enabled = editable) {
-                                        onSelectCell(MetadataGridSelection(column.id, sampleIndex))
-                                        onEditCell(column, sampleIndex)
+                            val cellBg = when {
+                                isInRange -> MaterialTheme.colorScheme.primary.copy(alpha = if (isFocus) 0.18f else 0.10f)
+                                eval.state == MetadataCellVisualState.FILLED || eval.state == MetadataCellVisualState.EMPTY_OPTIONAL -> Color.Transparent
+                                else -> eval.state.fillColor()
+                            }
+                            var cellMenuOpen by remember(column.id, sampleIndex) { mutableStateOf(false) }
+                            Box {
+                                Row(
+                                    modifier = Modifier
+                                        .width(dataColWidth)
+                                        .height(rowHeight)
+                                        .background(cellBg)
+                                        .border(cellBorderWidth, cellBorderColor)
+                                        .combinedClickable(
+                                            onClick = {
+                                                if (isRangeSelectionMode) {
+                                                    val next = selectedRange?.extended(coord) ?: MetadataCellRange(coord, coord)
+                                                    onSelectRange(next)
+                                                } else {
+                                                    onSelectRange(MetadataCellRange(coord, coord))
+                                                    if (editable) {
+                                                        onEditCell(column, sampleIndex)
+                                                    }
+                                                }
+                                            },
+                                            onLongClick = {
+                                                if (selectedRange == null || !isInRange) {
+                                                    onSelectRange(MetadataCellRange(coord, coord))
+                                                }
+                                                cellMenuOpen = true
+                                            }
+                                        )
+                                        .padding(horizontal = 8.dp)
+                                        .testTag("metadataTableCell_${column.name}_$sampleIndex"),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    if (eval.state != MetadataCellVisualState.FILLED && eval.state != MetadataCellVisualState.EMPTY_OPTIONAL) {
+                                        Icon(
+                                            eval.state.icon(),
+                                            contentDescription = eval.state.label(),
+                                            modifier = Modifier.size(14.dp),
+                                            tint = eval.state.displayColor()
+                                        )
                                     }
-                                    .padding(horizontal = 8.dp)
-                                    .testTag("metadataTableCell_${column.name}_$sampleIndex"),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp)
-                            ) {
-                                if (eval.state != MetadataCellVisualState.FILLED && eval.state != MetadataCellVisualState.EMPTY_OPTIONAL) {
-                                    Icon(
-                                        eval.state.icon(),
-                                        contentDescription = eval.state.label(),
-                                        modifier = Modifier.size(14.dp),
-                                        tint = eval.state.displayColor()
+                                    Text(
+                                        value.trim().ifEmpty { "-" },
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = if (editable) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
                                     )
                                 }
-                                Text(
-                                    value.trim().ifEmpty { "-" },
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = if (editable) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
+                                DropdownMenu(expanded = cellMenuOpen, onDismissRequest = { cellMenuOpen = false }) {
+                                    if (editable) {
+                                        DropdownMenuItem(
+                                            text = { Text("Edit Value") },
+                                            onClick = {
+                                                cellMenuOpen = false
+                                                onSelectRange(MetadataCellRange(coord, coord))
+                                                onEditCell(column, sampleIndex)
+                                            }
+                                        )
+                                    }
+                                    if (selectedRange != null && selectedRange.anchor != coord) {
+                                        DropdownMenuItem(
+                                            text = { Text("Extend Selection to Here") },
+                                            onClick = {
+                                                cellMenuOpen = false
+                                                onSelectRange(selectedRange.extended(coord))
+                                            }
+                                        )
+                                    }
+                                    DropdownMenuItem(
+                                        text = { Text("Select Column Samples") },
+                                        onClick = {
+                                            cellMenuOpen = false
+                                            onSelectRange(
+                                                MetadataCellRange(
+                                                    MetadataCellCoord(colIndex, 1),
+                                                    MetadataCellCoord(colIndex, sampleCount)
+                                                )
+                                            )
+                                        }
+                                    )
+                                    if (editable) {
+                                        DropdownMenuItem(
+                                            text = { Text("Fill Down") },
+                                            onClick = { cellMenuOpen = false; onFillDown() }
+                                        )
+                                        DropdownMenuItem(
+                                            text = { Text("Fill Series") },
+                                            onClick = { cellMenuOpen = false; onOpenFillSeries() }
+                                        )
+                                        DropdownMenuItem(
+                                            text = { Text("Clear Selection") },
+                                            onClick = { cellMenuOpen = false; onClearRange() }
+                                        )
+                                    }
+                                    DropdownMenuItem(
+                                        text = { Text("Copy TSV") },
+                                        onClick = { cellMenuOpen = false; onCopyTsv() }
+                                    )
+                                    if (editable) {
+                                        DropdownMenuItem(
+                                            text = { Text("Paste TSV") },
+                                            onClick = { cellMenuOpen = false; onOpenPastePreview() }
+                                        )
+                                    }
+                                }
                             }
                         }
                     }

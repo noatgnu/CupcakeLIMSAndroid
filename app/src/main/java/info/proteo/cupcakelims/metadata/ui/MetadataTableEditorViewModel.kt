@@ -26,13 +26,25 @@ import info.proteo.cupcakelims.metadata.data.COLUMN_TEMPLATE_MIN_QUERY_LENGTH
 import info.proteo.cupcakelims.metadata.data.ColumnTemplateChoice
 import info.proteo.cupcakelims.metadata.data.GroupedColumnTemplateDto
 import info.proteo.cupcakelims.metadata.data.METADATA_COLUMN_TYPE_OPTIONS
+import info.proteo.cupcakelims.metadata.data.MetadataCellCoord
+import info.proteo.cupcakelims.metadata.data.MetadataCellRange
+import info.proteo.cupcakelims.metadata.data.MetadataColumnApplyOutcome
 import info.proteo.cupcakelims.metadata.data.MetadataColumnDto
+import info.proteo.cupcakelims.metadata.data.MetadataColumnPatch
 import info.proteo.cupcakelims.metadata.data.MetadataColumnTemplateDto
+import info.proteo.cupcakelims.metadata.data.MetadataEditableColumn
+import info.proteo.cupcakelims.metadata.data.MetadataEditableModifier
 import info.proteo.cupcakelims.metadata.data.MetadataEditorColumnRules
 import info.proteo.cupcakelims.metadata.data.MetadataEditorEngine
 import info.proteo.cupcakelims.metadata.data.MetadataEditorPreferences
 import info.proteo.cupcakelims.metadata.data.MetadataEditorWideLayout
+import info.proteo.cupcakelims.metadata.data.MetadataFillSeriesConfig
 import info.proteo.cupcakelims.metadata.data.MetadataOntologySuggester
+import info.proteo.cupcakelims.metadata.data.MetadataSampleCellChange
+import info.proteo.cupcakelims.metadata.data.MetadataSpreadsheetEditBackend
+import info.proteo.cupcakelims.metadata.data.MetadataSpreadsheetEngine
+import info.proteo.cupcakelims.metadata.data.MetadataSpreadsheetSession
+import info.proteo.cupcakelims.metadata.data.MetadataSpreadsheetSessionState
 import info.proteo.cupcakelims.metadata.data.MetadataValueSuggestion
 import info.proteo.cupcakelims.metadata.data.QueuedBulkMetadataColumnValuesPayload
 import info.proteo.cupcakelims.metadata.data.QueuedMetadataValueUpdatePayload
@@ -41,7 +53,10 @@ import info.proteo.cupcakelims.metadata.data.formatSampleIndices
 import info.proteo.cupcakelims.metadata.data.parseSampleIndices
 import info.proteo.cupcakelims.metadata.data.resolveColumnTemplateChoice
 import info.proteo.cupcakelims.ontology.data.ColumnTemplateStore
+import info.proteo.cupcakelims.ontology.data.OfflineOntologySearch
+import info.proteo.cupcakelims.ontology.data.OntologyBundleStore
 import info.proteo.cupcakelims.ontology.data.OntologyMatchType
+import info.proteo.cupcakelims.ontology.data.OntologyTerm
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -70,6 +85,8 @@ class MetadataTableEditorViewModel @AssistedInject constructor(
     private val ontologyPreferencesStore: OntologyPreferencesStore,
     private val columnTemplateStore: ColumnTemplateStore,
     private val metadataOntologySuggester: MetadataOntologySuggester,
+    private val offlineOntologySearch: OfflineOntologySearch,
+    private val ontologyBundleStore: OntologyBundleStore,
     private val editorPreferences: MetadataEditorPreferences
 ) : ViewModel() {
 
@@ -133,6 +150,190 @@ class MetadataTableEditorViewModel @AssistedInject constructor(
         private set
     var metadataTableSampleCount by mutableStateOf(0)
         private set
+
+    var spreadsheetSessionState by mutableStateOf(MetadataSpreadsheetSessionState())
+        private set
+
+    private val spreadsheetSession = MetadataSpreadsheetSession { newState ->
+        spreadsheetSessionState = newState
+        if (newState.errorMessage != null) {
+            metadataErrorMessage = newState.errorMessage
+        }
+    }
+
+    val canUndo: Boolean get() = spreadsheetSessionState.canUndo
+    val canRedo: Boolean get() = spreadsheetSessionState.canRedo
+    val undoLabel: String? get() = spreadsheetSessionState.undoLabel
+    val redoLabel: String? get() = spreadsheetSessionState.redoLabel
+    val isApplyingBulkEdit: Boolean get() = spreadsheetSessionState.isApplying
+    val spreadsheetStatusMessage: String? get() = spreadsheetSessionState.statusMessage
+
+    var pasteOntologyCache by mutableStateOf<Map<String, Boolean>>(emptyMap())
+        private set
+    private var pasteOntologyJob: Job? = null
+
+    fun toEditableColumns(
+        columns: List<MetadataColumnDto>,
+        canEditColumn: (MetadataColumnDto) -> Boolean
+    ): List<MetadataEditableColumn> = columns.map { col ->
+        MetadataEditableColumn(
+            id = col.id.toString(),
+            name = col.name,
+            displayName = col.displayName,
+            type = col.type,
+            value = col.value,
+            notApplicable = col.notApplicable,
+            notAvailable = col.notAvailable,
+            modifiers = col.modifiers.map { MetadataEditableModifier(it.samples, it.value) },
+            mandatory = col.mandatory,
+            canEdit = canEditColumn(col),
+            rules = rulesByColumnId[col.id] ?: MetadataEditorColumnRules.from(col)
+        )
+    }
+
+    private fun makeServerBackend(visibleColumns: List<MetadataEditableColumn>): MetadataSpreadsheetEditBackend =
+        object : MetadataSpreadsheetEditBackend {
+            override fun loadColumns(): List<MetadataEditableColumn> = visibleColumns
+            override val sampleCount: Int get() = metadataTableSampleCount
+
+            override suspend fun applySampleChanges(
+                columnKey: String,
+                changes: List<MetadataSampleCellChange>
+            ): MetadataColumnApplyOutcome {
+                val columnId = columnKey.toLongOrNull()
+                    ?: return MetadataColumnApplyOutcome.Failed("Invalid column key.")
+                val instanceId = activeContext.value.instanceIdOrNull()
+                val updates = changes.map { BulkSampleValueEntry(sampleIndex = it.sampleIndex, value = it.value) }
+                return jobRepository.bulkUpdateMetadataColumnValues(instanceId, columnId, updates).fold(
+                    onSuccess = { MetadataColumnApplyOutcome.Applied(queuedOffline = false) },
+                    onFailure = { error ->
+                        MetadataColumnApplyOutcome.Failed((error as? ApiError)?.userFacingMessage ?: error.message ?: "Failed to save changes.")
+                    }
+                )
+            }
+
+            override suspend fun save(): String? {
+                reloadMetadata()
+                return null
+            }
+        }
+
+    fun exportSelectionTsv(
+        visibleColumns: List<MetadataEditableColumn>,
+        range: MetadataCellRange?
+    ): String? = spreadsheetSession.exportTsv(range, makeServerBackend(visibleColumns))?.first
+
+    fun performFillDown(
+        visibleColumns: List<MetadataEditableColumn>,
+        range: MetadataCellRange
+    ) {
+        viewModelScope.launch {
+            spreadsheetSession.fillDown(range, makeServerBackend(visibleColumns))
+        }
+    }
+
+    fun performFillSeries(
+        visibleColumns: List<MetadataEditableColumn>,
+        range: MetadataCellRange,
+        config: MetadataFillSeriesConfig
+    ) {
+        viewModelScope.launch {
+            spreadsheetSession.fillSeries(range, config, makeServerBackend(visibleColumns))
+        }
+    }
+
+    fun performClearRange(
+        visibleColumns: List<MetadataEditableColumn>,
+        range: MetadataCellRange
+    ) {
+        viewModelScope.launch {
+            spreadsheetSession.clearRange(range, makeServerBackend(visibleColumns))
+        }
+    }
+
+    fun lookupCachedPasteOntology(value: String, keys: List<String>): Boolean {
+        val cacheKey = "${keys.joinToString("|")}::${value.trim().lowercase()}"
+        return pasteOntologyCache[cacheKey] ?: true
+    }
+
+    fun refreshPasteOntologyCache(
+        rawTsv: String,
+        columns: List<MetadataEditableColumn>,
+        startCoord: MetadataCellCoord
+    ) {
+        pasteOntologyJob?.cancel()
+        val matrix = MetadataSpreadsheetEngine.parseTsv(rawTsv)
+        if (matrix.isEmpty() || metadataTableSampleCount <= 0) {
+            pasteOntologyCache = emptyMap()
+            return
+        }
+        pasteOntologyJob = viewModelScope.launch {
+            val candidates = mutableListOf<Pair<String, List<String>>>()
+            val seen = mutableSetOf<String>()
+            for ((rowOffset, row) in matrix.withIndex()) {
+                val targetSample = startCoord.sampleIndex + rowOffset
+                if (targetSample !in 1..metadataTableSampleCount) continue
+                for ((colOffset, rawVal) in row.withIndex()) {
+                    val col = columns.getOrNull(startCoord.columnIndex + colOffset) ?: continue
+                    if (!col.canEdit) continue
+                    val trimmed = rawVal.trim()
+                    if (trimmed.length < 2 || "NT=" in trimmed || "AC=" in trimmed) continue
+                    val keys = col.rules.effectiveOntologyKeys.filter { ontologyBundleStore.stateFor(it).isImported }
+                    if (!col.rules.isOntologyColumn || keys.isEmpty()) continue
+                    val cacheKey = "${col.rules.effectiveOntologyKeys.joinToString("|")}::${trimmed.lowercase()}"
+                    if (seen.add(cacheKey)) {
+                        candidates += trimmed to col.rules.effectiveOntologyKeys
+                    }
+                    if (candidates.size >= 50) break
+                }
+                if (candidates.size >= 50) break
+            }
+            if (candidates.isEmpty()) {
+                pasteOntologyCache = emptyMap()
+                return@launch
+            }
+            val updated = mutableMapOf<String, Boolean>()
+            for ((value, allKeys) in candidates) {
+                val importedKeys = allKeys.filter { ontologyBundleStore.stateFor(it).isImported }.toSet()
+                if (importedKeys.isEmpty()) continue
+                val cacheKey = "${allKeys.joinToString("|")}::${value.lowercase()}"
+                val buckets = offlineOntologySearch.search(value, importedKeys, OntologyMatchType.CONTAINS, limitPerType = 20)
+                val matched = buckets.flatMap { it.terms }.any { term ->
+                    when (term) {
+                        is OntologyTerm.Simple -> term.title.equals(value, ignoreCase = true) ||
+                            term.accession?.equals(value, ignoreCase = true) == true
+                        else -> term.title.equals(value, ignoreCase = true) ||
+                            term.accession?.equals(value, ignoreCase = true) == true
+                    }
+                }
+                updated[cacheKey] = matched
+            }
+            pasteOntologyCache = updated
+        }
+    }
+
+    fun applySpreadsheetPatches(
+        visibleColumns: List<MetadataEditableColumn>,
+        patches: List<MetadataColumnPatch>,
+        label: String,
+        recordUndo: Boolean = true
+    ) {
+        viewModelScope.launch {
+            spreadsheetSession.applyPatches(patches, label = label, recordUndo = recordUndo, backend = makeServerBackend(visibleColumns))
+        }
+    }
+
+    fun undo(visibleColumns: List<MetadataEditableColumn>) {
+        viewModelScope.launch {
+            spreadsheetSession.undo(makeServerBackend(visibleColumns))
+        }
+    }
+
+    fun redo(visibleColumns: List<MetadataEditableColumn>) {
+        viewModelScope.launch {
+            spreadsheetSession.redo(makeServerBackend(visibleColumns))
+        }
+    }
 
     var isExporting by mutableStateOf(false)
         private set
@@ -834,31 +1035,61 @@ class MetadataTableEditorViewModel @AssistedInject constructor(
     fun saveEditedFieldValue() {
         val column = editingColumn ?: return
         val targetIndices = editingSampleIndices
+        val newVal = editFieldValue
+        val patchIndices = when {
+            targetIndices != null && targetIndices.isNotEmpty() -> targetIndices
+            metadataTableSampleCount > 0 -> {
+                val overridden = column.modifiers.flatMap { parseSampleIndices(it.samples).orEmpty() }.toSet()
+                (1..metadataTableSampleCount).filter { it !in overridden }
+            }
+            else -> emptyList()
+        }
+        val resolvedBefore = if (patchIndices.isNotEmpty()) {
+            val maxIdx = maxOf(metadataTableSampleCount, patchIndices.maxOrNull() ?: 0)
+            MetadataEditorEngine.resolvedValues(column, maxIdx)
+        } else {
+            emptyMap()
+        }
         viewModelScope.launch {
             isSavingField = true
             fieldDialogErrorMessage = null
             val instanceId = activeContext.value.instanceIdOrNull()
             val result = when {
                 targetIndices != null && targetIndices.size > 1 -> {
-                    val updates = targetIndices.map { BulkSampleValueEntry(sampleIndex = it, value = editFieldValue) }
+                    val updates = targetIndices.map { BulkSampleValueEntry(sampleIndex = it, value = newVal) }
                     jobRepository.bulkUpdateMetadataColumnValues(instanceId, column.id, updates)
                 }
                 targetIndices != null && targetIndices.size == 1 -> {
                     jobRepository.updateMetadataColumnValue(
                         instanceId = instanceId,
                         columnId = column.id,
-                        value = editFieldValue,
+                        value = newVal,
                         sampleIndices = targetIndices,
                         valueType = "sample_specific"
                     )
                 }
                 else -> {
-                    jobRepository.updateMetadataColumnValue(instanceId, column.id, editFieldValue)
+                    jobRepository.updateMetadataColumnValue(instanceId, column.id, newVal)
                 }
             }
             isSavingField = false
             result.fold(
                 onSuccess = {
+                    val before = mutableListOf<MetadataSampleCellChange>()
+                    val after = mutableListOf<MetadataSampleCellChange>()
+                    for (idx in patchIndices) {
+                        val oldVal = resolvedBefore[idx].orEmpty()
+                        if (oldVal != newVal) {
+                            before += MetadataSampleCellChange(idx, oldVal)
+                            after += MetadataSampleCellChange(idx, newVal)
+                        }
+                    }
+                    if (after.isNotEmpty()) {
+                        spreadsheetSession.recordExternalEdit(
+                            label = "Edit ${column.displayName ?: column.name}",
+                            patches = listOf(MetadataColumnPatch(column.id.toString(), before, after))
+                        )
+                    }
                     editingColumn = null
                     editingSampleIndices = null
                     reloadMetadata()
