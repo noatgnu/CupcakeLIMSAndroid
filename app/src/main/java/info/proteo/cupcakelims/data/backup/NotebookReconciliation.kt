@@ -114,6 +114,7 @@ internal object NotebookReconciliation {
         OutboxOperationType.UPDATE_TRANSCRIPTION_TERM,
         OutboxOperationType.DELETE_TRANSCRIPTION_TERM,
         OutboxOperationType.UPDATE_METADATA_COLUMN_VALUE,
+        OutboxOperationType.BULK_UPDATE_METADATA_COLUMN_VALUES,
         OutboxOperationType.ADD_METADATA_COLUMN,
         OutboxOperationType.SYNC_TIME_KEEPER_ACTION
     )

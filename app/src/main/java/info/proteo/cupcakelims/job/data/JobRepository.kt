@@ -11,6 +11,8 @@ import info.proteo.cupcakelims.data.db.CupcakeDatabaseProvider
 import info.proteo.cupcakelims.data.sync.OutboxOperationType
 import info.proteo.cupcakelims.data.sync.OutboxRepository
 import info.proteo.cupcakelims.data.sync.SyncDependencyException
+import info.proteo.cupcakelims.metadata.data.BulkSampleValueEntry
+import info.proteo.cupcakelims.metadata.data.BulkUpdateSampleValuesRequest
 import info.proteo.cupcakelims.metadata.data.CreateMetadataColumnRequest
 import info.proteo.cupcakelims.metadata.data.CreateMetadataTableTemplateRequest
 import info.proteo.cupcakelims.metadata.data.MetadataColumnDto
@@ -22,10 +24,12 @@ import info.proteo.cupcakelims.metadata.data.MetadataTableTemplateDto
 import info.proteo.cupcakelims.metadata.data.CreateSamplePoolRequest
 import info.proteo.cupcakelims.metadata.data.PatchMetadataColumnValueRequest
 import info.proteo.cupcakelims.metadata.data.QueuedAddMetadataColumnPayload
+import info.proteo.cupcakelims.metadata.data.QueuedBulkMetadataColumnValuesPayload
 import info.proteo.cupcakelims.metadata.data.QueuedMetadataValueUpdatePayload
 import info.proteo.cupcakelims.metadata.data.RemoveSamplesRequestDto
 import info.proteo.cupcakelims.metadata.data.SamplePoolDto
 import info.proteo.cupcakelims.metadata.data.SamplesRemovedResponseDto
+import info.proteo.cupcakelims.metadata.data.UpdateColumnValueRequest
 import info.proteo.cupcakelims.metadata.data.UpdateSamplePoolRequest
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
@@ -529,47 +533,152 @@ class JobRepository @Inject constructor(
         return Result.success(localColumn)
     }
 
-    suspend fun updateMetadataColumnValue(instanceId: String?, columnId: Long, value: String): Result<Unit> {
+    suspend fun updateMetadataColumnValue(
+        instanceId: String?,
+        columnId: Long,
+        value: String,
+        sampleIndices: List<Int>? = null,
+        valueType: String = "default"
+    ): Result<Unit> {
         if (columnId > 0 && RestoredNotebookSummary.isRestoredKey(instanceId)) {
             return Result.failure(IllegalStateException("This metadata field came from the server, so it is read-only in this restored copy."))
         }
-        metadataTableCacheStore.applyLocalColumnValueUpdate(instanceId, cacheKey = null, columnId = columnId, value = value)
+        val cachedMeta = metadataTableCacheStore.findColumnMetadata(instanceId, columnId)
+        val tableId = cachedMeta?.first ?: 0L
+        val expectedUpdatedAt = cachedMeta?.second?.updatedAt
+        metadataTableCacheStore.applyLocalColumnValueUpdate(
+            instanceId = instanceId,
+            cacheKey = null,
+            columnId = columnId,
+            value = value,
+            sampleIndices = sampleIndices,
+            valueType = valueType
+        )
         val baseUrl = resolveBaseUrl(instanceId)
         val auth = authHeader(instanceId)
         if (columnId < 0 || baseUrl == null || auth == null) {
-            enqueueColumnValueUpdate(instanceId, columnId, value)
+            enqueueColumnValueUpdate(instanceId, tableId, columnId, value, sampleIndices, valueType, expectedUpdatedAt)
             return Result.success(Unit)
         }
 
         val result = safeApiCall {
-            apiClientProvider.metadataApi(baseUrl).updateMetadataColumn(auth, columnId, PatchMetadataColumnValueRequest(value))
+            apiClientProvider.metadataApi(baseUrl).updateColumnValue(
+                auth,
+                columnId,
+                UpdateColumnValueRequest(
+                    value = value,
+                    sampleIndices = sampleIndices,
+                    valueType = valueType,
+                    expectedUpdatedAt = expectedUpdatedAt
+                )
+            )
         }
         return result.fold(
-            onSuccess = { Result.success(Unit) },
+            onSuccess = { response ->
+                metadataTableCacheStore.updateSingleColumn(instanceId, response.column)
+                Result.success(Unit)
+            },
             onFailure = { error ->
                 if (error is ApiError.Transport) {
-                    enqueueColumnValueUpdate(instanceId, columnId, value)
+                    enqueueColumnValueUpdate(instanceId, tableId, columnId, value, sampleIndices, valueType, expectedUpdatedAt)
                     Result.success(Unit)
                 } else {
+                    restoreServerColumn(instanceId, baseUrl, auth, columnId)
                     Result.failure(error)
                 }
             }
         )
     }
 
-    private suspend fun enqueueColumnValueUpdate(instanceId: String?, columnId: Long, value: String) {
+    suspend fun bulkUpdateMetadataColumnValues(
+        instanceId: String?,
+        columnId: Long,
+        updates: List<BulkSampleValueEntry>,
+        tableId: Long? = null
+    ): Result<Unit> {
+        if (updates.isEmpty()) return Result.success(Unit)
+        if (columnId > 0 && RestoredNotebookSummary.isRestoredKey(instanceId)) {
+            return Result.failure(IllegalStateException("This metadata field came from the server, so it is read-only in this restored copy."))
+        }
+        val cachedMeta = metadataTableCacheStore.findColumnMetadata(instanceId, columnId)
+        val resolvedTableId = tableId ?: cachedMeta?.first ?: 0L
+        val expectedUpdatedAt = cachedMeta?.second?.updatedAt
+        metadataTableCacheStore.applyLocalBulkSampleValueUpdates(
+            instanceId = instanceId,
+            cacheKey = null,
+            columnId = columnId,
+            updates = updates
+        )
+        val baseUrl = resolveBaseUrl(instanceId)
+        val auth = authHeader(instanceId)
+        if (columnId < 0 || baseUrl == null || auth == null) {
+            enqueueBulkColumnValuesUpdate(instanceId, resolvedTableId, columnId, updates, expectedUpdatedAt)
+            return Result.success(Unit)
+        }
+
+        val result = safeApiCall {
+            apiClientProvider.metadataApi(baseUrl).bulkUpdateSampleValues(
+                auth,
+                columnId,
+                BulkUpdateSampleValuesRequest(
+                    updates = updates,
+                    expectedUpdatedAt = expectedUpdatedAt
+                )
+            )
+        }
+        return result.fold(
+            onSuccess = { response ->
+                metadataTableCacheStore.updateSingleColumn(instanceId, response.column)
+                Result.success(Unit)
+            },
+            onFailure = { error ->
+                if (error is ApiError.Transport) {
+                    enqueueBulkColumnValuesUpdate(instanceId, resolvedTableId, columnId, updates, expectedUpdatedAt)
+                    Result.success(Unit)
+                } else {
+                    restoreServerColumn(instanceId, baseUrl, auth, columnId)
+                    Result.failure(error)
+                }
+            }
+        )
+    }
+
+    private suspend fun enqueueColumnValueUpdate(
+        instanceId: String?,
+        tableId: Long,
+        columnId: Long,
+        value: String,
+        sampleIndices: List<Int>? = null,
+        valueType: String = "default",
+        expectedUpdatedAt: String? = null
+    ) {
         val payload = QueuedMetadataValueUpdatePayload(
             scope = MetadataTableCacheStore.SCOPE_TABLE,
-            ownerServerId = 0L,
+            ownerServerId = tableId,
             columnId = columnId,
-            value = value
+            value = value,
+            sampleIndices = sampleIndices,
+            valueType = valueType,
+            expectedUpdatedAt = expectedUpdatedAt
         )
-        outboxRepository.enqueue(
-            instanceId = instanceId,
-            operationType = OutboxOperationType.UPDATE_METADATA_COLUMN_VALUE,
-            relatedClientId = UUID.randomUUID().toString(),
-            payloadJson = outboxJson.encodeToString(payload)
+        outboxRepository.enqueueOrMergeMetadataColumnValue(instanceId, payload)
+    }
+
+    private suspend fun enqueueBulkColumnValuesUpdate(
+        instanceId: String?,
+        tableId: Long,
+        columnId: Long,
+        updates: List<BulkSampleValueEntry>,
+        expectedUpdatedAt: String? = null
+    ) {
+        val payload = QueuedBulkMetadataColumnValuesPayload(
+            scope = MetadataTableCacheStore.SCOPE_TABLE,
+            ownerServerId = tableId,
+            columnId = columnId,
+            updates = updates,
+            expectedUpdatedAt = expectedUpdatedAt
         )
+        outboxRepository.enqueueOrMergeBulkMetadataColumnValues(instanceId, payload)
     }
 
     suspend fun syncQueuedAddMetadataColumn(instanceId: String?, payload: QueuedAddMetadataColumnPayload): Long {
@@ -585,18 +694,61 @@ class JobRepository @Inject constructor(
         return dto.id
     }
 
-    suspend fun syncQueuedUpdateMetadataColumnValue(instanceId: String?, payload: QueuedMetadataValueUpdatePayload) {
+    private suspend fun restoreServerColumn(instanceId: String?, baseUrl: String, auth: String, columnId: Long) {
+        safeApiCall { apiClientProvider.metadataApi(baseUrl).getMetadataColumn(auth, columnId) }
+            .onSuccess { metadataTableCacheStore.updateSingleColumn(instanceId, it) }
+    }
+
+    suspend fun syncQueuedUpdateMetadataColumnValue(instanceId: String?, payload: QueuedMetadataValueUpdatePayload): String? {
         if (payload.columnId < 0) {
             throw SyncDependencyException("Waiting for metadata column to sync first")
         }
         val baseUrl = resolveBaseUrl(instanceId) ?: throw IOException("No server configured")
         val auth = authHeader(instanceId) ?: throw IOException("Not signed in")
-        apiClientProvider.metadataApi(baseUrl).updateMetadataColumn(
+        val response = apiClientProvider.metadataApi(baseUrl).updateColumnValue(
             auth,
             payload.columnId,
-            PatchMetadataColumnValueRequest(payload.value)
+            UpdateColumnValueRequest(
+                value = payload.value,
+                sampleIndices = payload.sampleIndices,
+                valueType = payload.valueType,
+                expectedUpdatedAt = payload.expectedUpdatedAt
+            )
         )
-        metadataTableCacheStore.applyLocalColumnValueUpdate(instanceId, cacheKey = null, columnId = payload.columnId, value = payload.value)
+        metadataTableCacheStore.updateSingleColumn(instanceId, response.column)
+        return response.column.updatedAt
+    }
+
+    suspend fun syncQueuedBulkUpdateMetadataColumnValues(
+        instanceId: String?,
+        payload: QueuedBulkMetadataColumnValuesPayload
+    ): String? {
+        if (payload.columnId < 0) {
+            throw SyncDependencyException("Waiting for metadata column to sync first")
+        }
+        val baseUrl = resolveBaseUrl(instanceId) ?: throw IOException("No server configured")
+        val auth = authHeader(instanceId) ?: throw IOException("Not signed in")
+        val response = apiClientProvider.metadataApi(baseUrl).bulkUpdateSampleValues(
+            auth,
+            payload.columnId,
+            BulkUpdateSampleValuesRequest(
+                updates = payload.updates,
+                expectedUpdatedAt = payload.expectedUpdatedAt
+            )
+        )
+        metadataTableCacheStore.updateSingleColumn(instanceId, response.column)
+        return response.column.updatedAt
+    }
+
+    suspend fun refreshMetadataTableFromServer(instanceId: String?, tableId: Long): Result<MetadataTableDto> {
+        val baseUrl = resolveBaseUrl(instanceId)
+        val auth = authHeader(instanceId)
+        if (baseUrl == null || auth == null) return Result.failure(ApiError.Transport(IOException("Not signed in")))
+        val result = safeApiCall { apiClientProvider.metadataApi(baseUrl).getMetadataTable(auth, tableId) }
+        result.onSuccess { table ->
+            metadataTableCacheStore.saveTable(instanceId, MetadataTableCacheStore.tableKey(tableId), table)
+        }
+        return result
     }
 
     suspend fun removeMetadataColumn(instanceId: String?, columnId: Long): Result<Unit> {

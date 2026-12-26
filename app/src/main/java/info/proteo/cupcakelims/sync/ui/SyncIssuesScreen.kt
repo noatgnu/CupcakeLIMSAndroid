@@ -91,8 +91,9 @@ fun SyncIssuesScreen(
             }
             LazyColumn(modifier = Modifier.fillMaxSize()) {
                 items(entries, key = { it.id }) { entry ->
+                    val conflict = entry.status == "conflict"
                     val rejected = entry.status == "rejected"
-                    val failed = entry.status == "failed" || rejected
+                    val failed = entry.status == "failed" || rejected || conflict
                     ListItem(
                         headlineContent = { Text(operationLabel(entry.operationType)) },
                         supportingContent = {
@@ -108,7 +109,18 @@ fun SyncIssuesScreen(
                                 entry.lastError?.takeIf { it.isNotBlank() }?.let {
                                     Text(it, style = MaterialTheme.typography.bodySmall)
                                 }
-                                if (rejected) {
+                                if (conflict) {
+                                    Row {
+                                        TextButton(
+                                            onClick = { viewModel.keepMine(entry) },
+                                            modifier = Modifier.testTag("keepMineConflict_${entry.id}")
+                                        ) { Text("Keep Mine") }
+                                        TextButton(
+                                            onClick = { viewModel.useServer(entry) },
+                                            modifier = Modifier.testTag("useServerConflict_${entry.id}")
+                                        ) { Text("Use Server", color = MaterialTheme.colorScheme.error) }
+                                    }
+                                } else if (rejected) {
                                     Row {
                                         TextButton(
                                             onClick = { viewModel.retry(entry) },

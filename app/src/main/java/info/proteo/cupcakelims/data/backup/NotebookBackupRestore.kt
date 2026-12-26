@@ -17,6 +17,7 @@ import info.proteo.cupcakelims.labgroup.data.LabGroupEntity
 import info.proteo.cupcakelims.metadata.data.CachedMetadataTableEntity
 import info.proteo.cupcakelims.metadata.data.FavouriteMetadataOptionEntity
 import info.proteo.cupcakelims.metadata.data.MetadataColumnDto
+import info.proteo.cupcakelims.metadata.data.MetadataColumnModifierDto
 import info.proteo.cupcakelims.metadata.data.MetadataTableCacheStore
 import info.proteo.cupcakelims.metadata.data.MetadataTableDto
 import info.proteo.cupcakelims.project.data.ProjectEntity
@@ -794,11 +795,14 @@ internal object NotebookBackupRestore {
                     type = col.type,
                     columnPosition = col.columnPosition,
                     value = col.value,
+                    notApplicable = col.notApplicable,
+                    notAvailable = col.notAvailable,
                     mandatory = col.mandatory,
                     hidden = col.hidden,
                     readonly = col.readonly,
                     staffOnly = col.staffOnly,
-                    ontologyType = col.ontologyType
+                    ontologyType = col.ontologyType,
+                    modifiers = col.modifiers.map { MetadataColumnModifierDto(samples = it.samples, value = it.value) }
                 )
             }
             val dto = MetadataTableDto(

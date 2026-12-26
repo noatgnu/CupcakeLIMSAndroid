@@ -9,6 +9,8 @@ import info.proteo.cupcakelims.core.storage.instanceIdOrNull
 import info.proteo.cupcakelims.data.sync.OutboxEntity
 import info.proteo.cupcakelims.data.sync.OutboxRepository
 import info.proteo.cupcakelims.data.sync.SyncTrigger
+import info.proteo.cupcakelims.job.data.JobRepository
+import info.proteo.cupcakelims.metadata.data.MetadataTableCacheStore
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -23,7 +25,9 @@ import javax.inject.Inject
 class SyncIssuesViewModel @Inject constructor(
     private val instanceRepository: InstanceRepository,
     private val outboxRepository: OutboxRepository,
-    private val syncTrigger: SyncTrigger
+    private val syncTrigger: SyncTrigger,
+    private val jobRepository: JobRepository,
+    private val metadataTableCacheStore: MetadataTableCacheStore
 ) : ViewModel() {
 
     private val activeContext = instanceRepository.activeContext
@@ -52,6 +56,30 @@ class SyncIssuesViewModel @Inject constructor(
     fun discard(entry: OutboxEntity) {
         viewModelScope.launch {
             outboxRepository.discard(activeContext.first().instanceIdOrNull(), entry.id)
+        }
+    }
+
+    fun keepMine(entry: OutboxEntity) {
+        viewModelScope.launch {
+            val instanceId = activeContext.first().instanceIdOrNull()
+            outboxRepository.keepLocalMetadataConflict(instanceId, entry.id)
+            syncTrigger.enqueue(pullAll = false)
+        }
+    }
+
+    fun useServer(entry: OutboxEntity) {
+        viewModelScope.launch {
+            val instanceId = activeContext.first().instanceIdOrNull()
+            val target = outboxRepository.metadataConflictTarget(instanceId, entry.id)
+            var tableId = target?.first?.takeIf { it > 0 }
+            if (tableId == null && target != null) {
+                tableId = metadataTableCacheStore.findColumnMetadata(instanceId, target.second)?.first?.takeIf { it > 0 }
+            }
+            if (tableId != null) {
+                val refreshed = jobRepository.refreshMetadataTableFromServer(instanceId, tableId)
+                if (refreshed.isFailure) return@launch
+            }
+            outboxRepository.discard(instanceId, entry.id)
         }
     }
 }

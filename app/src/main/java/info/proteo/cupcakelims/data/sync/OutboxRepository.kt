@@ -5,6 +5,8 @@ import info.proteo.cupcakelims.core.network.IdempotencyKey
 import info.proteo.cupcakelims.core.network.isIdempotentRequestInProgress
 import info.proteo.cupcakelims.core.network.userFacingMessage
 import info.proteo.cupcakelims.data.db.CupcakeDatabaseProvider
+import info.proteo.cupcakelims.metadata.data.BulkSampleValueEntry
+import info.proteo.cupcakelims.metadata.data.QueuedBulkMetadataColumnValuesPayload
 import info.proteo.cupcakelims.metadata.data.QueuedMetadataValueUpdatePayload
 import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.encodeToString
@@ -46,16 +48,218 @@ class OutboxRepository @Inject constructor(
         )
     }
 
+    suspend fun enqueueOrMergeBulkMetadataColumnValues(
+        instanceId: String?,
+        incoming: QueuedBulkMetadataColumnValuesPayload
+    ) {
+        if (incoming.updates.isEmpty()) return
+        val dao = daoFor(instanceId)
+        val pending = dao.fetchPending()
+        val bulkOp = OutboxOperationType.BULK_UPDATE_METADATA_COLUMN_VALUES.wireValue
+        val singleOp = OutboxOperationType.UPDATE_METADATA_COLUMN_VALUE.wireValue
+
+        var combinedUpdates = emptyList<BulkSampleValueEntry>()
+        var earliestExpected: String? = null
+        var resolvedOwnerId = incoming.ownerServerId
+        val obsoleteIds = mutableListOf<String>()
+
+        for (entry in pending) {
+            val raw = entry.payloadJson ?: continue
+            if (entry.operationType == bulkOp) {
+                val decoded = runCatching { json.decodeFromString<QueuedBulkMetadataColumnValuesPayload>(raw) }.getOrNull() ?: continue
+                if (decoded.columnId != incoming.columnId) continue
+                combinedUpdates = QueuedBulkMetadataColumnValuesPayload.mergedUpdates(combinedUpdates, decoded.updates)
+                if (earliestExpected == null) earliestExpected = decoded.expectedUpdatedAt
+                if (resolvedOwnerId == 0L && decoded.ownerServerId != 0L) resolvedOwnerId = decoded.ownerServerId
+                obsoleteIds += entry.id
+            } else if (entry.operationType == singleOp) {
+                val decoded = runCatching { json.decodeFromString<QueuedMetadataValueUpdatePayload>(raw) }.getOrNull() ?: continue
+                if (decoded.columnId != incoming.columnId || decoded.valueType != "sample_specific") continue
+                val indices = decoded.sampleIndices.orEmpty()
+                if (indices.isEmpty()) continue
+                val converted = indices.map { BulkSampleValueEntry(sampleIndex = it, value = decoded.value) }
+                combinedUpdates = QueuedBulkMetadataColumnValuesPayload.mergedUpdates(combinedUpdates, converted)
+                if (earliestExpected == null) earliestExpected = decoded.expectedUpdatedAt
+                if (resolvedOwnerId == 0L && decoded.ownerServerId != 0L) resolvedOwnerId = decoded.ownerServerId
+                obsoleteIds += entry.id
+            }
+        }
+
+        val mergedPayload = QueuedBulkMetadataColumnValuesPayload(
+            scope = incoming.scope,
+            ownerServerId = resolvedOwnerId,
+            columnId = incoming.columnId,
+            updates = QueuedBulkMetadataColumnValuesPayload.mergedUpdates(combinedUpdates, incoming.updates),
+            expectedUpdatedAt = earliestExpected ?: incoming.expectedUpdatedAt
+        )
+        val encoded = json.encodeToString(mergedPayload)
+
+        for (obsoleteId in obsoleteIds) {
+            dao.delete(obsoleteId)
+        }
+        enqueue(
+            instanceId = instanceId,
+            operationType = OutboxOperationType.BULK_UPDATE_METADATA_COLUMN_VALUES,
+            relatedClientId = UUID.randomUUID().toString(),
+            payloadJson = encoded
+        )
+    }
+
+    suspend fun enqueueOrMergeMetadataColumnValue(
+        instanceId: String?,
+        incoming: QueuedMetadataValueUpdatePayload
+    ) {
+        val dao = daoFor(instanceId)
+        val pending = dao.fetchPending()
+        val bulkOp = OutboxOperationType.BULK_UPDATE_METADATA_COLUMN_VALUES.wireValue
+        val singleOp = OutboxOperationType.UPDATE_METADATA_COLUMN_VALUE.wireValue
+
+        if (incoming.valueType == "sample_specific" && !incoming.sampleIndices.isNullOrEmpty()) {
+            val hasExistingSampleEdit = pending.any { entry ->
+                val raw = entry.payloadJson ?: return@any false
+                when (entry.operationType) {
+                    bulkOp -> runCatching { json.decodeFromString<QueuedBulkMetadataColumnValuesPayload>(raw) }
+                        .getOrNull()?.columnId == incoming.columnId
+                    singleOp -> runCatching { json.decodeFromString<QueuedMetadataValueUpdatePayload>(raw) }
+                        .getOrNull()?.let { it.columnId == incoming.columnId && it.valueType == "sample_specific" } == true
+                    else -> false
+                }
+            }
+            if (hasExistingSampleEdit) {
+                val updates = incoming.sampleIndices.map { BulkSampleValueEntry(sampleIndex = it, value = incoming.value) }
+                enqueueOrMergeBulkMetadataColumnValues(
+                    instanceId = instanceId,
+                    incoming = QueuedBulkMetadataColumnValuesPayload(
+                        scope = incoming.scope,
+                        ownerServerId = incoming.ownerServerId,
+                        columnId = incoming.columnId,
+                        updates = updates,
+                        expectedUpdatedAt = incoming.expectedUpdatedAt
+                    )
+                )
+                return
+            }
+        }
+
+        var earliestExpected: String? = null
+        var resolvedOwnerId = incoming.ownerServerId
+        val obsoleteIds = mutableListOf<String>()
+
+        for (entry in pending) {
+            val raw = entry.payloadJson ?: continue
+            if (entry.operationType == singleOp) {
+                val decoded = runCatching { json.decodeFromString<QueuedMetadataValueUpdatePayload>(raw) }.getOrNull() ?: continue
+                if (decoded.columnId != incoming.columnId) continue
+                if (incoming.valueType == "replace_all" || decoded.valueType == incoming.valueType) {
+                    if (earliestExpected == null) earliestExpected = decoded.expectedUpdatedAt
+                    if (resolvedOwnerId == 0L && decoded.ownerServerId != 0L) resolvedOwnerId = decoded.ownerServerId
+                    obsoleteIds += entry.id
+                }
+            } else if (incoming.valueType == "replace_all" && entry.operationType == bulkOp) {
+                val decoded = runCatching { json.decodeFromString<QueuedBulkMetadataColumnValuesPayload>(raw) }.getOrNull() ?: continue
+                if (decoded.columnId != incoming.columnId) continue
+                if (earliestExpected == null) earliestExpected = decoded.expectedUpdatedAt
+                if (resolvedOwnerId == 0L && decoded.ownerServerId != 0L) resolvedOwnerId = decoded.ownerServerId
+                obsoleteIds += entry.id
+            }
+        }
+
+        val finalPayload = incoming.copy(
+            ownerServerId = resolvedOwnerId,
+            expectedUpdatedAt = earliestExpected ?: incoming.expectedUpdatedAt
+        )
+        val encoded = json.encodeToString(finalPayload)
+
+        for (obsoleteId in obsoleteIds) {
+            dao.delete(obsoleteId)
+        }
+        enqueue(
+            instanceId = instanceId,
+            operationType = OutboxOperationType.UPDATE_METADATA_COLUMN_VALUE,
+            relatedClientId = UUID.randomUUID().toString(),
+            payloadJson = encoded
+        )
+    }
+
+    suspend fun restampMetadataExpectation(
+        instanceId: String?,
+        columnId: Long,
+        oldValue: String?,
+        newValue: String?,
+        sentId: String
+    ) {
+        if (oldValue == null || newValue == null || oldValue == newValue) return
+        val dao = daoFor(instanceId)
+        for (entry in dao.fetchPending()) {
+            if (entry.id == sentId) continue
+            val raw = entry.payloadJson ?: continue
+            when (entry.operationType) {
+                OutboxOperationType.UPDATE_METADATA_COLUMN_VALUE.wireValue -> {
+                    val payload = runCatching { json.decodeFromString<QueuedMetadataValueUpdatePayload>(raw) }.getOrNull() ?: continue
+                    if (payload.columnId == columnId && payload.expectedUpdatedAt == oldValue) {
+                        dao.updatePayload(entry.id, json.encodeToString(payload.copy(expectedUpdatedAt = newValue)))
+                    }
+                }
+                OutboxOperationType.BULK_UPDATE_METADATA_COLUMN_VALUES.wireValue -> {
+                    val payload = runCatching { json.decodeFromString<QueuedBulkMetadataColumnValuesPayload>(raw) }.getOrNull() ?: continue
+                    if (payload.columnId == columnId && payload.expectedUpdatedAt == oldValue) {
+                        dao.updatePayload(entry.id, json.encodeToString(payload.copy(expectedUpdatedAt = newValue)))
+                    }
+                }
+            }
+        }
+    }
+
     suspend fun remapMetadataColumnId(instanceId: String?, oldColumnId: Long, newColumnId: Long) {
         val dao = daoFor(instanceId)
         val pending = dao.fetchPending()
         for (entry in pending) {
-            if (entry.operationType != OutboxOperationType.UPDATE_METADATA_COLUMN_VALUE.wireValue) continue
             val raw = entry.payloadJson ?: continue
-            val payload = runCatching { json.decodeFromString<QueuedMetadataValueUpdatePayload>(raw) }.getOrNull() ?: continue
-            if (payload.columnId == oldColumnId) {
-                dao.updatePayload(entry.id, json.encodeToString(payload.copy(columnId = newColumnId)))
+            if (entry.operationType == OutboxOperationType.UPDATE_METADATA_COLUMN_VALUE.wireValue) {
+                val payload = runCatching { json.decodeFromString<QueuedMetadataValueUpdatePayload>(raw) }.getOrNull() ?: continue
+                if (payload.columnId == oldColumnId) {
+                    dao.updatePayload(entry.id, json.encodeToString(payload.copy(columnId = newColumnId)))
+                }
+            } else if (entry.operationType == OutboxOperationType.BULK_UPDATE_METADATA_COLUMN_VALUES.wireValue) {
+                val payload = runCatching { json.decodeFromString<QueuedBulkMetadataColumnValuesPayload>(raw) }.getOrNull() ?: continue
+                if (payload.columnId == oldColumnId) {
+                    dao.updatePayload(entry.id, json.encodeToString(payload.copy(columnId = newColumnId)))
+                }
             }
+        }
+    }
+
+    suspend fun keepLocalMetadataConflict(instanceId: String?, id: String) {
+        val dao = daoFor(instanceId)
+        val entry = dao.fetchById(id) ?: return
+        val raw = entry.payloadJson ?: return
+        val updatedJson = when (entry.operationType) {
+            OutboxOperationType.BULK_UPDATE_METADATA_COLUMN_VALUES.wireValue -> {
+                val payload = runCatching { json.decodeFromString<QueuedBulkMetadataColumnValuesPayload>(raw) }.getOrNull() ?: return
+                json.encodeToString(payload.copy(expectedUpdatedAt = null))
+            }
+            OutboxOperationType.UPDATE_METADATA_COLUMN_VALUE.wireValue -> {
+                val payload = runCatching { json.decodeFromString<QueuedMetadataValueUpdatePayload>(raw) }.getOrNull() ?: return
+                json.encodeToString(payload.copy(expectedUpdatedAt = null))
+            }
+            else -> return
+        }
+        dao.requeueConflict(id, updatedJson)
+    }
+
+    suspend fun metadataConflictTarget(instanceId: String?, id: String): Pair<Long, Long>? {
+        val entry = daoFor(instanceId).fetchById(id) ?: return null
+        val raw = entry.payloadJson ?: return null
+        return when (entry.operationType) {
+            OutboxOperationType.BULK_UPDATE_METADATA_COLUMN_VALUES.wireValue -> {
+                val payload = runCatching { json.decodeFromString<QueuedBulkMetadataColumnValuesPayload>(raw) }.getOrNull() ?: return null
+                payload.ownerServerId to payload.columnId
+            }
+            OutboxOperationType.UPDATE_METADATA_COLUMN_VALUE.wireValue -> {
+                val payload = runCatching { json.decodeFromString<QueuedMetadataValueUpdatePayload>(raw) }.getOrNull() ?: return null
+                payload.ownerServerId to payload.columnId
+            }
+            else -> null
         }
     }
 
@@ -83,7 +287,12 @@ class OutboxRepository @Inject constructor(
 
     suspend fun replayPending(instanceId: String?, replay: suspend (OutboxEntity) -> Unit) {
         val dao = daoFor(instanceId)
-        for (entry in dao.fetchPending()) {
+        for (snapshot in dao.fetchPending()) {
+            val entry = if (snapshot.operationType in METADATA_VALUE_OPERATIONS) {
+                dao.fetchById(snapshot.id) ?: continue
+            } else {
+                snapshot
+            }
             try {
                 IdempotencyKey.withKey(entry.id) { replay(entry) }
                 dao.delete(entry.id)
@@ -100,6 +309,11 @@ class OutboxRepository @Inject constructor(
             } catch (e: ApiError.Http) {
                 if (e.isIdempotentRequestInProgress) {
                     dao.recordRetry(entry.id, STILL_PROCESSING_REASON)
+                } else if (e.status == CONFLICT_HTTP_STATUS &&
+                    (entry.operationType == OutboxOperationType.UPDATE_METADATA_COLUMN_VALUE.wireValue ||
+                        entry.operationType == OutboxOperationType.BULK_UPDATE_METADATA_COLUMN_VALUES.wireValue)
+                ) {
+                    dao.markConflict(entry.id, METADATA_CONFLICT_REASON)
                 } else if (e.status in UNAVAILABLE_HTTP_STATUSES) {
                     dao.markRejected(entry.id, UNAVAILABLE_REASON)
                 } else if (e.status in PERMANENT_HTTP_STATUSES) {
@@ -119,7 +333,7 @@ class OutboxRepository @Inject constructor(
             val entry = entries[id]
             when {
                 entry == null -> OutboxOutcome.Sent
-                entry.status == "rejected" -> OutboxOutcome.Rejected(entry.lastError.orEmpty())
+                entry.status == "rejected" || entry.status == "conflict" -> OutboxOutcome.Rejected(entry.lastError.orEmpty())
                 else -> OutboxOutcome.Waiting(entry.lastError)
             }
         }
@@ -173,6 +387,12 @@ class OutboxRepository @Inject constructor(
         const val PARENT_REJECTED_REASON = "Parent change was rejected"
         const val STILL_PROCESSING_REASON = "The server is still saving an earlier copy of this change. It is checked again on the next sync."
         const val UNAVAILABLE_REASON = "What this change belongs to is no longer available to you. It may have been deleted, or you may no longer have access to it."
+        const val METADATA_CONFLICT_REASON = "This metadata column changed on the server since your last sync. Choose Keep Mine to overwrite the server, or Use Server to drop this local edit."
+        const val CONFLICT_HTTP_STATUS = 409
+        val METADATA_VALUE_OPERATIONS = setOf(
+            OutboxOperationType.UPDATE_METADATA_COLUMN_VALUE.wireValue,
+            OutboxOperationType.BULK_UPDATE_METADATA_COLUMN_VALUES.wireValue
+        )
         val UNAVAILABLE_HTTP_STATUSES = setOf(403, 404, 410)
         val PERMANENT_HTTP_STATUSES = setOf(400, 403, 404, 410, 422)
     }

@@ -17,11 +17,14 @@ import info.proteo.cupcakelims.instrument.data.BookingEntity
 import info.proteo.cupcakelims.instrument.data.InstrumentEntity
 import info.proteo.cupcakelims.job.data.JobEntity
 import info.proteo.cupcakelims.labgroup.data.LabGroupEntity
+import info.proteo.cupcakelims.metadata.data.BulkSampleValueEntry
 import info.proteo.cupcakelims.metadata.data.CachedMetadataTableEntity
 import info.proteo.cupcakelims.metadata.data.FavouriteMetadataOptionEntity
 import info.proteo.cupcakelims.metadata.data.MetadataColumnDto
+import info.proteo.cupcakelims.metadata.data.MetadataColumnModifierDto
 import info.proteo.cupcakelims.metadata.data.MetadataTableCacheStore
 import info.proteo.cupcakelims.metadata.data.MetadataTableDto
+import info.proteo.cupcakelims.metadata.data.QueuedBulkMetadataColumnValuesPayload
 import info.proteo.cupcakelims.project.data.ProjectEntity
 import info.proteo.cupcakelims.protocol.data.ProtocolEntity
 import info.proteo.cupcakelims.protocol.data.ProtocolRatingEntity
@@ -886,6 +889,122 @@ class NotebookBackupRestoreTest {
                 checklistStore.clearContext(it)
                 storage.removeContext(it)
             }
+            provider.deleteNotebookFiles(sourceInstanceId)
+            restoreDbDir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun exportsAndRestoresBulkMetadataEditAndPausedOperation() = runBlocking {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val sourceInstanceId = "bulk-meta-src-${UUID.randomUUID()}"
+        val provider = CupcakeDatabaseProvider(context)
+        val sourceDb = provider.databaseFor(sourceInstanceId)
+        val sourceContextKey = PendingAnnotationFileStorage.contextKey(sourceInstanceId)
+        val restoreDbDir = File(context.cacheDir, "bulk-meta-restore-${UUID.randomUUID()}").apply { mkdirs() }
+        val storage = PendingAnnotationFileStorage(context)
+
+        val expectedTimestamp = "2026-12-26T10:00:00.000000Z"
+        val updates = listOf(
+            BulkSampleValueEntry(1, "Mus musculus"),
+            BulkSampleValueEntry(2, "Mus musculus"),
+            BulkSampleValueEntry(3, "Rattus norvegicus")
+        )
+        var stagedExport: NotebookBackupExport.StagedExport? = null
+        var restoredContextKey: String? = null
+        try {
+            val tableDto = MetadataTableDto(
+                id = 400L,
+                name = "SDRF Table",
+                sampleCount = 4,
+                canEdit = true,
+                columns = listOf(
+                    MetadataColumnDto(
+                        id = 401L,
+                        name = "characteristics[organism]",
+                        type = "characteristics",
+                        columnPosition = 0,
+                        value = "Homo sapiens",
+                        modifiers = listOf(
+                            MetadataColumnModifierDto("1-2", "Mus musculus"),
+                            MetadataColumnModifierDto("3", "Rattus norvegicus")
+                        ),
+                        updatedAt = expectedTimestamp
+                    )
+                )
+            )
+            sourceDb.cachedMetadataTableDao().upsert(
+                CachedMetadataTableEntity(MetadataTableCacheStore.tableKey(400L), 400L, json.encodeToString(tableDto))
+            )
+            val bulkPayload = QueuedBulkMetadataColumnValuesPayload(
+                scope = MetadataTableCacheStore.SCOPE_TABLE,
+                ownerServerId = 400L,
+                columnId = 401L,
+                updates = updates,
+                expectedUpdatedAt = expectedTimestamp
+            )
+            sourceDb.outboxDao().insert(
+                OutboxEntity(
+                    id = UUID.randomUUID().toString(),
+                    operationType = OutboxOperationType.BULK_UPDATE_METADATA_COLUMN_VALUES.wireValue,
+                    relatedClientId = UUID.randomUUID().toString(),
+                    payloadJson = json.encodeToString(bulkPayload),
+                    status = "pending",
+                    retryCount = 0,
+                    lastError = null,
+                    createdAt = 1_700_000_000_000L,
+                    sequence = 1L
+                )
+            )
+
+            stagedExport = NotebookBackupExport.prepareVerified(
+                context = context,
+                database = sourceDb,
+                attachmentContextKey = sourceContextKey,
+                allowLegacyAttachmentFallback = false,
+                passphrase = "bulk-meta-passphrase",
+                appVersion = "1.5.0",
+                onStage = {}
+            )
+
+            val restored = NotebookBackupRestore.restore(
+                context = context,
+                backupFile = stagedExport.archiveFile,
+                passphrase = "bulk-meta-passphrase",
+                databaseDirectory = restoreDbDir
+            )
+            restoredContextKey = PendingAnnotationFileStorage.contextKey(restored.metadata.summary.storageKey)
+
+            val pausedOp = restored.metadata.pausedPendingOperations.single {
+                it.operation == "bulkUpdateMetadataColumnValues"
+            }
+            val decodedPayload = json.decodeFromString<QueuedBulkMetadataColumnValuesPayload>(
+                kotlin.io.encoding.Base64.decode(pausedOp.payloadBase64!!).decodeToString()
+            )
+            assertEquals(401L, decodedPayload.columnId)
+            assertEquals(400L, decodedPayload.ownerServerId)
+            assertEquals(expectedTimestamp, decodedPayload.expectedUpdatedAt)
+            assertEquals(updates, decodedPayload.updates)
+
+            val restoredDb = Room.databaseBuilder(context, CupcakeDatabase::class.java, restored.databaseFile.absolutePath).build()
+            try {
+                val restoredTable = json.decodeFromString<MetadataTableDto>(
+                    restoredDb.cachedMetadataTableDao().getAll().single().payloadJson
+                )
+                val restoredCol = restoredTable.columns.single()
+                assertEquals(
+                    listOf(
+                        MetadataColumnModifierDto("1-2", "Mus musculus"),
+                        MetadataColumnModifierDto("3", "Rattus norvegicus")
+                    ),
+                    restoredCol.modifiers
+                )
+            } finally {
+                restoredDb.close()
+            }
+        } finally {
+            stagedExport?.discard()
+            restoredContextKey?.let(storage::removeContext)
             provider.deleteNotebookFiles(sourceInstanceId)
             restoreDbDir.deleteRecursively()
         }

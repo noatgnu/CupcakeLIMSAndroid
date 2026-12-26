@@ -5,6 +5,12 @@ import kotlinx.serialization.Serializable
 val METADATA_COLUMN_TYPE_OPTIONS = listOf("characteristics", "comment", "factor_value", "source_name", "special")
 
 @Serializable
+data class MetadataColumnModifierDto(
+    val samples: String,
+    val value: String
+)
+
+@Serializable
 data class MetadataColumnDto(
     val id: Long,
     val name: String,
@@ -12,11 +18,15 @@ data class MetadataColumnDto(
     val type: String,
     val columnPosition: Int = 0,
     val value: String? = null,
+    val notApplicable: Boolean = false,
+    val notAvailable: Boolean = false,
     val mandatory: Boolean = false,
     val hidden: Boolean = false,
     val readonly: Boolean = false,
     val staffOnly: Boolean = false,
-    val ontologyType: String? = null
+    val ontologyType: String? = null,
+    val modifiers: List<MetadataColumnModifierDto> = emptyList(),
+    val updatedAt: String? = null
 )
 
 @Serializable
@@ -73,6 +83,40 @@ data class CreateMetadataColumnRequest(
 @Serializable
 data class PatchMetadataColumnValueRequest(
     val value: String
+)
+
+@Serializable
+data class UpdateColumnValueRequest(
+    val value: String,
+    val sampleIndices: List<Int>? = null,
+    val valueType: String = "default",
+    val expectedUpdatedAt: String? = null
+)
+
+@Serializable
+data class UpdateColumnValueResponse(
+    val message: String? = null,
+    val column: MetadataColumnDto
+)
+
+@Serializable
+data class BulkSampleValueEntry(
+    val sampleIndex: Int,
+    val value: String
+)
+
+@Serializable
+data class BulkUpdateSampleValuesRequest(
+    val updates: List<BulkSampleValueEntry>,
+    val expectedUpdatedAt: String? = null
+)
+
+@Serializable
+data class BulkUpdateSampleValuesResponse(
+    val message: String? = null,
+    val updatedCount: Int = 0,
+    val failedCount: Int = 0,
+    val column: MetadataColumnDto
 )
 
 @Serializable

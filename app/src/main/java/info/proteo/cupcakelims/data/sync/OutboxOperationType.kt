@@ -20,6 +20,7 @@ enum class OutboxOperationType(val wireValue: String) {
     CREATE_FAVOURITE_METADATA_OPTION("createFavouriteMetadataOption"),
     DELETE_FAVOURITE_METADATA_OPTION("deleteFavouriteMetadataOption"),
     UPDATE_METADATA_COLUMN_VALUE("updateMetadataColumnValue"),
+    BULK_UPDATE_METADATA_COLUMN_VALUES("bulkUpdateMetadataColumnValues"),
     ADD_METADATA_COLUMN("addMetadataColumn"),
     CREATE_SESSION_TEXT_ANNOTATION("createSessionTextAnnotation"),
     SET_SESSION_ANNOTATION_METADATA_VALUE("setSessionAnnotationMetadataValue"),

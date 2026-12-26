@@ -27,11 +27,14 @@ interface OutboxDao {
     @Query("SELECT MAX(sequence) FROM outbox")
     suspend fun maxSequence(): Long?
 
-    @Query("SELECT * FROM outbox WHERE status != 'rejected' ORDER BY sequence ASC")
+    @Query("SELECT * FROM outbox WHERE status NOT IN ('rejected', 'conflict') ORDER BY sequence ASC")
     suspend fun fetchPending(): List<OutboxEntity>
 
     @Query("SELECT * FROM outbox ORDER BY sequence ASC")
     suspend fun fetchAll(): List<OutboxEntity>
+
+    @Query("SELECT * FROM outbox WHERE id = :id LIMIT 1")
+    suspend fun fetchById(id: String): OutboxEntity?
 
     @Query("SELECT * FROM outbox WHERE id IN (:ids)")
     suspend fun fetchByIds(ids: List<String>): List<OutboxEntity>
@@ -42,7 +45,7 @@ interface OutboxDao {
     @Query("SELECT COUNT(*) FROM outbox WHERE status = 'rejected'")
     suspend fun countRejected(): Int
 
-    @Query("SELECT COUNT(*) FROM outbox WHERE status != 'rejected' AND relatedClientId = :relatedClientId")
+    @Query("SELECT COUNT(*) FROM outbox WHERE status NOT IN ('rejected', 'conflict') AND relatedClientId = :relatedClientId")
     suspend fun countPendingFor(relatedClientId: String): Int
 
     @Query("SELECT COUNT(*) FROM outbox WHERE status = 'rejected' AND relatedClientId IN (:clientIds)")
@@ -50,6 +53,12 @@ interface OutboxDao {
 
     @Query("UPDATE outbox SET status = 'rejected', lastError = :error WHERE id = :id")
     suspend fun markRejected(id: String, error: String?)
+
+    @Query("UPDATE outbox SET status = 'conflict', lastError = :error WHERE id = :id")
+    suspend fun markConflict(id: String, error: String?)
+
+    @Query("UPDATE outbox SET status = 'pending', lastError = NULL, payloadJson = :payloadJson WHERE id = :id")
+    suspend fun requeueConflict(id: String, payloadJson: String)
 
     @Query("UPDATE outbox SET status = 'pending', lastError = NULL WHERE status = 'rejected' AND (id = :id OR lastError = :parentReason)")
     suspend fun requeueRejected(id: String, parentReason: String)

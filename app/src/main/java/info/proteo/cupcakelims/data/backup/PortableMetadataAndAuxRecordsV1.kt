@@ -111,11 +111,14 @@ internal data class PortableMetadataTableRecordV1(
                         type = col.type,
                         columnPosition = col.columnPosition,
                         value = col.value,
+                        notApplicable = col.notApplicable,
+                        notAvailable = col.notAvailable,
                         mandatory = col.mandatory,
                         hidden = col.hidden,
                         readonly = col.readonly,
                         ontologyType = col.ontologyType,
-                        staffOnly = col.staffOnly
+                        staffOnly = col.staffOnly,
+                        modifiers = col.modifiers.map { Modifier(samples = it.samples, value = it.value) }
                     )
                 }
             return PortableMetadataTableRecordV1(

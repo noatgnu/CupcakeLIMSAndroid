@@ -9,6 +9,7 @@ import info.proteo.cupcakelims.labgroup.data.LabGroupRepository
 import info.proteo.cupcakelims.metadata.data.FavouriteMetadataOptionRepository
 import info.proteo.cupcakelims.metadata.data.MetadataTableCacheStore
 import info.proteo.cupcakelims.metadata.data.QueuedAddMetadataColumnPayload
+import info.proteo.cupcakelims.metadata.data.QueuedBulkMetadataColumnValuesPayload
 import info.proteo.cupcakelims.metadata.data.QueuedMetadataValueUpdatePayload
 import info.proteo.cupcakelims.project.data.ProjectRepository
 import info.proteo.cupcakelims.protocol.data.ProtocolRepository
@@ -143,9 +144,23 @@ class SyncCoordinator @Inject constructor(
                             instrumentRepository.syncQueuedUpdateMetadataValue(instanceId, payload)
                         MetadataTableCacheStore.SCOPE_STORED_REAGENT ->
                             reagentRepository.syncQueuedUpdateMetadataValue(instanceId, payload)
-                        else ->
-                            jobRepository.syncQueuedUpdateMetadataColumnValue(instanceId, payload)
+                        else -> {
+                            val newUpdatedAt = jobRepository.syncQueuedUpdateMetadataColumnValue(instanceId, payload)
+                            outboxRepository.restampMetadataExpectation(
+                                instanceId, payload.columnId, payload.expectedUpdatedAt, newUpdatedAt, entry.id
+                            )
+                        }
                     }
+                }
+                OutboxOperationType.BULK_UPDATE_METADATA_COLUMN_VALUES -> {
+                    val raw = entry.payloadJson ?: return@replayPending
+                    val decoded = json.decodeFromString<QueuedBulkMetadataColumnValuesPayload>(raw)
+                    val remappedId = remappedColumnIds[decoded.columnId] ?: decoded.columnId
+                    val payload = decoded.copy(columnId = remappedId)
+                    val newUpdatedAt = jobRepository.syncQueuedBulkUpdateMetadataColumnValues(instanceId, payload)
+                    outboxRepository.restampMetadataExpectation(
+                        instanceId, payload.columnId, payload.expectedUpdatedAt, newUpdatedAt, entry.id
+                    )
                 }
             }
         }

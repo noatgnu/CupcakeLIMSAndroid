@@ -19,6 +19,12 @@ interface MetadataApi {
         @Path("id") id: Long
     ): MetadataTableDto
 
+    @GET("metadata-columns/{id}/")
+    suspend fun getMetadataColumn(
+        @Header("Authorization") authorization: String,
+        @Path("id") id: Long
+    ): MetadataColumnDto
+
     @POST("metadata-tables/{id}/generate_share_token/")
     suspend fun generateShareToken(
         @Header("Authorization") authorization: String,
@@ -50,6 +56,20 @@ interface MetadataApi {
         @Path("id") id: Long,
         @Body body: PatchMetadataColumnValueRequest
     ): MetadataColumnDto
+
+    @POST("metadata-columns/{id}/update_column_value/")
+    suspend fun updateColumnValue(
+        @Header("Authorization") authorization: String,
+        @Path("id") id: Long,
+        @Body body: UpdateColumnValueRequest
+    ): UpdateColumnValueResponse
+
+    @POST("metadata-columns/{id}/bulk_update_sample_values/")
+    suspend fun bulkUpdateSampleValues(
+        @Header("Authorization") authorization: String,
+        @Path("id") id: Long,
+        @Body body: BulkUpdateSampleValuesRequest
+    ): BulkUpdateSampleValuesResponse
 
     @POST("metadata-columns/{id}/replace_value/")
     suspend fun replaceColumnValue(

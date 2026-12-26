@@ -49,7 +49,88 @@ class MetadataTableCacheStore @Inject constructor(
         return runCatching { json.decodeFromString<MetadataTableDto>(entity.payloadJson) }.getOrNull()
     }
 
-    suspend fun applyLocalColumnValueUpdate(instanceId: String?, cacheKey: String?, columnId: Long, value: String) {
+    suspend fun findColumnMetadata(instanceId: String?, columnId: Long): Pair<Long, MetadataColumnDto>? {
+        val entities = dao(instanceId).getAll()
+        for (entity in entities) {
+            val table = runCatching { json.decodeFromString<MetadataTableDto>(entity.payloadJson) }.getOrNull() ?: continue
+            val col = table.columns.firstOrNull { it.id == columnId } ?: continue
+            return table.id to col
+        }
+        return null
+    }
+
+    suspend fun updateSingleColumn(instanceId: String?, column: MetadataColumnDto) {
+        val tableDao = dao(instanceId)
+        for (entity in tableDao.getAll()) {
+            val table = runCatching { json.decodeFromString<MetadataTableDto>(entity.payloadJson) }.getOrNull() ?: continue
+            if (table.columns.none { it.id == column.id }) continue
+            val updated = table.copy(
+                columns = table.columns.map { existing ->
+                    if (existing.id == column.id) {
+                        existing.copy(
+                            value = column.value,
+                            notApplicable = column.notApplicable,
+                            notAvailable = column.notAvailable,
+                            modifiers = column.modifiers,
+                            updatedAt = column.updatedAt
+                        )
+                    } else {
+                        existing
+                    }
+                }
+            )
+            tableDao.upsert(entity.copy(payloadJson = json.encodeToString(updated)))
+        }
+    }
+
+    suspend fun applyLocalColumnValueUpdate(
+        instanceId: String?,
+        cacheKey: String?,
+        columnId: Long,
+        value: String,
+        sampleIndices: List<Int>? = null,
+        valueType: String = "default"
+    ) {
+        if (valueType == "sample_specific" && !sampleIndices.isNullOrEmpty()) {
+            val updates = sampleIndices.map { BulkSampleValueEntry(sampleIndex = it, value = value) }
+            applyLocalBulkSampleValueUpdates(instanceId, cacheKey, columnId, updates)
+            return
+        }
+        val tableDao = dao(instanceId)
+        val targets = if (cacheKey != null) {
+            listOfNotNull(tableDao.getByKey(cacheKey))
+        } else {
+            tableDao.getAll()
+        }
+        val lower = value.lowercase()
+        for (entity in targets) {
+            val table = runCatching { json.decodeFromString<MetadataTableDto>(entity.payloadJson) }.getOrNull() ?: continue
+            if (table.columns.none { it.id == columnId }) continue
+            val updated = table.copy(
+                columns = table.columns.map { col ->
+                    if (col.id == columnId) {
+                        col.copy(
+                            value = value,
+                            modifiers = if (valueType == "replace_all") emptyList() else col.modifiers,
+                            notApplicable = lower == "not applicable",
+                            notAvailable = lower == "not available"
+                        )
+                    } else {
+                        col
+                    }
+                }
+            )
+            tableDao.upsert(entity.copy(payloadJson = json.encodeToString(updated)))
+        }
+    }
+
+    suspend fun applyLocalBulkSampleValueUpdates(
+        instanceId: String?,
+        cacheKey: String?,
+        columnId: Long,
+        updates: List<BulkSampleValueEntry>
+    ) {
+        if (updates.isEmpty()) return
         val tableDao = dao(instanceId)
         val targets = if (cacheKey != null) {
             listOfNotNull(tableDao.getByKey(cacheKey))
@@ -61,11 +142,69 @@ class MetadataTableCacheStore @Inject constructor(
             if (table.columns.none { it.id == columnId }) continue
             val updated = table.copy(
                 columns = table.columns.map { col ->
-                    if (col.id == columnId) col.copy(value = value) else col
+                    if (col.id == columnId) {
+                        col.copy(modifiers = applySampleUpdatesToModifiers(col.modifiers, updates))
+                    } else {
+                        col
+                    }
                 }
             )
             tableDao.upsert(entity.copy(payloadJson = json.encodeToString(updated)))
         }
+    }
+
+    internal fun applySampleUpdatesToModifiers(
+        existingModifiers: List<MetadataColumnModifierDto>,
+        updates: List<BulkSampleValueEntry>
+    ): List<MetadataColumnModifierDto> {
+        val latestBySample = linkedMapOf<Int, String>()
+        val orderedValues = mutableListOf<String>()
+        for (modifier in existingModifiers) {
+            val parsed = parseSampleIndices(modifier.samples).orEmpty()
+            for (sample in parsed) {
+                latestBySample[sample] = modifier.value
+            }
+            if (modifier.value !in orderedValues) {
+                orderedValues.add(modifier.value)
+            }
+        }
+        for (update in updates) {
+            latestBySample[update.sampleIndex] = update.value
+            if (update.value !in orderedValues) {
+                orderedValues.add(update.value)
+            }
+        }
+        val grouped = linkedMapOf<String, MutableList<Int>>()
+        for ((sample, value) in latestBySample) {
+            grouped.getOrPut(value) { mutableListOf() }.add(sample)
+        }
+        return orderedValues.mapNotNull { value ->
+            val samples = grouped[value]?.takeIf { it.isNotEmpty() } ?: return@mapNotNull null
+            MetadataColumnModifierDto(
+                samples = formatCompactSampleIndices(samples),
+                value = value
+            )
+        }
+    }
+
+    private fun formatCompactSampleIndices(indices: List<Int>): String {
+        val sorted = indices.distinct().sorted()
+        if (sorted.isEmpty()) return ""
+        val segments = mutableListOf<String>()
+        var rangeStart = sorted[0]
+        var rangeEnd = sorted[0]
+        for (i in 1 until sorted.size) {
+            val current = sorted[i]
+            if (current == rangeEnd + 1) {
+                rangeEnd = current
+            } else {
+                segments += if (rangeStart == rangeEnd) "$rangeStart" else "$rangeStart-$rangeEnd"
+                rangeStart = current
+                rangeEnd = current
+            }
+        }
+        segments += if (rangeStart == rangeEnd) "$rangeStart" else "$rangeStart-$rangeEnd"
+        return segments.joinToString(",")
     }
 
     suspend fun applyLocalAddColumn(

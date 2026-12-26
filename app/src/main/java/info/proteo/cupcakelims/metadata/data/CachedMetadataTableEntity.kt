@@ -36,8 +36,38 @@ data class QueuedMetadataValueUpdatePayload(
     val scope: String,
     val ownerServerId: Long,
     val columnId: Long,
-    val value: String
+    val value: String,
+    val sampleIndices: List<Int>? = null,
+    val valueType: String = "default",
+    val expectedUpdatedAt: String? = null
 )
+
+@Serializable
+data class QueuedBulkMetadataColumnValuesPayload(
+    val scope: String,
+    val ownerServerId: Long,
+    val columnId: Long,
+    val updates: List<BulkSampleValueEntry>,
+    val expectedUpdatedAt: String? = null
+) {
+    companion object {
+        fun mergedUpdates(
+            existing: List<BulkSampleValueEntry>,
+            incoming: List<BulkSampleValueEntry>
+        ): List<BulkSampleValueEntry> {
+            val bySample = linkedMapOf<Int, String>()
+            for (item in existing) {
+                bySample[item.sampleIndex] = item.value
+            }
+            for (item in incoming) {
+                bySample[item.sampleIndex] = item.value
+            }
+            return bySample.keys.sorted().map { sampleIndex ->
+                BulkSampleValueEntry(sampleIndex = sampleIndex, value = bySample[sampleIndex].orEmpty())
+            }
+        }
+    }
+}
 
 @Serializable
 data class QueuedAddMetadataColumnPayload(

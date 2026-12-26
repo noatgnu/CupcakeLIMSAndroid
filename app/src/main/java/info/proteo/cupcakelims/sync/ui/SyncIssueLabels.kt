@@ -23,6 +23,7 @@ internal fun operationLabel(operationType: String): String =
         OutboxOperationType.CREATE_FAVOURITE_METADATA_OPTION -> "Save favourite metadata value"
         OutboxOperationType.DELETE_FAVOURITE_METADATA_OPTION -> "Delete favourite metadata value"
         OutboxOperationType.UPDATE_METADATA_COLUMN_VALUE -> "Update metadata value"
+        OutboxOperationType.BULK_UPDATE_METADATA_COLUMN_VALUES -> "Update metadata values"
         OutboxOperationType.ADD_METADATA_COLUMN -> "Add metadata column"
         OutboxOperationType.CREATE_SESSION_TEXT_ANNOTATION -> "Add session note"
         OutboxOperationType.SET_SESSION_ANNOTATION_METADATA_VALUE -> "Set bench value"
@@ -40,6 +41,7 @@ internal fun operationLabel(operationType: String): String =
 
 internal fun statusLabel(status: String, retryCount: Int): String {
     val base = when (status) {
+        "conflict" -> "Conflict with server"
         "rejected" -> "Rejected by the server"
         "failed" -> "Failed"
         else -> "Waiting to sync"

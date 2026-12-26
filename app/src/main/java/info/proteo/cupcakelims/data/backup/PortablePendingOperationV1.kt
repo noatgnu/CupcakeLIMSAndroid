@@ -95,7 +95,7 @@ internal data class PortablePendingOperationV1(
                 payloadBase64 = payload,
                 sourceState = when (entry.status) {
                     "pending" -> SourceState.Pending
-                    "failed", "rejected" -> SourceState.Failed
+                    "failed", "rejected", "conflict" -> SourceState.Failed
                     else -> throw IllegalArgumentException("Invalid pending operation state")
                 },
                 dispatch = Dispatch.Paused,
