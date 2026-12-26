@@ -16,17 +16,26 @@ import info.proteo.cupcakelims.core.network.userFacingMessage
 import info.proteo.cupcakelims.core.storage.ActiveContext
 import info.proteo.cupcakelims.core.storage.OntologyPreferencesStore
 import info.proteo.cupcakelims.core.storage.instanceIdOrNull
+import info.proteo.cupcakelims.data.db.CupcakeDatabaseProvider
+import info.proteo.cupcakelims.data.sync.OutboxOperationType
 import info.proteo.cupcakelims.job.data.JobEntity
 import info.proteo.cupcakelims.job.data.JobRepository
 import info.proteo.cupcakelims.job.data.ProjectColumnHistory
+import info.proteo.cupcakelims.metadata.data.BulkSampleValueEntry
 import info.proteo.cupcakelims.metadata.data.COLUMN_TEMPLATE_MIN_QUERY_LENGTH
 import info.proteo.cupcakelims.metadata.data.ColumnTemplateChoice
 import info.proteo.cupcakelims.metadata.data.GroupedColumnTemplateDto
 import info.proteo.cupcakelims.metadata.data.METADATA_COLUMN_TYPE_OPTIONS
 import info.proteo.cupcakelims.metadata.data.MetadataColumnDto
 import info.proteo.cupcakelims.metadata.data.MetadataColumnTemplateDto
+import info.proteo.cupcakelims.metadata.data.MetadataEditorColumnRules
+import info.proteo.cupcakelims.metadata.data.MetadataEditorEngine
+import info.proteo.cupcakelims.metadata.data.MetadataEditorPreferences
+import info.proteo.cupcakelims.metadata.data.MetadataEditorWideLayout
 import info.proteo.cupcakelims.metadata.data.MetadataOntologySuggester
 import info.proteo.cupcakelims.metadata.data.MetadataValueSuggestion
+import info.proteo.cupcakelims.metadata.data.QueuedBulkMetadataColumnValuesPayload
+import info.proteo.cupcakelims.metadata.data.QueuedMetadataValueUpdatePayload
 import info.proteo.cupcakelims.metadata.data.SamplePoolDto
 import info.proteo.cupcakelims.metadata.data.formatSampleIndices
 import info.proteo.cupcakelims.metadata.data.parseSampleIndices
@@ -40,25 +49,36 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.serialization.json.Json
+
+data class OutboxColumnSyncStatus(
+    val pendingColumnIds: Set<Long> = emptySet(),
+    val conflictColumnIds: Set<Long> = emptySet()
+)
 
 @OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel(assistedFactory = MetadataTableEditorViewModel.Factory::class)
 class MetadataTableEditorViewModel @AssistedInject constructor(
     @Assisted val jobClientId: String,
     instanceRepository: InstanceRepository,
+    private val databaseProvider: CupcakeDatabaseProvider,
     private val jobRepository: JobRepository,
     private val asyncTaskRepository: AsyncTaskRepository,
     private val ontologyPreferencesStore: OntologyPreferencesStore,
     private val columnTemplateStore: ColumnTemplateStore,
-    private val metadataOntologySuggester: MetadataOntologySuggester
+    private val metadataOntologySuggester: MetadataOntologySuggester,
+    private val editorPreferences: MetadataEditorPreferences
 ) : ViewModel() {
 
     @AssistedFactory
     interface Factory {
         fun create(jobClientId: String): MetadataTableEditorViewModel
     }
+
+    private val json = Json { ignoreUnknownKeys = true }
 
     private val activeContext = instanceRepository.activeContext
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), instanceRepository.currentContext())
@@ -67,13 +87,49 @@ class MetadataTableEditorViewModel @AssistedInject constructor(
         .flatMapLatest { ctx -> jobRepository.observeJob(ctx.instanceIdOrNull(), jobClientId) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
+    val outboxSyncStatus: StateFlow<OutboxColumnSyncStatus> = activeContext
+        .flatMapLatest { ctx -> databaseProvider.databaseFor(ctx.instanceIdOrNull()).outboxDao().observeAll() }
+        .map { entries ->
+            val pending = mutableSetOf<Long>()
+            val conflict = mutableSetOf<Long>()
+            for (entry in entries) {
+                val payload = entry.payloadJson ?: continue
+                val columnId = when (entry.operationType) {
+                    OutboxOperationType.UPDATE_METADATA_COLUMN_VALUE.wireValue ->
+                        runCatching { json.decodeFromString<QueuedMetadataValueUpdatePayload>(payload).columnId }.getOrNull()
+                    OutboxOperationType.BULK_UPDATE_METADATA_COLUMN_VALUES.wireValue ->
+                        runCatching { json.decodeFromString<QueuedBulkMetadataColumnValuesPayload>(payload).columnId }.getOrNull()
+                    else -> null
+                } ?: continue
+                when (entry.status) {
+                    "conflict" -> conflict += columnId
+                    "rejected" -> Unit
+                    else -> pending += columnId
+                }
+            }
+            OutboxColumnSyncStatus(pendingColumnIds = pending, conflictColumnIds = conflict)
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), OutboxColumnSyncStatus())
+
+    var wideLayout by mutableStateOf(editorPreferences.loadWideLayout())
+        private set
+
+    fun selectWideLayout(layout: MetadataEditorWideLayout) {
+        wideLayout = layout
+        editorPreferences.saveWideLayout(layout)
+    }
+
     var metadataColumns by mutableStateOf<List<MetadataColumnDto>>(emptyList())
+        private set
+    var rulesByColumnId by mutableStateOf<Map<Long, MetadataEditorColumnRules>>(emptyMap())
         private set
     var isLoadingMetadata by mutableStateOf(false)
         private set
     var metadataErrorMessage by mutableStateOf<String?>(null)
         private set
     var canEditMetadata by mutableStateOf(false)
+        private set
+    var isTableLocked by mutableStateOf(false)
         private set
     var metadataTableSampleCount by mutableStateOf(0)
         private set
@@ -132,6 +188,8 @@ class MetadataTableEditorViewModel @AssistedInject constructor(
 
     var editingColumn by mutableStateOf<MetadataColumnDto?>(null)
         private set
+    var editingSampleIndices by mutableStateOf<List<Int>?>(null)
+        private set
     var editFieldValue by mutableStateOf("")
         private set
     var editFieldSuggestions by mutableStateOf<List<MetadataValueSuggestion>>(emptyList())
@@ -143,6 +201,23 @@ class MetadataTableEditorViewModel @AssistedInject constructor(
     var editFieldMatchType by mutableStateOf(OntologyMatchType.CONTAINS)
         private set
     private var editFieldSuggestionJob: Job? = null
+
+    val editingRangeLabel: String?
+        get() = editingSampleIndices?.takeIf { it.isNotEmpty() }?.let { MetadataEditorEngine.formatSampleRanges(it) }
+
+    val editingValidationWarning: String?
+        get() {
+            val col = editingColumn ?: return null
+            val rules = rulesByColumnId[col.id] ?: MetadataEditorColumnRules.from(col)
+            return MetadataEditorEngine.validateValue(editFieldValue, rules)
+        }
+
+    val editingAllowedValues: List<String>
+        get() {
+            val col = editingColumn ?: return emptyList()
+            val rules = rulesByColumnId[col.id] ?: MetadataEditorColumnRules.from(col)
+            return rules.effectiveAllowedValues
+        }
 
     var samplePools by mutableStateOf<List<SamplePoolDto>>(emptyList())
         private set
@@ -240,12 +315,21 @@ class MetadataTableEditorViewModel @AssistedInject constructor(
             onSuccess = { table ->
                 metadataColumns = table.columns
                 canEditMetadata = table.canEdit
+                isTableLocked = table.isLocked
                 metadataTableSampleCount = table.sampleCount
+                refreshColumnRules(table.columns)
             },
             onFailure = { error -> metadataErrorMessage = (error as? ApiError)?.userFacingMessage ?: error.message }
         )
         isLoadingMetadata = false
         reloadSamplePools()
+    }
+
+    private suspend fun refreshColumnRules(columns: List<MetadataColumnDto>) {
+        val offlineRules = columnTemplateStore.rulesByColumnName(columns.map { it.name })
+        rulesByColumnId = columns.associate { col ->
+            col.id to MetadataEditorColumnRules.from(col, offlineRules[col.name.lowercase()])
+        }
     }
 
     private suspend fun reloadSamplePools() {
@@ -668,7 +752,7 @@ class MetadataTableEditorViewModel @AssistedInject constructor(
         }
     }
 
-    fun openEditFieldDialog(column: MetadataColumnDto) {
+    fun openEditFieldDialog(column: MetadataColumnDto, sampleIndices: List<Int>? = null) {
         projectHistoryJob?.cancel()
         editFieldProjectHistory = ProjectColumnHistory()
         val jobId = job.value?.serverId
@@ -679,8 +763,15 @@ class MetadataTableEditorViewModel @AssistedInject constructor(
                 )
             }
         }
+        val normalizedIndices = sampleIndices?.distinct()?.sorted()?.takeIf { it.isNotEmpty() }
         editingColumn = column
-        editFieldValue = column.value.orEmpty()
+        editingSampleIndices = normalizedIndices
+        val seedSample = normalizedIndices?.firstOrNull()
+        editFieldValue = if (seedSample != null && metadataTableSampleCount > 0) {
+            MetadataEditorEngine.resolvedValues(column, metadataTableSampleCount)[seedSample].orEmpty()
+        } else {
+            column.value.orEmpty()
+        }
         editFieldSuggestions = emptyList()
         isLoadingEditFieldSuggestions = false
         editFieldMatchType = OntologyMatchType.CONTAINS
@@ -694,6 +785,7 @@ class MetadataTableEditorViewModel @AssistedInject constructor(
     fun dismissEditFieldDialog() {
         projectHistoryJob?.cancel()
         editingColumn = null
+        editingSampleIndices = null
         editFieldSuggestionJob?.cancel()
     }
 
@@ -741,15 +833,39 @@ class MetadataTableEditorViewModel @AssistedInject constructor(
 
     fun saveEditedFieldValue() {
         val column = editingColumn ?: return
+        val targetIndices = editingSampleIndices
         viewModelScope.launch {
             isSavingField = true
             fieldDialogErrorMessage = null
             val instanceId = activeContext.value.instanceIdOrNull()
-            val result = jobRepository.updateMetadataColumnValue(instanceId, column.id, editFieldValue)
+            val result = when {
+                targetIndices != null && targetIndices.size > 1 -> {
+                    val updates = targetIndices.map { BulkSampleValueEntry(sampleIndex = it, value = editFieldValue) }
+                    jobRepository.bulkUpdateMetadataColumnValues(instanceId, column.id, updates)
+                }
+                targetIndices != null && targetIndices.size == 1 -> {
+                    jobRepository.updateMetadataColumnValue(
+                        instanceId = instanceId,
+                        columnId = column.id,
+                        value = editFieldValue,
+                        sampleIndices = targetIndices,
+                        valueType = "sample_specific"
+                    )
+                }
+                else -> {
+                    jobRepository.updateMetadataColumnValue(instanceId, column.id, editFieldValue)
+                }
+            }
             isSavingField = false
             result.fold(
-                onSuccess = { editingColumn = null; reloadMetadata() },
-                onFailure = { error -> fieldDialogErrorMessage = (error as? ApiError)?.userFacingMessage ?: error.message }
+                onSuccess = {
+                    editingColumn = null
+                    editingSampleIndices = null
+                    reloadMetadata()
+                },
+                onFailure = { error ->
+                    fieldDialogErrorMessage = (error as? ApiError)?.userFacingMessage ?: error.message
+                }
             )
         }
     }

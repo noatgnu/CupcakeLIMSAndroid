@@ -1,6 +1,8 @@
 package info.proteo.cupcakelims.metadata.data
 
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
 
 val METADATA_COLUMN_TYPE_OPTIONS = listOf("characteristics", "comment", "factor_value", "source_name", "special")
 
@@ -25,6 +27,12 @@ data class MetadataColumnDto(
     val readonly: Boolean = false,
     val staffOnly: Boolean = false,
     val ontologyType: String? = null,
+    val ontologyOptions: List<String>? = null,
+    val possibleDefaultValues: List<JsonElement>? = null,
+    val validators: List<JsonObject>? = null,
+    val inputType: String? = null,
+    val units: List<String>? = null,
+    val customValidationRules: JsonObject? = null,
     val modifiers: List<MetadataColumnModifierDto> = emptyList(),
     val updatedAt: String? = null
 )
@@ -36,6 +44,7 @@ data class MetadataTableDto(
     val sampleCount: Int = 0,
     val columns: List<MetadataColumnDto> = emptyList(),
     val canEdit: Boolean = false,
+    val isLocked: Boolean = false,
     val shareToken: String? = null
 )
 

@@ -1,48 +1,79 @@
 package info.proteo.cupcakelims.metadata.ui
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.Link
+import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.PersonRemove
+import androidx.compose.material.icons.outlined.Warning
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.adaptive.currentWindowAdaptiveInfo
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.window.core.layout.WindowWidthSizeClass
+import info.proteo.cupcakelims.metadata.data.MetadataColumnDto
+import info.proteo.cupcakelims.metadata.data.MetadataEditorColumnRules
+import info.proteo.cupcakelims.metadata.data.MetadataEditorEngine
+import info.proteo.cupcakelims.metadata.data.MetadataEditorWideLayout
+import info.proteo.cupcakelims.metadata.data.StaffOnlyFilter
+import info.proteo.cupcakelims.metadata.data.filterByStaffOnly
 import info.proteo.cupcakelims.tutorial.ui.TutorialScreenEffect
 import info.proteo.cupcakelims.ui.restored.RestoredReadOnlyNotice
 import info.proteo.cupcakelims.ui.restored.isEditableInContext
+
+private enum class PhoneEditorTab(val label: String) {
+    GROUPS("Groups"),
+    SAMPLE("Sample"),
+    MAP("Map")
+}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -52,16 +83,111 @@ fun MetadataTableEditorScreen(
     viewModel: MetadataTableEditorViewModel = hiltViewModel<MetadataTableEditorViewModel, MetadataTableEditorViewModel.Factory>(
         key = "metadata_editor_$jobClientId",
         creationCallback = { factory -> factory.create(jobClientId) }
-    )
+    ),
+    findReplaceViewModel: FindReplaceViewModel = hiltViewModel()
 ) {
     val job by viewModel.job.collectAsState()
+    val outboxSync by viewModel.outboxSyncStatus.collectAsState()
+    val isWide = currentWindowAdaptiveInfo().windowSizeClass.windowWidthSizeClass != WindowWidthSizeClass.COMPACT
     TutorialScreenEffect("metadataTableEditor:${jobClientId.lowercase()}")
+
+    var phoneTab by remember { mutableStateOf(PhoneEditorTab.GROUPS) }
+    var columnSearch by remember { mutableStateOf("") }
+    var staffOnlyFilter by remember { mutableStateOf(StaffOnlyFilter.ALL) }
+    var needsAttentionOnly by remember { mutableStateOf(false) }
+    var selectedCell by remember { mutableStateOf<MetadataGridSelection?>(null) }
+    var expandedUniqueColumnIds by remember { mutableStateOf<Set<Long>>(emptySet()) }
+    var overviewZoomStep by remember { mutableIntStateOf(0) }
+    var showSamplePoolsDialog by remember { mutableStateOf(false) }
+
+    val currentJob = job
+    val contextEditable = isEditableInContext(currentJob?.serverId)
+    val tableEditable = viewModel.canEditMetadata && !viewModel.isTableLocked && contextEditable
+    val canEditStaffOnly = currentJob?.canEditStaffOnlyColumns ?: false
+
+    val allSortedColumns = remember(viewModel.metadataColumns) {
+        viewModel.metadataColumns.filter { !it.hidden }.sortedBy { it.columnPosition }
+    }
+
+    val canEditColumn: (MetadataColumnDto) -> Boolean = { col ->
+        MetadataEditorEngine.canEditCell(
+            tableCanEdit = viewModel.canEditMetadata,
+            tableIsLocked = viewModel.isTableLocked,
+            contextEditable = contextEditable,
+            readonly = col.readonly,
+            hidden = col.hidden,
+            staffOnly = col.staffOnly,
+            canEditStaffOnlyColumns = canEditStaffOnly
+        )
+    }
+
+    val attentionCount = remember(
+        allSortedColumns,
+        viewModel.metadataTableSampleCount,
+        viewModel.rulesByColumnId,
+        outboxSync,
+        tableEditable,
+        canEditStaffOnly
+    ) {
+        allSortedColumns.count { col ->
+            val rules = viewModel.rulesByColumnId[col.id] ?: MetadataEditorColumnRules.from(col)
+            MetadataEditorEngine.buildGroups(
+                column = col,
+                sampleCount = viewModel.metadataTableSampleCount,
+                canEdit = canEditColumn(col),
+                isPendingSync = col.id in outboxSync.pendingColumnIds,
+                hasSyncConflict = col.id in outboxSync.conflictColumnIds,
+                rules = rules
+            ).needsAttention
+        }
+    }
+
+    val filteredColumns = remember(
+        allSortedColumns,
+        staffOnlyFilter,
+        columnSearch,
+        needsAttentionOnly,
+        viewModel.metadataTableSampleCount,
+        viewModel.rulesByColumnId,
+        outboxSync,
+        tableEditable,
+        canEditStaffOnly
+    ) {
+        val byStaff = filterByStaffOnly(allSortedColumns, staffOnlyFilter)
+        val byQuery = if (columnSearch.isBlank()) {
+            byStaff
+        } else {
+            byStaff.filter {
+                (it.displayName ?: it.name).contains(columnSearch, ignoreCase = true) ||
+                    it.name.contains(columnSearch, ignoreCase = true)
+            }
+        }
+        if (!needsAttentionOnly) {
+            byQuery
+        } else {
+            byQuery.filter { col ->
+                val rules = viewModel.rulesByColumnId[col.id] ?: MetadataEditorColumnRules.from(col)
+                MetadataEditorEngine.buildGroups(
+                    column = col,
+                    sampleCount = viewModel.metadataTableSampleCount,
+                    canEdit = canEditColumn(col),
+                    isPendingSync = col.id in outboxSync.pendingColumnIds,
+                    hasSyncConflict = col.id in outboxSync.conflictColumnIds,
+                    rules = rules
+                ).needsAttention
+            }
+        }
+    }
+
+    val sampleLabels = remember(allSortedColumns, viewModel.metadataTableSampleCount) {
+        MetadataEditorEngine.sampleLabels(allSortedColumns, viewModel.metadataTableSampleCount)
+    }
 
     Scaffold(
         topBar = {
             TopAppBar(
                 title = {
-                    Text(job?.metadataTableName?.takeIf { it.isNotBlank() } ?: "Metadata Table")
+                    Text(currentJob?.metadataTableName?.takeIf { it.isNotBlank() } ?: "Metadata Table")
                 },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
@@ -69,10 +195,25 @@ fun MetadataTableEditorScreen(
                     }
                 },
                 actions = {
-                    val current = job
-                    val jobEditable = isEditableInContext(current?.serverId)
-                    if (current?.metadataTableId != null) {
-                        if (viewModel.canEditMetadata && jobEditable) {
+                    if (isWide && currentJob?.metadataTableId != null) {
+                        SingleChoiceSegmentedButtonRow(
+                            modifier = Modifier
+                                .padding(end = 8.dp)
+                                .testTag("metadataEditorLayoutPicker")
+                        ) {
+                            MetadataEditorWideLayout.entries.forEachIndexed { index, layout ->
+                                SegmentedButton(
+                                    selected = viewModel.wideLayout == layout,
+                                    onClick = { viewModel.selectWideLayout(layout) },
+                                    shape = SegmentedButtonDefaults.itemShape(index, MetadataEditorWideLayout.entries.size)
+                                ) {
+                                    Text(layout.label)
+                                }
+                            }
+                        }
+                    }
+                    if (currentJob?.metadataTableId != null) {
+                        if (tableEditable) {
                             IconButton(
                                 onClick = viewModel::openRemoveSamplesDialog,
                                 modifier = Modifier.testTag("removeSamplesButton")
@@ -109,49 +250,335 @@ fun MetadataTableEditorScreen(
             )
         }
     ) { padding ->
-        val current = job ?: return@Scaffold
-        val jobEditable = isEditableInContext(current.serverId)
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(padding)
-                .padding(16.dp)
-                .verticalScroll(rememberScrollState())
-        ) {
+        val current = currentJob ?: return@Scaffold
+        Column(modifier = Modifier.fillMaxSize().padding(padding)) {
             if (current.serverId != null) {
-                RestoredReadOnlyNotice(kind = "job", modifier = Modifier.padding(bottom = 8.dp))
+                RestoredReadOnlyNotice(kind = "job", modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
+            }
+            if (viewModel.isTableLocked) {
+                Surface(
+                    color = MaterialTheme.colorScheme.surfaceVariant,
+                    modifier = Modifier.fillMaxWidth().testTag("metadataTableLockedBanner")
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(Icons.Outlined.Lock, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Text("This metadata table is locked and read-only.", style = MaterialTheme.typography.bodySmall)
+                    }
+                }
             }
             if (current.metadataTableId == null) {
+                Box(modifier = Modifier.fillMaxSize().padding(16.dp), contentAlignment = Alignment.Center) {
+                    Text("This job does not have a metadata table yet.", color = MaterialTheme.colorScheme.secondary)
+                }
+                return@Scaffold
+            }
+
+            viewModel.metadataErrorMessage?.let { message ->
                 Text(
-                    "This job does not have a metadata table yet.",
-                    color = MaterialTheme.colorScheme.secondary
-                )
-            } else {
-                MetadataFieldsSection(
-                    metadataTableId = current.metadataTableId,
-                    columns = viewModel.metadataColumns,
-                    canEdit = viewModel.canEditMetadata && jobEditable,
-                    isLoading = viewModel.isLoadingMetadata,
-                    errorMessage = viewModel.metadataErrorMessage,
-                    onAddField = viewModel::openAddFieldDialog,
-                    onEditField = viewModel::openEditFieldDialog,
-                    onDeleteField = viewModel::deleteMetadataField,
-                    onColumnsChanged = viewModel::refreshMetadata,
-                    canEditStaffOnly = current.canEditStaffOnlyColumns
-                )
-                HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
-                SamplePoolsSection(
-                    sampleCount = viewModel.metadataTableSampleCount,
-                    pools = viewModel.samplePools,
-                    canEdit = viewModel.canEditMetadata && jobEditable,
-                    isLoading = viewModel.isLoadingSamplePools,
-                    errorMessage = viewModel.samplePoolsErrorMessage,
-                    onAddPool = viewModel::openAddPoolDialog,
-                    onEditPool = viewModel::openEditPoolDialog,
-                    onDeletePool = viewModel::deletePool
+                    message,
+                    color = MaterialTheme.colorScheme.error,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
                 )
             }
+
+            if (!isWide) {
+                SingleChoiceSegmentedButtonRow(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 6.dp)
+                        .testTag("metadataPhoneViewModePicker")
+                ) {
+                    PhoneEditorTab.entries.forEachIndexed { index, tab ->
+                        SegmentedButton(
+                            selected = phoneTab == tab,
+                            onClick = { phoneTab = tab },
+                            shape = SegmentedButtonDefaults.itemShape(index, PhoneEditorTab.entries.size)
+                        ) {
+                            Text(tab.label)
+                        }
+                    }
+                }
+            }
+
+            Column(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OutlinedTextField(
+                        value = columnSearch,
+                        onValueChange = { columnSearch = it },
+                        placeholder = { Text("Search columns") },
+                        singleLine = true,
+                        trailingIcon = if (columnSearch.isNotEmpty()) {
+                            {
+                                IconButton(onClick = { columnSearch = "" }) {
+                                    Icon(Icons.Outlined.Close, contentDescription = "Clear search")
+                                }
+                            }
+                        } else null,
+                        modifier = Modifier.weight(1f).testTag("metadataTableColumnFilterField")
+                    )
+                    FilterChip(
+                        selected = needsAttentionOnly,
+                        onClick = { needsAttentionOnly = !needsAttentionOnly },
+                        label = {
+                            Text(if (attentionCount > 0) "Attention ($attentionCount)" else "Attention")
+                        },
+                        leadingIcon = {
+                            Icon(Icons.Outlined.Warning, contentDescription = null, modifier = Modifier.size(16.dp))
+                        },
+                        modifier = Modifier.testTag("needsAttentionFilterButton")
+                    )
+                }
+
+                if (allSortedColumns.any { it.staffOnly }) {
+                    SingleChoiceSegmentedButtonRow(
+                        modifier = Modifier.fillMaxWidth().testTag("staffOnlyFilterPicker")
+                    ) {
+                        StaffOnlyFilter.entries.forEachIndexed { index, option ->
+                            SegmentedButton(
+                                selected = staffOnlyFilter == option,
+                                onClick = { staffOnlyFilter = option },
+                                shape = SegmentedButtonDefaults.itemShape(index, StaffOnlyFilter.entries.size)
+                            ) {
+                                Text(
+                                    when (option) {
+                                        StaffOnlyFilter.ALL -> "All"
+                                        StaffOnlyFilter.USER -> "User"
+                                        StaffOnlyFilter.STAFF -> "Staff"
+                                    }
+                                )
+                            }
+                        }
+                    }
+                }
+
+                if (isWide) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        if (tableEditable) {
+                            Button(
+                                onClick = viewModel::openAddFieldDialog,
+                                modifier = Modifier.testTag("addMetadataColumnButton")
+                            ) {
+                                Icon(Icons.Outlined.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Text(" Add Metadata Field")
+                            }
+                        }
+                        if (viewModel.wideLayout == MetadataEditorWideLayout.GRID) {
+                            OutlinedButton(
+                                onClick = { showSamplePoolsDialog = true },
+                                modifier = Modifier.testTag("openSamplePoolsButton")
+                            ) {
+                                Text("Sample Pools (${viewModel.samplePools.size})")
+                            }
+                        }
+                    }
+                }
+            }
+            HorizontalDivider()
+
+            Box(modifier = Modifier.weight(1f).fillMaxSize()) {
+                if (isWide) {
+                    if (viewModel.wideLayout == MetadataEditorWideLayout.GRID) {
+                        MetadataEditorGridView(
+                            columns = filteredColumns,
+                            sampleCount = viewModel.metadataTableSampleCount,
+                            sampleLabels = sampleLabels,
+                            rulesByColumnId = viewModel.rulesByColumnId,
+                            pendingColumnIds = outboxSync.pendingColumnIds,
+                            conflictColumnIds = outboxSync.conflictColumnIds,
+                            canEditColumn = canEditColumn,
+                            selectedCell = selectedCell,
+                            onSelectCell = { selectedCell = it },
+                            onEditCell = { col, sampleIdx -> viewModel.openEditFieldDialog(col, listOf(sampleIdx)) },
+                            onFindReplace = { findReplaceViewModel.open(it) },
+                            onDeleteColumn = if (tableEditable) viewModel::deleteMetadataField else null
+                        )
+                    } else {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(12.dp)
+                                .verticalScroll(rememberScrollState()),
+                            verticalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            MetadataEditorGroupedView(
+                                columns = filteredColumns,
+                                sampleCount = viewModel.metadataTableSampleCount,
+                                rulesByColumnId = viewModel.rulesByColumnId,
+                                pendingColumnIds = outboxSync.pendingColumnIds,
+                                conflictColumnIds = outboxSync.conflictColumnIds,
+                                needsAttentionOnly = needsAttentionOnly,
+                                canEditColumn = canEditColumn,
+                                expandedUniqueColumnIds = expandedUniqueColumnIds,
+                                onToggleExpandUnique = { id ->
+                                    expandedUniqueColumnIds = if (id in expandedUniqueColumnIds) {
+                                        expandedUniqueColumnIds - id
+                                    } else {
+                                        expandedUniqueColumnIds + id
+                                    }
+                                },
+                                onEditGroup = { col, indices -> viewModel.openEditFieldDialog(col, indices) },
+                                onFindReplace = { findReplaceViewModel.open(it) },
+                                onDeleteColumn = if (tableEditable) viewModel::deleteMetadataField else null
+                            )
+                            HorizontalDivider()
+                            SamplePoolsSection(
+                                sampleCount = viewModel.metadataTableSampleCount,
+                                pools = viewModel.samplePools,
+                                canEdit = tableEditable,
+                                isLoading = viewModel.isLoadingSamplePools,
+                                errorMessage = viewModel.samplePoolsErrorMessage,
+                                onAddPool = viewModel::openAddPoolDialog,
+                                onEditPool = viewModel::openEditPoolDialog,
+                                onDeletePool = viewModel::deletePool
+                            )
+                        }
+                    }
+                } else {
+                    when (phoneTab) {
+                        PhoneEditorTab.GROUPS -> {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .padding(12.dp)
+                                    .verticalScroll(rememberScrollState()),
+                                verticalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                MetadataEditorGroupedView(
+                                    columns = filteredColumns,
+                                    sampleCount = viewModel.metadataTableSampleCount,
+                                    rulesByColumnId = viewModel.rulesByColumnId,
+                                    pendingColumnIds = outboxSync.pendingColumnIds,
+                                    conflictColumnIds = outboxSync.conflictColumnIds,
+                                    needsAttentionOnly = needsAttentionOnly,
+                                    canEditColumn = canEditColumn,
+                                    expandedUniqueColumnIds = expandedUniqueColumnIds,
+                                    onToggleExpandUnique = { id ->
+                                        expandedUniqueColumnIds = if (id in expandedUniqueColumnIds) {
+                                            expandedUniqueColumnIds - id
+                                        } else {
+                                            expandedUniqueColumnIds + id
+                                        }
+                                    },
+                                    onEditGroup = { col, indices -> viewModel.openEditFieldDialog(col, indices) },
+                                    onFindReplace = { findReplaceViewModel.open(it) },
+                                    onDeleteColumn = if (tableEditable) viewModel::deleteMetadataField else null
+                                )
+                                if (tableEditable) {
+                                    Button(
+                                        onClick = viewModel::openAddFieldDialog,
+                                        modifier = Modifier.fillMaxWidth().testTag("addMetadataColumnButton")
+                                    ) {
+                                        Text("Add Metadata Field")
+                                    }
+                                }
+                                HorizontalDivider()
+                                SamplePoolsSection(
+                                    sampleCount = viewModel.metadataTableSampleCount,
+                                    pools = viewModel.samplePools,
+                                    canEdit = tableEditable,
+                                    isLoading = viewModel.isLoadingSamplePools,
+                                    errorMessage = viewModel.samplePoolsErrorMessage,
+                                    onAddPool = viewModel::openAddPoolDialog,
+                                    onEditPool = viewModel::openEditPoolDialog,
+                                    onDeletePool = viewModel::deletePool
+                                )
+                            }
+                        }
+                        PhoneEditorTab.SAMPLE -> {
+                            MetadataEditorSampleCardView(
+                                columns = filteredColumns,
+                                sampleCount = viewModel.metadataTableSampleCount,
+                                sampleLabels = sampleLabels,
+                                rulesByColumnId = viewModel.rulesByColumnId,
+                                pendingColumnIds = outboxSync.pendingColumnIds,
+                                conflictColumnIds = outboxSync.conflictColumnIds,
+                                needsAttentionOnly = needsAttentionOnly,
+                                canEditColumn = canEditColumn,
+                                onEditCell = { col, sampleIdx -> viewModel.openEditFieldDialog(col, listOf(sampleIdx)) }
+                            )
+                        }
+                        PhoneEditorTab.MAP -> {
+                            MetadataEditorOverviewMapView(
+                                columns = filteredColumns,
+                                sampleCount = viewModel.metadataTableSampleCount,
+                                rulesByColumnId = viewModel.rulesByColumnId,
+                                pendingColumnIds = outboxSync.pendingColumnIds,
+                                conflictColumnIds = outboxSync.conflictColumnIds,
+                                canEditColumn = canEditColumn,
+                                zoomStep = overviewZoomStep,
+                                onZoomStepChange = { overviewZoomStep = it },
+                                onSelectColumn = { col ->
+                                    columnSearch = col.displayName ?: col.name
+                                    phoneTab = PhoneEditorTab.GROUPS
+                                }
+                            )
+                        }
+                    }
+                }
+            }
         }
+    }
+
+    if (showSamplePoolsDialog) {
+        AlertDialog(
+            onDismissRequest = { showSamplePoolsDialog = false },
+            title = { Text("Sample Pools") },
+            text = {
+                Column(modifier = Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState())) {
+                    SamplePoolsSection(
+                        sampleCount = viewModel.metadataTableSampleCount,
+                        pools = viewModel.samplePools,
+                        canEdit = tableEditable,
+                        isLoading = viewModel.isLoadingSamplePools,
+                        errorMessage = viewModel.samplePoolsErrorMessage,
+                        onAddPool = viewModel::openAddPoolDialog,
+                        onEditPool = viewModel::openEditPoolDialog,
+                        onDeletePool = viewModel::deletePool
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showSamplePoolsDialog = false }) { Text("Done") }
+            }
+        )
+    }
+
+    val findReplaceResult = findReplaceViewModel.resultMessage
+    val findReplaceTarget = findReplaceViewModel.targetColumn
+    if (findReplaceResult != null) {
+        ReplaceCompleteDialog(
+            message = findReplaceResult,
+            onDismiss = findReplaceViewModel::dismissResult
+        )
+    } else if (findReplaceTarget != null) {
+        FindReplaceDialog(
+            columnLabel = findReplaceTarget.displayName ?: findReplaceTarget.name,
+            oldValue = findReplaceViewModel.oldValue,
+            newValue = findReplaceViewModel.newValue,
+            updatePools = findReplaceViewModel.updatePools,
+            canApply = findReplaceViewModel.canApply,
+            isApplying = findReplaceViewModel.isApplying,
+            errorMessage = findReplaceViewModel.errorMessage,
+            onOldValueChange = findReplaceViewModel::onOldValueChange,
+            onNewValueChange = findReplaceViewModel::onNewValueChange,
+            onUpdatePoolsChange = findReplaceViewModel::onUpdatePoolsChange,
+            onDismiss = findReplaceViewModel::dismiss,
+            onApply = { findReplaceViewModel.apply(viewModel::refreshMetadata) }
+        )
     }
 
     viewModel.exportMessage?.let { message ->
@@ -290,6 +717,9 @@ fun MetadataTableEditorScreen(
             projectHistoryValues = viewModel.editFieldProjectHistory.values.filterNot {
                 it in viewModel.editFieldProjectHistory.sessionAnnotationValues
             },
+            editingRangeLabel = viewModel.editingRangeLabel,
+            validationWarning = viewModel.editingValidationWarning,
+            allowedValues = viewModel.editingAllowedValues,
             onSelectSuggestion = viewModel::selectEditFieldSuggestion
         )
     }

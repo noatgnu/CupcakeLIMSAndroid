@@ -9,11 +9,68 @@ import javax.inject.Singleton
 
 const val COLUMN_TEMPLATE_TYPE_KEY = "system"
 
+data class OfflineColumnTemplateRule(
+    val columnName: String,
+    val ontologyType: String? = null,
+    val ontologyOptionsJson: String? = null,
+    val inputType: String? = null,
+    val unitsJson: String? = null,
+    val possibleDefaultValuesJson: String? = null,
+    val validatorsJson: String? = null,
+    val customValidationRulesJson: String? = null
+)
+
 @Singleton
 class ColumnTemplateStore @Inject constructor(
     private val bundleStore: OntologyBundleStore
 ) {
     fun isAvailable(): Boolean = bundleStore.stateFor(COLUMN_TEMPLATE_TYPE_KEY).isImported
+
+    suspend fun rulesByColumnName(columnNames: Collection<String>): Map<String, OfflineColumnTemplateRule> =
+        withContext(Dispatchers.IO) {
+            val file = bundleStore.bundleFile(COLUMN_TEMPLATE_TYPE_KEY)
+            if (!file.exists() || columnNames.isEmpty()) return@withContext emptyMap()
+            val normalizedTargets = columnNames.map { it.lowercase() }.toSet()
+            runCatching {
+                SQLiteDatabase.openDatabase(file.absolutePath, null, SQLiteDatabase.OPEN_READONLY).use { db ->
+                    val table = resolveTableName(db) ?: return@use emptyMap()
+                    val availableColumns = tableColumns(db, table)
+                    if ("column_name" !in availableColumns) return@use emptyMap()
+                    val wanted = listOf(
+                        "column_name",
+                        "ontology_type",
+                        "ontology_options",
+                        "input_type",
+                        "units",
+                        "possible_default_values",
+                        "validators",
+                        "custom_validation_rules"
+                    )
+                    val selectExpr = wanted.joinToString(", ") { col ->
+                        if (col in availableColumns) "\"$col\"" else "NULL AS \"$col\""
+                    }
+                    val result = mutableMapOf<String, OfflineColumnTemplateRule>()
+                    db.rawQuery("SELECT $selectExpr FROM \"$table\"", null).use { cursor ->
+                        while (cursor.moveToNext()) {
+                            val name = cursor.getString(0) ?: continue
+                            val key = name.lowercase()
+                            if (key !in normalizedTargets || key in result) continue
+                            result[key] = OfflineColumnTemplateRule(
+                                columnName = name,
+                                ontologyType = cursor.getString(1),
+                                ontologyOptionsJson = cursor.getString(2),
+                                inputType = cursor.getString(3),
+                                unitsJson = cursor.getString(4),
+                                possibleDefaultValuesJson = cursor.getString(5),
+                                validatorsJson = cursor.getString(6),
+                                customValidationRulesJson = cursor.getString(7)
+                            )
+                        }
+                    }
+                    result
+                }
+            }.getOrDefault(emptyMap())
+        }
 
     suspend fun search(query: String, limit: Int = 25): List<MetadataColumnTemplateDto> =
         withContext(Dispatchers.IO) {
@@ -52,6 +109,16 @@ class ColumnTemplateStore @Inject constructor(
                 }
             }.getOrDefault(emptyList())
         }
+
+    private fun tableColumns(db: SQLiteDatabase, table: String): Set<String> {
+        val cols = mutableSetOf<String>()
+        db.rawQuery("PRAGMA table_info(\"$table\")", null).use { cursor ->
+            while (cursor.moveToNext()) {
+                cursor.getString(1)?.let { cols += it }
+            }
+        }
+        return cols
+    }
 
     private fun resolveTableName(db: SQLiteDatabase): String? {
         db.rawQuery(

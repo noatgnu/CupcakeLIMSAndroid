@@ -764,7 +764,7 @@ class TutorialFlowUITest {
         val openEditorButton = hasTestTag("openMetadataEditorButton")
         composeRule.onNode(hasScrollAction() and hasAnyDescendant(openEditorButton)).await().performScrollToNode(openEditorButton)
         composeRule.onNode(openEditorButton).await().performClick()
-        val organismRow = hasText(ORGANISM_COLUMN) and !hasTestTag("tutorialStepBody") and !hasTestTag("tutorialStepTitle")
+        val organismRow = hasTestTag("metadataTableListRow_$ORGANISM_COLUMN")
         composeRule.onNode(hasScrollAction() and hasAnyDescendant(organismRow)).await().performScrollToNode(organismRow)
         composeRule.onNode(organismRow).await().performClick()
         composeRule.onNode(hasSetTextAction() and hasText("Value")).await().performTextInput("Homo sapiens")

@@ -409,6 +409,9 @@ fun EditMetadataValueDialog(
     onSelectSuggestion: (MetadataValueSuggestion) -> Unit = {},
     projectSessionValues: List<String> = emptyList(),
     projectHistoryValues: List<String> = emptyList(),
+    editingRangeLabel: String? = null,
+    validationWarning: String? = null,
+    allowedValues: List<String> = emptyList(),
     favouritesViewModel: FavouritesViewModel = hiltViewModel()
 ) {
     LaunchedEffect(column.id) { favouritesViewModel.open(column) }
@@ -417,7 +420,15 @@ fun EditMetadataValueDialog(
         title = { Text(column.displayName ?: column.name) },
         text = {
             Column(modifier = Modifier.heightIn(max = 500.dp).verticalScroll(rememberScrollState())) {
-                Text(column.type, color = MaterialTheme.colorScheme.secondary, modifier = Modifier.padding(bottom = 8.dp))
+                Text(column.type, color = MaterialTheme.colorScheme.secondary, modifier = Modifier.padding(bottom = 4.dp))
+                editingRangeLabel?.let { range ->
+                    Text(
+                        "Editing $range",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(bottom = 8.dp)
+                    )
+                }
                 OutlinedTextField(
                     value = value,
                     onValueChange = onValueChange,
@@ -425,6 +436,26 @@ fun EditMetadataValueDialog(
                     enabled = !column.readonly,
                     modifier = Modifier.fillMaxWidth()
                 )
+                validationWarning?.let { warning ->
+                    Text(
+                        warning,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.padding(top = 6.dp).testTag("metadataValueValidationWarning")
+                    )
+                }
+                if (allowedValues.isNotEmpty() && !column.readonly) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
+                        horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(4.dp)
+                    ) {
+                        allowedValues.take(5).forEach { option ->
+                            TextButton(onClick = { onValueChange(option) }) {
+                                Text(option)
+                            }
+                        }
+                    }
+                }
                 if (showMatchTypePicker && !column.readonly) {
                     SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) {
                         OntologyMatchType.entries.forEachIndexed { index, option ->
