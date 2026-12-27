@@ -65,6 +65,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.AnnotatedString
@@ -146,11 +147,21 @@ fun MetadataTableEditorScreen(
         )
     }
 
+    val tableOntologyCache = viewModel.tableOntologyCache
+    val tableOntologyLookup: ((String, List<String>) -> Boolean)? = remember(tableOntologyCache) {
+        if (tableOntologyCache.isEmpty()) {
+            null
+        } else {
+            { value: String, keys: List<String> -> viewModel.lookupCachedTableOntology(value, keys, tableOntologyCache) }
+        }
+    }
+
     val attentionCount = remember(
         allSortedColumns,
         viewModel.metadataTableSampleCount,
         viewModel.rulesByColumnId,
         outboxSync,
+        tableOntologyLookup,
         tableEditable,
         canEditStaffOnly
     ) {
@@ -160,9 +171,10 @@ fun MetadataTableEditorScreen(
                 column = col,
                 sampleCount = viewModel.metadataTableSampleCount,
                 canEdit = canEditColumn(col),
-                isPendingSync = col.id in outboxSync.pendingColumnIds,
+                pendingScope = outboxSync.pendingByColumnId[col.id],
                 hasSyncConflict = col.id in outboxSync.conflictColumnIds,
-                rules = rules
+                rules = rules,
+                ontologyLookup = tableOntologyLookup
             ).needsAttention
         }
     }
@@ -175,6 +187,7 @@ fun MetadataTableEditorScreen(
         viewModel.metadataTableSampleCount,
         viewModel.rulesByColumnId,
         outboxSync,
+        tableOntologyLookup,
         tableEditable,
         canEditStaffOnly
     ) {
@@ -196,9 +209,10 @@ fun MetadataTableEditorScreen(
                     column = col,
                     sampleCount = viewModel.metadataTableSampleCount,
                     canEdit = canEditColumn(col),
-                    isPendingSync = col.id in outboxSync.pendingColumnIds,
+                    pendingScope = outboxSync.pendingByColumnId[col.id],
                     hasSyncConflict = col.id in outboxSync.conflictColumnIds,
-                    rules = rules
+                    rules = rules,
+                    ontologyLookup = tableOntologyLookup
                 ).needsAttention
             }
         }
@@ -279,7 +293,11 @@ fun MetadataTableEditorScreen(
         topBar = {
             TopAppBar(
                 title = {
-                    Text(currentJob?.metadataTableName?.takeIf { it.isNotBlank() } ?: "Metadata Table")
+                    Text(
+                        currentJob?.metadataTableName?.takeIf { it.isNotBlank() } ?: "Metadata Table",
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
@@ -660,8 +678,9 @@ fun MetadataTableEditorScreen(
                             sampleCount = viewModel.metadataTableSampleCount,
                             sampleLabels = sampleLabels,
                             rulesByColumnId = viewModel.rulesByColumnId,
-                            pendingColumnIds = outboxSync.pendingColumnIds,
+                            pendingByColumnId = outboxSync.pendingByColumnId,
                             conflictColumnIds = outboxSync.conflictColumnIds,
+                            ontologyLookup = tableOntologyLookup,
                             canEditColumn = canEditColumn,
                             selectedRange = selectedRange,
                             isRangeSelectionMode = isRangeSelectionMode,
@@ -694,8 +713,9 @@ fun MetadataTableEditorScreen(
                                 columns = filteredColumns,
                                 sampleCount = viewModel.metadataTableSampleCount,
                                 rulesByColumnId = viewModel.rulesByColumnId,
-                                pendingColumnIds = outboxSync.pendingColumnIds,
+                                pendingByColumnId = outboxSync.pendingByColumnId,
                                 conflictColumnIds = outboxSync.conflictColumnIds,
+                                ontologyLookup = tableOntologyLookup,
                                 needsAttentionOnly = needsAttentionOnly,
                                 canEditColumn = canEditColumn,
                                 expandedUniqueColumnIds = expandedUniqueColumnIds,
@@ -737,8 +757,9 @@ fun MetadataTableEditorScreen(
                                     columns = filteredColumns,
                                     sampleCount = viewModel.metadataTableSampleCount,
                                     rulesByColumnId = viewModel.rulesByColumnId,
-                                    pendingColumnIds = outboxSync.pendingColumnIds,
+                                    pendingByColumnId = outboxSync.pendingByColumnId,
                                     conflictColumnIds = outboxSync.conflictColumnIds,
+                                    ontologyLookup = tableOntologyLookup,
                                     needsAttentionOnly = needsAttentionOnly,
                                     canEditColumn = canEditColumn,
                                     expandedUniqueColumnIds = expandedUniqueColumnIds,
@@ -780,8 +801,9 @@ fun MetadataTableEditorScreen(
                                 sampleCount = viewModel.metadataTableSampleCount,
                                 sampleLabels = sampleLabels,
                                 rulesByColumnId = viewModel.rulesByColumnId,
-                                pendingColumnIds = outboxSync.pendingColumnIds,
+                                pendingByColumnId = outboxSync.pendingByColumnId,
                                 conflictColumnIds = outboxSync.conflictColumnIds,
+                                ontologyLookup = tableOntologyLookup,
                                 needsAttentionOnly = needsAttentionOnly,
                                 canEditColumn = canEditColumn,
                                 onEditCell = { col, sampleIdx -> viewModel.openEditFieldDialog(col, listOf(sampleIdx)) }
@@ -792,8 +814,9 @@ fun MetadataTableEditorScreen(
                                 columns = filteredColumns,
                                 sampleCount = viewModel.metadataTableSampleCount,
                                 rulesByColumnId = viewModel.rulesByColumnId,
-                                pendingColumnIds = outboxSync.pendingColumnIds,
+                                pendingByColumnId = outboxSync.pendingByColumnId,
                                 conflictColumnIds = outboxSync.conflictColumnIds,
+                                ontologyLookup = tableOntologyLookup,
                                 canEditColumn = canEditColumn,
                                 zoomStep = overviewZoomStep,
                                 onZoomStepChange = { overviewZoomStep = it },

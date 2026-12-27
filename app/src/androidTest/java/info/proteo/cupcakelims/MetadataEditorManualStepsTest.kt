@@ -1,0 +1,251 @@
+package info.proteo.cupcakelims
+
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.SemanticsNodeInteraction
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextClearance
+import androidx.compose.ui.test.performTextInput
+import androidx.hilt.work.HiltWorkerFactory
+import androidx.test.espresso.Espresso
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import androidx.test.uiautomator.UiDevice
+import dagger.hilt.android.testing.HiltAndroidRule
+import dagger.hilt.android.testing.HiltAndroidTest
+import info.proteo.cupcakelims.auth.data.InstanceRepository
+import info.proteo.cupcakelims.core.storage.OntologyPreferencesStore
+import java.io.File
+import javax.inject.Inject
+import kotlinx.coroutines.runBlocking
+import org.junit.Assume.assumeTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.ExternalResource
+import org.junit.runner.RunWith
+
+@HiltAndroidTest
+@RunWith(AndroidJUnit4::class)
+class MetadataEditorManualStepsTest {
+
+    @get:Rule(order = 0)
+    val hiltRule = HiltAndroidRule(this)
+
+    @get:Rule(order = 1)
+    val prepareStateRule = object : ExternalResource() {
+        override fun before() {
+            hiltRule.inject()
+            initializeTestWorkManager(InstrumentationRegistry.getInstrumentation().targetContext, workerFactory)
+            runBlocking {
+                instanceRepository.leaveActiveContext()
+                ontologyPreferencesStore.markPreloadPromptAnswered()
+            }
+        }
+    }
+
+    @get:Rule(order = 2)
+    val composeRule = createAndroidComposeRule<MainActivity>()
+
+    @Inject
+    lateinit var workerFactory: HiltWorkerFactory
+
+    @Inject
+    lateinit var instanceRepository: InstanceRepository
+
+    @Inject
+    lateinit var ontologyPreferencesStore: OntologyPreferencesStore
+
+    private val arguments = InstrumentationRegistry.getArguments()
+    private val baseUrl = arguments.getString("baseUrl") ?: "http://10.0.2.2:8003/api/v1/"
+    private val jobName = "HEp-3 dormancy (PXD036453)"
+
+    @Test
+    fun captureMetadataEditorPhoneManualSteps() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        assumeTrue(context.resources.configuration.smallestScreenWidthDp < 600)
+
+        signIn()
+        composeRule.onNodeWithText("Jobs").await().performClick()
+        composeRule.onNodeWithTag("jobSearchField").await()
+        waitForText(jobName)
+        composeRule.onAllNodes(hasText(jobName) and !hasSetTextAction())[0].performClick()
+
+        composeRule.onNodeWithTag("openMetadataEditorButton").await().performScrollTo()
+        settle()
+        composeRule.captureManualScreenshot(
+            "steps-android",
+            "metadata-editor-01-summary",
+            "The job screen shows a metadata summary card with table name, sample count, column count, required empty cells, staff-only columns, and Open Editor.",
+            fullWindow = true
+        )
+
+        composeRule.onNodeWithTag("openMetadataEditorButton").performClick()
+        composeRule.onNodeWithTag("metadataPhoneViewModePicker").await()
+        composeRule.waitUntil(25_000) {
+            composeRule.onAllNodesWithTag("metadataColumnCollapsedRow_source name").fetchSemanticsNodes().isNotEmpty() ||
+                composeRule.onAllNodesWithTag("metadataTableListRow_characteristics[organism]").fetchSemanticsNodes().isNotEmpty()
+        }
+        settle()
+        composeRule.captureManualScreenshot(
+            "steps-android",
+            "metadata-editor-02-groups",
+            "On Android phones, Groups lists each column by its shared values and collapses unique-per-sample columns into a single expandable row.",
+            fullWindow = true
+        )
+
+        composeRule.onNodeWithText("Sample").await().performClick()
+        composeRule.onNodeWithTag("sampleCardRow_source name_1").await()
+        settle()
+        composeRule.captureManualScreenshot(
+            "steps-android",
+            "metadata-editor-03-sample-card",
+            "Sample view shows every column for one sample at a time, with previous and next controls for checking samples at the instrument.",
+            fullWindow = true
+        )
+
+        composeRule.onNodeWithText("Map").await().performClick()
+        composeRule.onNodeWithTag("overviewMapColumn_source name").await()
+        settle()
+        composeRule.captureManualScreenshot(
+            "steps-android",
+            "metadata-editor-04-overview-map",
+            "Map view shows one square per cell coloured and marked by state, with zoom steps and tap-to-jump into any column.",
+            fullWindow = true
+        )
+
+        composeRule.onNodeWithText("Groups").await().performClick()
+        settle()
+        composeRule.onNodeWithTag("metadataTableColumnFilterField").await().performTextInput("replicate")
+        Espresso.closeSoftKeyboard()
+        settle()
+
+        composeRule.onNodeWithTag("phoneSpreadsheetToolsMenuButton").await().performClick()
+        composeRule.onNodeWithText("Paste TSV").await().performClick()
+        composeRule.onNodeWithTag("tsvPasteInputField").await().performTextClearance()
+        composeRule.onNodeWithTag("tsvPasteInputField").performTextInput("1\n2\nthree")
+        Espresso.closeSoftKeyboard()
+        settle()
+        composeRule.captureManualScreenshot(
+            "steps-android",
+            "metadata-editor-05-paste-preview",
+            "Paste TSV previews every parsed cell change and flags invalid or locked cells before applying.",
+            fullWindow = true
+        )
+        composeRule.onNodeWithText("Cancel").await().performClick()
+        settle()
+        composeRule.onNodeWithTag("metadataTableColumnFilterField").await().performTextClearance()
+        Espresso.closeSoftKeyboard()
+        settle()
+
+        composeRule.onNodeWithTag("phoneSpreadsheetToolsMenuButton").await().performClick()
+        composeRule.onNodeWithText("Find & Replace").await().performClick()
+        composeRule.onNodeWithTag("tableFindTextField").await().performTextInput("homo sapiens")
+        composeRule.onNodeWithTag("tableReplaceTextField").await().performTextInput("Homo sapiens")
+        Espresso.closeSoftKeyboard()
+        settle()
+        composeRule.captureManualScreenshot(
+            "steps-android",
+            "metadata-editor-06-find-replace",
+            "Find & Replace previews every matching cell across the current column or whole table before replacing.",
+            fullWindow = true
+        )
+        composeRule.onNodeWithText("Cancel").await().performClick()
+        copyScreenshotsOut("manual_screenshots_metadata_editor_phone")
+    }
+
+    @Test
+    fun captureMetadataEditorTabletManualSteps() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        assumeTrue(context.resources.configuration.smallestScreenWidthDp >= 600)
+
+        signIn()
+        railItem("Jobs").await().performClick()
+        composeRule.onNodeWithTag("jobSearchField").await()
+        waitForText(jobName)
+        composeRule.onAllNodes(hasText(jobName) and !hasSetTextAction())[0].performClick()
+
+        composeRule.onNodeWithTag("openMetadataEditorButton").await().performScrollTo().performClick()
+        composeRule.onNodeWithTag("metadataEditorLayoutPicker").await()
+        if (composeRule.onAllNodesWithTag("metadataEditorGridView").fetchSemanticsNodes().isEmpty()) {
+            composeRule.onNodeWithText("Grid").await().performClick()
+        }
+        composeRule.onNodeWithTag("metadataGridSampleHeader_1").await()
+        settle()
+        composeRule.captureManualScreenshot(
+            "gui-android-tablet",
+            "metadata-editor-grid",
+            "On an Android tablet, the full-screen metadata editor opens in Grid layout with a frozen sample column, pinned column headers, and spreadsheet tools.",
+            fullWindow = true
+        )
+
+        composeRule.onNodeWithText("Grouped").await().performClick()
+        composeRule.onNodeWithTag("metadataEditorGroupedView").await()
+        settle()
+        composeRule.captureManualScreenshot(
+            "gui-android-tablet",
+            "metadata-editor-grouped",
+            "Switch the toolbar toggle to Grouped to review and edit shared values per column.",
+            fullWindow = true
+        )
+        copyScreenshotsOut("manual_screenshots_metadata_editor_tablet")
+    }
+
+    private fun copyScreenshotsOut(destName: String) {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val screenshotsDir = File(context.getExternalFilesDir(null), "manual_screenshots")
+        val device = UiDevice.getInstance(InstrumentationRegistry.getInstrumentation())
+        device.executeShellCommand("rm -rf /sdcard/$destName")
+        device.executeShellCommand("cp -r ${screenshotsDir.absolutePath} /sdcard/$destName")
+    }
+
+    private fun railItem(label: String): SemanticsNodeInteraction {
+        return composeRule.onNode(hasText(label) and SemanticsMatcher("Role = Tab") { node ->
+            node.config.getOrNull(SemanticsProperties.Role) == Role.Tab
+        })
+    }
+
+    private fun signIn() {
+        composeRule.waitUntil(25_000) {
+            composeRule.onAllNodesWithText("Jobs").fetchSemanticsNodes().isNotEmpty() ||
+                composeRule.onAllNodesWithText("Add Instance").fetchSemanticsNodes().isNotEmpty()
+        }
+        if (composeRule.onAllNodesWithText("Jobs").fetchSemanticsNodes().isNotEmpty()) return
+        composeRule.onNodeWithText("Add Instance").performClick()
+        composeRule.onNodeWithTag("addInstanceBaseUrlField").await().performTextInput(baseUrl)
+        composeRule.onNodeWithTag("addInstanceContinueButton").performClick()
+        composeRule.onNodeWithTag("loginUsernameField").await().performTextInput("testuser")
+        composeRule.onNodeWithTag("loginPasswordField").performTextInput("testuser123")
+        Espresso.closeSoftKeyboard()
+        composeRule.onNodeWithTag("loginSignInButton").performClick()
+        composeRule.waitUntil(30_000) {
+            composeRule.onAllNodesWithText("Jobs").fetchSemanticsNodes().isNotEmpty()
+        }
+    }
+
+    private fun waitForText(text: String) {
+        composeRule.waitUntil(25_000) {
+            composeRule.onAllNodes(hasText(text) and !hasSetTextAction()).fetchSemanticsNodes().isNotEmpty()
+        }
+    }
+
+    private fun settle() {
+        composeRule.waitForIdle()
+        Thread.sleep(700)
+        composeRule.waitForIdle()
+    }
+
+    private fun SemanticsNodeInteraction.await(): SemanticsNodeInteraction {
+        composeRule.waitUntil(25_000) { runCatching { fetchSemanticsNode() }.isSuccess }
+        return this
+    }
+}

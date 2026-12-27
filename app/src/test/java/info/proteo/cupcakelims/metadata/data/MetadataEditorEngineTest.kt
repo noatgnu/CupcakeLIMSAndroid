@@ -177,4 +177,48 @@ class MetadataEditorEngineTest {
         assertNull(MetadataEditorEngine.validateValue("reference", cellIdentifier))
         assertNotNull(MetadataEditorEngine.validateValue("abc", cellIdentifier))
     }
+
+    @Test
+    fun perCellPendingScopeMarksOnlyEditedSamplesAndOntologyLookupFlagsInvalidCells() {
+        val col = MetadataColumnDto(
+            id = 99L,
+            name = "characteristics[organism]",
+            type = "characteristics",
+            value = "Homo sapiens",
+            modifiers = listOf(MetadataColumnModifierDto(samples = "3", value = "UnknownCreature")),
+            ontologyType = "species"
+        )
+        val rules = MetadataEditorColumnRules(ontologyType = "species")
+        val scope = MetadataPendingColumnScope.Samples(setOf(2))
+        val lookup: (String, List<String>) -> Boolean = { value, _ -> value == "Homo sapiens" }
+
+        val evals = MetadataEditorEngine.evaluateColumn(
+            column = col,
+            sampleCount = 4,
+            canEdit = true,
+            pendingScope = scope,
+            hasSyncConflict = false,
+            rules = rules,
+            ontologyLookup = lookup
+        )
+        assertEquals(MetadataCellVisualState.FILLED, evals[1]?.state)
+        assertEquals(MetadataCellVisualState.WAITING_TO_SYNC, evals[2]?.state)
+        assertEquals(MetadataCellVisualState.INVALID, evals[3]?.state)
+        assertEquals(MetadataCellVisualState.FILLED, evals[4]?.state)
+
+        val summary = MetadataEditorEngine.buildGroups(
+            column = col,
+            sampleCount = 4,
+            canEdit = true,
+            pendingScope = scope,
+            hasSyncConflict = false,
+            rules = rules,
+            ontologyLookup = lookup
+        )
+        assertEquals(1, summary.waitingToSyncCount)
+        assertEquals(2, summary.filledCount)
+        assertEquals(1, summary.invalidCount)
+        assertTrue(summary.needsAttention)
+        assertEquals(3, summary.groups.size)
+    }
 }

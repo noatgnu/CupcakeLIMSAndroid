@@ -153,6 +153,24 @@ data class MetadataEditorColumnRules(
     }
 }
 
+sealed interface MetadataPendingColumnScope {
+    fun isPending(sampleIndex: Int): Boolean
+    fun merged(other: MetadataPendingColumnScope): MetadataPendingColumnScope
+
+    data object AllSamples : MetadataPendingColumnScope {
+        override fun isPending(sampleIndex: Int): Boolean = true
+        override fun merged(other: MetadataPendingColumnScope): MetadataPendingColumnScope = AllSamples
+    }
+
+    data class Samples(val indices: Set<Int>) : MetadataPendingColumnScope {
+        override fun isPending(sampleIndex: Int): Boolean = sampleIndex in indices
+        override fun merged(other: MetadataPendingColumnScope): MetadataPendingColumnScope = when (other) {
+            AllSamples -> AllSamples
+            is Samples -> Samples(indices + other.indices)
+        }
+    }
+}
+
 enum class MetadataCellVisualState {
     FILLED,
     EMPTY_OPTIONAL,
@@ -398,11 +416,14 @@ object MetadataEditorEngine {
         return "samples ${segments.joinToString(", ")}"
     }
 
+    private data class CellEvalCacheKey(val value: String, val isPending: Boolean)
+
     fun buildGroups(
         column: MetadataColumnDto,
         sampleCount: Int,
         canEdit: Boolean,
-        isPendingSync: Boolean,
+        isPendingSync: Boolean = false,
+        pendingScope: MetadataPendingColumnScope? = null,
         hasSyncConflict: Boolean,
         rules: MetadataEditorColumnRules,
         ontologyLookup: ((String, List<String>) -> Boolean)? = null
@@ -414,8 +435,8 @@ object MetadataEditorEngine {
             mapOf(1 to column.value.orEmpty())
         }
 
-        val orderedKeys = mutableListOf<String>()
-        val indicesByValue = linkedMapOf<String, MutableList<Int>>()
+        val orderedKeys = mutableListOf<CellEvalCacheKey>()
+        val indicesByKey = linkedMapOf<CellEvalCacheKey, MutableList<Int>>()
         var filledCount = 0
         var emptyRequiredCount = 0
         var invalidCount = 0
@@ -427,27 +448,29 @@ object MetadataEditorEngine {
 
         for (sampleIndex in 1..effectiveCount) {
             val value = valuesBySample[sampleIndex].orEmpty()
-            val list = indicesByValue.getOrPut(value) {
-                orderedKeys += value
+            val cellPending = pendingScope?.isPending(sampleIndex) ?: isPendingSync
+            val key = CellEvalCacheKey(value, cellPending)
+            val list = indicesByKey.getOrPut(key) {
+                orderedKeys += key
                 mutableListOf()
             }
             list += sampleIndex
         }
 
-        val evaluationByValue = mutableMapOf<String, MetadataCellEvaluation>()
-        for (value in orderedKeys) {
+        val evaluationByKey = mutableMapOf<CellEvalCacheKey, MetadataCellEvaluation>()
+        for (key in orderedKeys) {
             val eval = evaluateCell(
-                value = value,
+                value = key.value,
                 mandatory = column.mandatory,
                 hidden = column.hidden,
                 canEdit = canEdit,
-                isPendingSync = isPendingSync,
+                isPendingSync = key.isPending,
                 hasSyncConflict = hasSyncConflict,
                 rules = rules,
                 ontologyLookup = ontologyLookup
             )
-            evaluationByValue[value] = eval
-            val count = indicesByValue[value]?.size ?: 0
+            evaluationByKey[key] = eval
+            val count = indicesByKey[key]?.size ?: 0
             if (eval.needsAttention) columnNeedsAttention = true
             when (eval.state) {
                 MetadataCellVisualState.FILLED -> filledCount += count
@@ -461,21 +484,21 @@ object MetadataEditorEngine {
             }
         }
 
-        val groups = orderedKeys.mapIndexed { offset, value ->
-            val indices = indicesByValue[value].orEmpty()
-            val eval = evaluationByValue[value] ?: evaluateCell(
-                value = value,
+        val groups = orderedKeys.mapIndexed { offset, key ->
+            val indices = indicesByKey[key].orEmpty()
+            val eval = evaluationByKey[key] ?: evaluateCell(
+                value = key.value,
                 mandatory = column.mandatory,
                 hidden = column.hidden,
                 canEdit = canEdit,
-                isPendingSync = isPendingSync,
+                isPendingSync = key.isPending,
                 hasSyncConflict = hasSyncConflict,
                 rules = rules,
                 ontologyLookup = ontologyLookup
             )
             MetadataValueGroup(
                 id = "${column.id}_${offset}_${indices.firstOrNull() ?: 0}",
-                value = value,
+                value = key.value,
                 sampleIndices = indices,
                 rangeLabel = formatSampleRanges(indices),
                 state = eval.state,
@@ -499,6 +522,40 @@ object MetadataEditorEngine {
             syncConflictCount = syncConflictCount,
             needsAttention = columnNeedsAttention
         )
+    }
+
+    fun evaluateColumn(
+        column: MetadataColumnDto,
+        sampleCount: Int,
+        canEdit: Boolean,
+        isPendingSync: Boolean = false,
+        pendingScope: MetadataPendingColumnScope? = null,
+        hasSyncConflict: Boolean,
+        rules: MetadataEditorColumnRules,
+        ontologyLookup: ((String, List<String>) -> Boolean)? = null
+    ): Map<Int, MetadataCellEvaluation> {
+        if (sampleCount <= 0) return emptyMap()
+        val valuesBySample = resolvedValues(column, sampleCount)
+        val evaluationByKey = HashMap<CellEvalCacheKey, MetadataCellEvaluation>()
+        val result = LinkedHashMap<Int, MetadataCellEvaluation>(sampleCount)
+        for (sampleIndex in 1..sampleCount) {
+            val value = valuesBySample[sampleIndex].orEmpty()
+            val cellPending = pendingScope?.isPending(sampleIndex) ?: isPendingSync
+            val key = CellEvalCacheKey(value, cellPending)
+            result[sampleIndex] = evaluationByKey.getOrPut(key) {
+                evaluateCell(
+                    value = value,
+                    mandatory = column.mandatory,
+                    hidden = column.hidden,
+                    canEdit = canEdit,
+                    isPendingSync = cellPending,
+                    hasSyncConflict = hasSyncConflict,
+                    rules = rules,
+                    ontologyLookup = ontologyLookup
+                )
+            }
+        }
+        return result
     }
 
     fun sampleLabels(columns: List<MetadataColumnDto>, sampleCount: Int): Map<Int, String> {

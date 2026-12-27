@@ -16,13 +16,37 @@ class MetadataTableCacheStore @Inject constructor(
 
     private fun dao(instanceId: String?) = databaseProvider.databaseFor(instanceId).cachedMetadataTableDao()
 
-    suspend fun saveTable(instanceId: String?, cacheKey: String, table: MetadataTableDto) {
+    suspend fun saveTable(
+        instanceId: String?,
+        cacheKey: String,
+        table: MetadataTableDto,
+        preserveLocalColumnIds: Set<Long> = emptySet()
+    ) {
         val existing = loadTable(instanceId, cacheKey)
+        val existingById = existing?.columns?.associateBy { it.id }.orEmpty()
         val pendingLocalColumns = existing?.columns?.filter { it.id < 0 }.orEmpty()
-        val merged = if (pendingLocalColumns.isEmpty()) {
-            table
+        val serverColumns = if (preserveLocalColumnIds.isEmpty()) {
+            table.columns
         } else {
-            table.copy(columns = table.columns + pendingLocalColumns)
+            table.columns.map { serverCol ->
+                val local = existingById[serverCol.id]
+                if (local != null && serverCol.id in preserveLocalColumnIds) {
+                    serverCol.copy(
+                        value = local.value,
+                        notApplicable = local.notApplicable,
+                        notAvailable = local.notAvailable,
+                        modifiers = local.modifiers,
+                        updatedAt = local.updatedAt
+                    )
+                } else {
+                    serverCol
+                }
+            }
+        }
+        val merged = if (pendingLocalColumns.isEmpty()) {
+            table.copy(columns = serverColumns)
+        } else {
+            table.copy(columns = serverColumns + pendingLocalColumns)
         }
         dao(instanceId).upsert(
             CachedMetadataTableEntity(

@@ -162,26 +162,28 @@ class MetadataColumnBulkSyncTest {
         seedColumn(harness, updatedAt = "2026-12-26T10:00:00.000000Z")
 
         val fill48 = (1..48).map { BulkSampleValueEntry(sampleIndex = it, value = "Homo sapiens") }
-        assertTrue(harness.jobRepository.bulkUpdateMetadataColumnValues("inst-1", 401L, fill48, tableId = 400L).isSuccess)
+        val fillResult = harness.jobRepository.bulkUpdateMetadataColumnValues("inst-1", 401L, fill48, tableId = 400L)
+        assertTrue(fillResult.isSuccess)
+        assertEquals(true, fillResult.getOrNull())
 
-        assertTrue(
-            harness.jobRepository.updateMetadataColumnValue(
-                instanceId = "inst-1",
-                columnId = 401L,
-                value = "Mus musculus",
-                sampleIndices = listOf(5, 12),
-                valueType = "sample_specific"
-            ).isSuccess
+        val singleResult = harness.jobRepository.updateMetadataColumnValue(
+            instanceId = "inst-1",
+            columnId = 401L,
+            value = "Mus musculus",
+            sampleIndices = listOf(5, 12),
+            valueType = "sample_specific"
         )
+        assertTrue(singleResult.isSuccess)
+        assertEquals(true, singleResult.getOrNull())
 
-        assertTrue(
-            harness.jobRepository.bulkUpdateMetadataColumnValues(
-                instanceId = "inst-1",
-                columnId = 401L,
-                updates = listOf(BulkSampleValueEntry(sampleIndex = 12, value = "Rattus norvegicus")),
-                tableId = 400L
-            ).isSuccess
+        val secondBulkResult = harness.jobRepository.bulkUpdateMetadataColumnValues(
+            instanceId = "inst-1",
+            columnId = 401L,
+            updates = listOf(BulkSampleValueEntry(sampleIndex = 12, value = "Rattus norvegicus")),
+            tableId = 400L
         )
+        assertTrue(secondBulkResult.isSuccess)
+        assertEquals(true, secondBulkResult.getOrNull())
 
         assertEquals(1, harness.outboxEntries.size)
         val entry = harness.outboxEntries.values.single()
@@ -200,6 +202,63 @@ class MetadataColumnBulkSyncTest {
         assertTrue(cached.modifiers.contains(MetadataColumnModifierDto("5", "Mus musculus")))
         assertTrue(cached.modifiers.contains(MetadataColumnModifierDto("12", "Rattus norvegicus")))
         assertTrue(cached.modifiers.contains(MetadataColumnModifierDto("1-4,6-11,13-48", "Homo sapiens")))
+    }
+
+    @Test
+    fun `online bulk update reports queuedOffline false and fetch preserves pending local edits`() = runTest {
+        val harness = buildHarness(signedIn = true)
+        seedColumn(harness, updatedAt = "2026-12-26T10:00:00.000000Z")
+
+        coEvery { harness.metadataApi.bulkUpdateSampleValues(any(), 401L, any()) } returns BulkUpdateSampleValuesResponse(
+            message = "OK",
+            updatedCount = 1,
+            column = MetadataColumnDto(
+                id = 401L,
+                name = "characteristics[organism]",
+                type = "characteristics",
+                value = "Homo sapiens",
+                modifiers = listOf(MetadataColumnModifierDto("1", "Mus musculus")),
+                updatedAt = "2026-12-26T10:01:00.000000Z"
+            )
+        )
+        val onlineRes = harness.jobRepository.bulkUpdateMetadataColumnValues(
+            instanceId = "inst-1",
+            columnId = 401L,
+            updates = listOf(BulkSampleValueEntry(1, "Mus musculus")),
+            tableId = 400L
+        )
+        assertTrue(onlineRes.isSuccess)
+        assertEquals(false, onlineRes.getOrNull())
+
+        coEvery { harness.metadataApi.bulkUpdateSampleValues(any(), 401L, any()) } throws java.io.IOException("offline")
+        val offlineRes = harness.jobRepository.bulkUpdateMetadataColumnValues(
+            instanceId = "inst-1",
+            columnId = 401L,
+            updates = listOf(BulkSampleValueEntry(2, "Danio rerio")),
+            tableId = 400L
+        )
+        assertTrue(offlineRes.isSuccess)
+        assertEquals(true, offlineRes.getOrNull())
+
+        coEvery { harness.metadataApi.getMetadataTable(any(), 400L) } returns MetadataTableDto(
+            id = 400L,
+            name = "Table",
+            sampleCount = 4,
+            canEdit = true,
+            columns = listOf(
+                MetadataColumnDto(
+                    id = 401L,
+                    name = "characteristics[organism]",
+                    type = "characteristics",
+                    value = "Homo sapiens",
+                    modifiers = listOf(MetadataColumnModifierDto("1", "Mus musculus")),
+                    updatedAt = "2026-12-26T10:05:00.000000Z"
+                )
+            )
+        )
+        val fetched = harness.jobRepository.fetchMetadataTable("inst-1", 400L).getOrThrow()
+        assertTrue(fetched.columns.single().modifiers.contains(MetadataColumnModifierDto("2", "Danio rerio")))
+        assertEquals("2026-12-26T10:01:00.000000Z", fetched.columns.single().updatedAt)
     }
 
     @Test

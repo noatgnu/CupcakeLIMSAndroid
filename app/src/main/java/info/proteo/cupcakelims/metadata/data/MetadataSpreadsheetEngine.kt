@@ -160,7 +160,12 @@ class MetadataSpreadsheetSession(
             range = range
         )
         if (patches.isEmpty()) {
-            updateState { it.copy(statusMessage = "Nothing to fill down") }
+            val msg = if (range.sampleRange.first == range.sampleRange.last && range.sampleRange.first <= 1) {
+                "Nothing above to fill down"
+            } else {
+                "Nothing to fill down"
+            }
+            updateState { it.copy(statusMessage = msg) }
             return false
         }
         return applyPatches(patches, label = "Fill Down", recordUndo = true, backend = backend)
@@ -575,26 +580,32 @@ object MetadataSpreadsheetEngine {
     ): List<MetadataColumnPatch> {
         if (sampleCount <= 0) return emptyList()
         val startSample = range.sampleRange.first.coerceIn(1, sampleCount)
-        val endSample = if (range.sampleRange.first == range.sampleRange.last) {
-            sampleCount
-        } else {
-            range.sampleRange.last.coerceIn(startSample, sampleCount)
-        }
-        if (endSample <= startSample) return emptyList()
+        val endSample = range.sampleRange.last.coerceIn(startSample, sampleCount)
+        val isSingleRow = startSample == endSample
+        if (isSingleRow && startSample <= 1) return emptyList()
 
         val patches = mutableListOf<MetadataColumnPatch>()
         for (colIdx in range.columnRange) {
             val column = columns.getOrNull(colIdx) ?: continue
             if (!column.canEdit) continue
             val resolved = column.resolvedValues(sampleCount)
-            val seed = resolved[startSample].orEmpty()
             val before = mutableListOf<MetadataSampleCellChange>()
             val after = mutableListOf<MetadataSampleCellChange>()
-            for (sampleIdx in (startSample + 1)..endSample) {
-                val oldVal = resolved[sampleIdx].orEmpty()
-                if (oldVal != seed) {
-                    before += MetadataSampleCellChange(sampleIdx, oldVal)
-                    after += MetadataSampleCellChange(sampleIdx, seed)
+            if (isSingleRow) {
+                val sourceVal = resolved[startSample - 1].orEmpty()
+                val oldVal = resolved[startSample].orEmpty()
+                if (oldVal != sourceVal) {
+                    before += MetadataSampleCellChange(startSample, oldVal)
+                    after += MetadataSampleCellChange(startSample, sourceVal)
+                }
+            } else {
+                val seed = resolved[startSample].orEmpty()
+                for (sampleIdx in (startSample + 1)..endSample) {
+                    val oldVal = resolved[sampleIdx].orEmpty()
+                    if (oldVal != seed) {
+                        before += MetadataSampleCellChange(sampleIdx, oldVal)
+                        after += MetadataSampleCellChange(sampleIdx, seed)
+                    }
                 }
             }
             if (after.isNotEmpty()) {

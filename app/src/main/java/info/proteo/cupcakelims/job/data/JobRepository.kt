@@ -424,6 +424,9 @@ class JobRepository @Inject constructor(
     fun observeMetadataTable(instanceId: String?, tableId: Long): Flow<MetadataTableDto?> =
         metadataTableCacheStore.observeTable(instanceId, MetadataTableCacheStore.tableKey(tableId))
 
+    suspend fun loadCachedMetadataTable(instanceId: String?, tableId: Long): MetadataTableDto? =
+        metadataTableCacheStore.loadTable(instanceId, MetadataTableCacheStore.tableKey(tableId))
+
     suspend fun fetchMetadataTable(instanceId: String?, tableId: Long): Result<MetadataTableDto> {
         val cacheKey = MetadataTableCacheStore.tableKey(tableId)
         val baseUrl = resolveBaseUrl(instanceId)
@@ -436,7 +439,8 @@ class JobRepository @Inject constructor(
 
         return safeApiCall { apiClientProvider.metadataApi(baseUrl).getMetadataTable(auth, tableId) }.fold(
             onSuccess = { dto ->
-                metadataTableCacheStore.saveTable(instanceId, cacheKey, dto)
+                val protectedIds = outboxRepository.pendingOrConflictMetadataColumnIds(instanceId)
+                metadataTableCacheStore.saveTable(instanceId, cacheKey, dto, preserveLocalColumnIds = protectedIds)
                 Result.success(metadataTableCacheStore.loadTable(instanceId, cacheKey) ?: dto)
             },
             onFailure = { error ->
@@ -542,7 +546,7 @@ class JobRepository @Inject constructor(
         value: String,
         sampleIndices: List<Int>? = null,
         valueType: String = "default"
-    ): Result<Unit> {
+    ): Result<Boolean> {
         if (columnId > 0 && RestoredNotebookSummary.isRestoredKey(instanceId)) {
             return Result.failure(IllegalStateException("This metadata field came from the server, so it is read-only in this restored copy."))
         }
@@ -561,7 +565,7 @@ class JobRepository @Inject constructor(
         val auth = authHeader(instanceId)
         if (columnId < 0 || baseUrl == null || auth == null) {
             enqueueColumnValueUpdate(instanceId, tableId, columnId, value, sampleIndices, valueType, expectedUpdatedAt)
-            return Result.success(Unit)
+            return Result.success(true)
         }
 
         val result = safeApiCall {
@@ -579,12 +583,12 @@ class JobRepository @Inject constructor(
         return result.fold(
             onSuccess = { response ->
                 metadataTableCacheStore.updateSingleColumn(instanceId, response.column)
-                Result.success(Unit)
+                Result.success(false)
             },
             onFailure = { error ->
                 if (error is ApiError.Transport) {
                     enqueueColumnValueUpdate(instanceId, tableId, columnId, value, sampleIndices, valueType, expectedUpdatedAt)
-                    Result.success(Unit)
+                    Result.success(true)
                 } else {
                     restoreServerColumn(instanceId, baseUrl, auth, columnId)
                     Result.failure(error)
@@ -598,8 +602,8 @@ class JobRepository @Inject constructor(
         columnId: Long,
         updates: List<BulkSampleValueEntry>,
         tableId: Long? = null
-    ): Result<Unit> {
-        if (updates.isEmpty()) return Result.success(Unit)
+    ): Result<Boolean> {
+        if (updates.isEmpty()) return Result.success(false)
         if (columnId > 0 && RestoredNotebookSummary.isRestoredKey(instanceId)) {
             return Result.failure(IllegalStateException("This metadata field came from the server, so it is read-only in this restored copy."))
         }
@@ -616,7 +620,7 @@ class JobRepository @Inject constructor(
         val auth = authHeader(instanceId)
         if (columnId < 0 || baseUrl == null || auth == null) {
             enqueueBulkColumnValuesUpdate(instanceId, resolvedTableId, columnId, updates, expectedUpdatedAt)
-            return Result.success(Unit)
+            return Result.success(true)
         }
 
         val result = safeApiCall {
@@ -632,12 +636,12 @@ class JobRepository @Inject constructor(
         return result.fold(
             onSuccess = { response ->
                 metadataTableCacheStore.updateSingleColumn(instanceId, response.column)
-                Result.success(Unit)
+                Result.success(false)
             },
             onFailure = { error ->
                 if (error is ApiError.Transport) {
                     enqueueBulkColumnValuesUpdate(instanceId, resolvedTableId, columnId, updates, expectedUpdatedAt)
-                    Result.success(Unit)
+                    Result.success(true)
                 } else {
                     restoreServerColumn(instanceId, baseUrl, auth, columnId)
                     Result.failure(error)

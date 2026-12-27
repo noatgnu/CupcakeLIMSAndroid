@@ -2,6 +2,8 @@ package info.proteo.cupcakelims.job.ui
 
 import android.content.Intent
 import android.net.Uri
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -10,6 +12,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Brush
@@ -24,7 +27,6 @@ import androidx.compose.material.icons.outlined.StrikethroughS
 import androidx.compose.material.icons.outlined.Videocam
 import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.AssistChip
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -49,10 +51,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextDecoration
@@ -122,6 +126,28 @@ fun JobNotesSection(
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            modifier = Modifier.padding(top = 4.dp)
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                Box(
+                    modifier = Modifier
+                        .size(8.dp)
+                        .background(roleIndicatorColor(JobNoteRole.USER.wireValue), CircleShape)
+                )
+                Text("Requester", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                Box(
+                    modifier = Modifier
+                        .size(8.dp)
+                        .background(roleIndicatorColor(JobNoteRole.STAFF.wireValue), CircleShape)
+                )
+                Text("Core Staff", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
         if (choosesRole && canAdd) {
             Text("Post as", style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = 8.dp, bottom = 4.dp))
             SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth().testTag("jobNotePostingRolePicker")) {
@@ -270,6 +296,10 @@ fun JobNotesSection(
 
 private fun roleLabel(role: String): String = if (role == JobNoteRole.STAFF.wireValue) "Core Staff" else "Requester"
 
+@Composable
+private fun roleIndicatorColor(role: String): Color =
+    if (role == JobNoteRole.STAFF.wireValue) Color(0xFFEF6C00) else MaterialTheme.colorScheme.primary
+
 private fun kindIcon(type: String): ImageVector = when (type) {
     "image" -> Icons.Outlined.Photo
     "video" -> Icons.Outlined.Videocam
@@ -380,11 +410,18 @@ private fun JobNoteRow(
                         }
                     }
                 }
-                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 4.dp)) {
-                    AssistChip(
-                        onClick = {},
-                        label = { Text(roleLabel(note.role), style = MaterialTheme.typography.labelSmall) },
-                        modifier = Modifier.height(24.dp).testTag("jobNoteRoleBadge_$tag")
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier.padding(top = 4.dp)
+                ) {
+                    val label = roleLabel(note.role)
+                    Box(
+                        modifier = Modifier
+                            .size(8.dp)
+                            .background(roleIndicatorColor(note.role), CircleShape)
+                            .semantics { contentDescription = label }
+                            .testTag("jobNoteRoleBadge_$tag")
                     )
                     val meta = buildList {
                         note.authorUsername?.let { add(it) }
@@ -392,7 +429,7 @@ private fun JobNoteRow(
                         if (note.serverId == null) add("Not synced yet")
                     }.joinToString(" · ")
                     Text(
-                        "  $meta",
+                        meta,
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )

@@ -40,6 +40,7 @@ import info.proteo.cupcakelims.metadata.data.MetadataEditorPreferences
 import info.proteo.cupcakelims.metadata.data.MetadataEditorWideLayout
 import info.proteo.cupcakelims.metadata.data.MetadataFillSeriesConfig
 import info.proteo.cupcakelims.metadata.data.MetadataOntologySuggester
+import info.proteo.cupcakelims.metadata.data.MetadataPendingColumnScope
 import info.proteo.cupcakelims.metadata.data.MetadataSampleCellChange
 import info.proteo.cupcakelims.metadata.data.MetadataSpreadsheetEditBackend
 import info.proteo.cupcakelims.metadata.data.MetadataSpreadsheetEngine
@@ -70,7 +71,7 @@ import kotlinx.coroutines.launch
 import kotlinx.serialization.json.Json
 
 data class OutboxColumnSyncStatus(
-    val pendingColumnIds: Set<Long> = emptySet(),
+    val pendingByColumnId: Map<Long, MetadataPendingColumnScope> = emptyMap(),
     val conflictColumnIds: Set<Long> = emptySet()
 )
 
@@ -107,24 +108,40 @@ class MetadataTableEditorViewModel @AssistedInject constructor(
     val outboxSyncStatus: StateFlow<OutboxColumnSyncStatus> = activeContext
         .flatMapLatest { ctx -> databaseProvider.databaseFor(ctx.instanceIdOrNull()).outboxDao().observeAll() }
         .map { entries ->
-            val pending = mutableSetOf<Long>()
+            val pending = mutableMapOf<Long, MetadataPendingColumnScope>()
             val conflict = mutableSetOf<Long>()
             for (entry in entries) {
                 val payload = entry.payloadJson ?: continue
-                val columnId = when (entry.operationType) {
-                    OutboxOperationType.UPDATE_METADATA_COLUMN_VALUE.wireValue ->
-                        runCatching { json.decodeFromString<QueuedMetadataValueUpdatePayload>(payload).columnId }.getOrNull()
-                    OutboxOperationType.BULK_UPDATE_METADATA_COLUMN_VALUES.wireValue ->
-                        runCatching { json.decodeFromString<QueuedBulkMetadataColumnValuesPayload>(payload).columnId }.getOrNull()
-                    else -> null
-                } ?: continue
-                when (entry.status) {
-                    "conflict" -> conflict += columnId
-                    "rejected" -> Unit
-                    else -> pending += columnId
+                when (entry.operationType) {
+                    OutboxOperationType.UPDATE_METADATA_COLUMN_VALUE.wireValue -> {
+                        val decoded = runCatching { json.decodeFromString<QueuedMetadataValueUpdatePayload>(payload) }.getOrNull() ?: continue
+                        when (entry.status) {
+                            "conflict" -> conflict += decoded.columnId
+                            "rejected" -> Unit
+                            else -> {
+                                val scope = if (decoded.valueType == "sample_specific" && !decoded.sampleIndices.isNullOrEmpty()) {
+                                    MetadataPendingColumnScope.Samples(decoded.sampleIndices.toSet())
+                                } else {
+                                    MetadataPendingColumnScope.AllSamples
+                                }
+                                pending[decoded.columnId] = pending[decoded.columnId]?.merged(scope) ?: scope
+                            }
+                        }
+                    }
+                    OutboxOperationType.BULK_UPDATE_METADATA_COLUMN_VALUES.wireValue -> {
+                        val decoded = runCatching { json.decodeFromString<QueuedBulkMetadataColumnValuesPayload>(payload) }.getOrNull() ?: continue
+                        when (entry.status) {
+                            "conflict" -> conflict += decoded.columnId
+                            "rejected" -> Unit
+                            else -> {
+                                val scope = MetadataPendingColumnScope.Samples(decoded.updates.map { it.sampleIndex }.toSet())
+                                pending[decoded.columnId] = pending[decoded.columnId]?.merged(scope) ?: scope
+                            }
+                        }
+                    }
                 }
             }
-            OutboxColumnSyncStatus(pendingColumnIds = pending, conflictColumnIds = conflict)
+            OutboxColumnSyncStatus(pendingByColumnId = pending, conflictColumnIds = conflict)
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), OutboxColumnSyncStatus())
 
@@ -172,6 +189,79 @@ class MetadataTableEditorViewModel @AssistedInject constructor(
         private set
     private var pasteOntologyJob: Job? = null
 
+    var tableOntologyCache by mutableStateOf<Map<String, Boolean>>(emptyMap())
+        private set
+    private var tableOntologyJob: Job? = null
+
+    fun lookupCachedTableOntology(
+        value: String,
+        keys: List<String>,
+        cache: Map<String, Boolean> = tableOntologyCache
+    ): Boolean {
+        val cacheKey = "${keys.joinToString("|")}::${value.trim().lowercase()}"
+        return cache[cacheKey] ?: true
+    }
+
+    private fun refreshTableOntologyCache(columns: List<MetadataColumnDto>, rulesMap: Map<Long, MetadataEditorColumnRules>) {
+        tableOntologyJob?.cancel()
+        if (columns.isEmpty() || metadataTableSampleCount <= 0) {
+            tableOntologyCache = emptyMap()
+            return
+        }
+        tableOntologyJob = viewModelScope.launch {
+            val sentinels = setOf("not applicable", "not available", "anonymized", "pooled")
+            val candidates = mutableListOf<Pair<String, List<String>>>()
+            val seen = mutableSetOf<String>()
+            for (col in columns) {
+                val rules = rulesMap[col.id] ?: MetadataEditorColumnRules.from(col)
+                val importedKeys = rules.effectiveOntologyKeys.filter { ontologyBundleStore.stateFor(it).isImported }
+                if (!rules.isOntologyColumn || importedKeys.isEmpty()) continue
+                val uniqueValues = linkedSetOf<String>()
+                col.value?.let { uniqueValues += it }
+                col.modifiers.forEach { uniqueValues += it.value }
+                for (rawVal in uniqueValues) {
+                    val trimmed = rawVal.trim()
+                    if (trimmed.length < 2 || trimmed.lowercase() in sentinels || "NT=" in trimmed || "AC=" in trimmed) continue
+                    val cacheKey = "${rules.effectiveOntologyKeys.joinToString("|")}::${trimmed.lowercase()}"
+                    if (seen.add(cacheKey)) {
+                        candidates += trimmed to rules.effectiveOntologyKeys
+                    }
+                    if (candidates.size >= 200) break
+                }
+                if (candidates.size >= 200) break
+            }
+            if (candidates.isEmpty()) {
+                tableOntologyCache = emptyMap()
+                return@launch
+            }
+            tableOntologyCache = lookupOfflineOntologyCandidates(candidates)
+        }
+    }
+
+    private suspend fun lookupOfflineOntologyCandidates(
+        candidates: List<Pair<String, List<String>>>
+    ): Map<String, Boolean> {
+        val updated = mutableMapOf<String, Boolean>()
+        for ((value, allKeys) in candidates) {
+            val importedKeys = allKeys.filter { ontologyBundleStore.stateFor(it).isImported }.toSet()
+            if (importedKeys.isEmpty()) continue
+            val cacheKey = "${allKeys.joinToString("|")}::${value.lowercase()}"
+            val searchLimit = 50
+            val buckets = offlineOntologySearch.search(value, importedKeys, OntologyMatchType.STARTS_WITH, limitPerType = searchLimit)
+            val searchedEverything = importedKeys.all { key ->
+                (buckets.firstOrNull { it.typeKey == key }?.terms?.size ?: 0) < searchLimit
+            }
+            val matched = buckets.flatMap { it.terms }.any { term ->
+                term.title.equals(value, ignoreCase = true) ||
+                    term.accession?.equals(value, ignoreCase = true) == true
+            }
+            if (matched || searchedEverything) {
+                updated[cacheKey] = matched
+            }
+        }
+        return updated
+    }
+
     fun toEditableColumns(
         columns: List<MetadataColumnDto>,
         canEditColumn: (MetadataColumnDto) -> Boolean
@@ -205,15 +295,22 @@ class MetadataTableEditorViewModel @AssistedInject constructor(
                 val instanceId = activeContext.value.instanceIdOrNull()
                 val updates = changes.map { BulkSampleValueEntry(sampleIndex = it.sampleIndex, value = it.value) }
                 return jobRepository.bulkUpdateMetadataColumnValues(instanceId, columnId, updates).fold(
-                    onSuccess = { MetadataColumnApplyOutcome.Applied(queuedOffline = false) },
+                    onSuccess = { queuedOffline ->
+                        MetadataColumnApplyOutcome.Applied(queuedOffline = queuedOffline)
+                    },
                     onFailure = { error ->
-                        MetadataColumnApplyOutcome.Failed((error as? ApiError)?.userFacingMessage ?: error.message ?: "Failed to save changes.")
+                        if (error is ApiError.Http && error.status == 409) {
+                            reloadMetadataFromCache()
+                            MetadataColumnApplyOutcome.Failed("This column changed on the server since it was loaded. The latest values are now shown. Check them, then apply your change again.")
+                        } else {
+                            MetadataColumnApplyOutcome.Failed((error as? ApiError)?.userFacingMessage ?: error.message ?: "Failed to save changes.")
+                        }
                     }
                 )
             }
 
             override suspend fun save(): String? {
-                reloadMetadata()
+                reloadMetadataFromCache()
                 return null
             }
         }
@@ -292,23 +389,7 @@ class MetadataTableEditorViewModel @AssistedInject constructor(
                 pasteOntologyCache = emptyMap()
                 return@launch
             }
-            val updated = mutableMapOf<String, Boolean>()
-            for ((value, allKeys) in candidates) {
-                val importedKeys = allKeys.filter { ontologyBundleStore.stateFor(it).isImported }.toSet()
-                if (importedKeys.isEmpty()) continue
-                val cacheKey = "${allKeys.joinToString("|")}::${value.lowercase()}"
-                val buckets = offlineOntologySearch.search(value, importedKeys, OntologyMatchType.CONTAINS, limitPerType = 20)
-                val matched = buckets.flatMap { it.terms }.any { term ->
-                    when (term) {
-                        is OntologyTerm.Simple -> term.title.equals(value, ignoreCase = true) ||
-                            term.accession?.equals(value, ignoreCase = true) == true
-                        else -> term.title.equals(value, ignoreCase = true) ||
-                            term.accession?.equals(value, ignoreCase = true) == true
-                    }
-                }
-                updated[cacheKey] = matched
-            }
-            pasteOntologyCache = updated
+            pasteOntologyCache = lookupOfflineOntologyCandidates(candidates)
         }
     }
 
@@ -507,6 +588,21 @@ class MetadataTableEditorViewModel @AssistedInject constructor(
         viewModelScope.launch { reloadMetadata() }
     }
 
+    private suspend fun reloadMetadataFromCache() {
+        val tableId = job.value?.metadataTableId ?: return
+        val instanceId = activeContext.value.instanceIdOrNull()
+        val cached = jobRepository.loadCachedMetadataTable(instanceId, tableId)
+        if (cached != null) {
+            metadataColumns = cached.columns
+            canEditMetadata = cached.canEdit
+            isTableLocked = cached.isLocked
+            metadataTableSampleCount = cached.sampleCount
+            refreshColumnRules(cached.columns)
+        } else {
+            reloadMetadata()
+        }
+    }
+
     private suspend fun reloadMetadata() {
         val tableId = job.value?.metadataTableId ?: return
         isLoadingMetadata = true
@@ -528,9 +624,11 @@ class MetadataTableEditorViewModel @AssistedInject constructor(
 
     private suspend fun refreshColumnRules(columns: List<MetadataColumnDto>) {
         val offlineRules = columnTemplateStore.rulesByColumnName(columns.map { it.name })
-        rulesByColumnId = columns.associate { col ->
+        val mapped = columns.associate { col ->
             col.id to MetadataEditorColumnRules.from(col, offlineRules[col.name.lowercase()])
         }
+        rulesByColumnId = mapped
+        refreshTableOntologyCache(columns, mapped)
     }
 
     private suspend fun reloadSamplePools() {
@@ -1074,7 +1172,7 @@ class MetadataTableEditorViewModel @AssistedInject constructor(
             }
             isSavingField = false
             result.fold(
-                onSuccess = {
+                onSuccess = { queuedOffline ->
                     val before = mutableListOf<MetadataSampleCellChange>()
                     val after = mutableListOf<MetadataSampleCellChange>()
                     for (idx in patchIndices) {
@@ -1090,12 +1188,20 @@ class MetadataTableEditorViewModel @AssistedInject constructor(
                             patches = listOf(MetadataColumnPatch(column.id.toString(), before, after))
                         )
                     }
+                    if (queuedOffline) {
+                        spreadsheetSession.setStatusMessage("Edit ${column.displayName ?: column.name}: queued for sync")
+                    }
                     editingColumn = null
                     editingSampleIndices = null
-                    reloadMetadata()
+                    reloadMetadataFromCache()
                 },
                 onFailure = { error ->
-                    fieldDialogErrorMessage = (error as? ApiError)?.userFacingMessage ?: error.message
+                    if (error is ApiError.Http && error.status == 409) {
+                        reloadMetadataFromCache()
+                        fieldDialogErrorMessage = "This column changed on the server since it was loaded. The latest values are now shown. Check them, then save your change again."
+                    } else {
+                        fieldDialogErrorMessage = (error as? ApiError)?.userFacingMessage ?: error.message
+                    }
                 }
             )
         }

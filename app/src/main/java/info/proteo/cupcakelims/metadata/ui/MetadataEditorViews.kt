@@ -12,6 +12,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -90,6 +91,7 @@ import info.proteo.cupcakelims.metadata.data.MetadataColumnDto
 import info.proteo.cupcakelims.metadata.data.MetadataEditorColumnRules
 import info.proteo.cupcakelims.metadata.data.MetadataEditorEngine
 import info.proteo.cupcakelims.metadata.data.MetadataKeyboardDirection
+import info.proteo.cupcakelims.metadata.data.MetadataPendingColumnScope
 import info.proteo.cupcakelims.metadata.data.MetadataSpreadsheetEngine
 import kotlinx.coroutines.launch
 
@@ -160,8 +162,9 @@ fun MetadataEditorGridView(
     sampleCount: Int,
     sampleLabels: Map<Int, String>,
     rulesByColumnId: Map<Long, MetadataEditorColumnRules>,
-    pendingColumnIds: Set<Long>,
+    pendingByColumnId: Map<Long, MetadataPendingColumnScope>,
     conflictColumnIds: Set<Long>,
+    ontologyLookup: ((String, List<String>) -> Boolean)? = null,
     canEditColumn: (MetadataColumnDto) -> Boolean,
     selectedRange: MetadataCellRange?,
     isRangeSelectionMode: Boolean,
@@ -199,9 +202,22 @@ fun MetadataEditorGridView(
     val rowHeight = 48.dp
     val dividerColor = MaterialTheme.colorScheme.outlineVariant
 
-    val resolvedByColumn = remember(columns, sampleCount) {
-        columns.associate { it.id to MetadataEditorEngine.resolvedValues(it, sampleCount) }
+    val evaluationsByColumn = remember(columns, sampleCount, rulesByColumnId, pendingByColumnId, conflictColumnIds, ontologyLookup) {
+        columns.associate { column ->
+            val editable = canEditColumn(column)
+            val rules = rulesByColumnId[column.id] ?: MetadataEditorColumnRules.from(column)
+            column.id to MetadataEditorEngine.evaluateColumn(
+                column = column,
+                sampleCount = sampleCount,
+                canEdit = editable,
+                pendingScope = pendingByColumnId[column.id],
+                hasSyncConflict = column.id in conflictColumnIds,
+                rules = rules,
+                ontologyLookup = ontologyLookup
+            )
+        }
     }
+    var menuTarget by remember { mutableStateOf<MetadataCellCoord?>(null) }
 
     Column(
         modifier = Modifier
@@ -366,7 +382,11 @@ fun MetadataEditorGridView(
                                     onClick = { menuOpen = true },
                                     modifier = Modifier.size(28.dp)
                                 ) {
-                                    Icon(Icons.Outlined.MoreVert, contentDescription = "Column actions", modifier = Modifier.size(16.dp))
+                                    Icon(
+                                        Icons.Outlined.MoreVert,
+                                        contentDescription = "Column actions for ${column.displayName ?: column.name}",
+                                        modifier = Modifier.size(16.dp)
+                                    )
                                 }
                                 DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
                                     DropdownMenuItem(
@@ -420,18 +440,16 @@ fun MetadataEditorGridView(
                     }
                     Row(modifier = Modifier.horizontalScroll(horizontalScrollState)) {
                         columns.forEachIndexed { colIndex, column ->
-                            val value = resolvedByColumn[column.id]?.get(sampleIndex).orEmpty()
                             val editable = canEditColumn(column)
-                            val rules = rulesByColumnId[column.id] ?: MetadataEditorColumnRules.from(column)
-                            val eval = MetadataEditorEngine.evaluateCell(
-                                value = value,
-                                mandatory = column.mandatory,
-                                hidden = column.hidden,
-                                canEdit = editable,
-                                isPendingSync = column.id in pendingColumnIds,
-                                hasSyncConflict = column.id in conflictColumnIds,
-                                rules = rules
+                            val eval = evaluationsByColumn[column.id]?.get(sampleIndex) ?: MetadataCellEvaluation(
+                                value = "",
+                                state = MetadataCellVisualState.EMPTY_OPTIONAL,
+                                validationError = null,
+                                isLocked = !editable,
+                                isPendingSync = false,
+                                hasSyncConflict = false
                             )
+                            val value = eval.value
                             val coord = MetadataCellCoord(colIndex, sampleIndex)
                             val isFocus = selectedRange?.focus == coord
                             val isInRange = selectedRange?.contains(colIndex, sampleIndex) == true
@@ -453,7 +471,14 @@ fun MetadataEditorGridView(
                                 eval.state == MetadataCellVisualState.FILLED || eval.state == MetadataCellVisualState.EMPTY_OPTIONAL -> Color.Transparent
                                 else -> eval.state.fillColor()
                             }
-                            var cellMenuOpen by remember(column.id, sampleIndex) { mutableStateOf(false) }
+                            val columnTitle = column.displayName ?: column.name
+                            val cellAccessibilityDescription = buildString {
+                                append("$columnTitle, sample $sampleIndex, ")
+                                append(value.trim().ifEmpty { "empty" })
+                                append(", ${eval.state.label()}")
+                                if (isFocus) append(", selected")
+                                eval.validationError?.let { append(", $it") }
+                            }
                             Box {
                                 Row(
                                     modifier = Modifier
@@ -461,7 +486,11 @@ fun MetadataEditorGridView(
                                         .height(rowHeight)
                                         .background(cellBg)
                                         .border(cellBorderWidth, cellBorderColor)
+                                        .semantics(mergeDescendants = true) {
+                                            contentDescription = cellAccessibilityDescription
+                                        }
                                         .combinedClickable(
+                                            onClickLabel = if (editable) "Edit $columnTitle sample $sampleIndex" else "Select $columnTitle sample $sampleIndex",
                                             onClick = {
                                                 if (isRangeSelectionMode) {
                                                     val next = selectedRange?.extended(coord) ?: MetadataCellRange(coord, coord)
@@ -477,7 +506,7 @@ fun MetadataEditorGridView(
                                                 if (selectedRange == null || !isInRange) {
                                                     onSelectRange(MetadataCellRange(coord, coord))
                                                 }
-                                                cellMenuOpen = true
+                                                menuTarget = coord
                                             }
                                         )
                                         .padding(horizontal = 8.dp)
@@ -488,7 +517,7 @@ fun MetadataEditorGridView(
                                     if (eval.state != MetadataCellVisualState.FILLED && eval.state != MetadataCellVisualState.EMPTY_OPTIONAL) {
                                         Icon(
                                             eval.state.icon(),
-                                            contentDescription = eval.state.label(),
+                                            contentDescription = null,
                                             modifier = Modifier.size(14.dp),
                                             tint = eval.state.displayColor()
                                         )
@@ -501,61 +530,63 @@ fun MetadataEditorGridView(
                                         overflow = TextOverflow.Ellipsis
                                     )
                                 }
-                                DropdownMenu(expanded = cellMenuOpen, onDismissRequest = { cellMenuOpen = false }) {
-                                    if (editable) {
-                                        DropdownMenuItem(
-                                            text = { Text("Edit Value") },
-                                            onClick = {
-                                                cellMenuOpen = false
-                                                onSelectRange(MetadataCellRange(coord, coord))
-                                                onEditCell(column, sampleIndex)
-                                            }
-                                        )
-                                    }
-                                    if (selectedRange != null && selectedRange.anchor != coord) {
-                                        DropdownMenuItem(
-                                            text = { Text("Extend Selection to Here") },
-                                            onClick = {
-                                                cellMenuOpen = false
-                                                onSelectRange(selectedRange.extended(coord))
-                                            }
-                                        )
-                                    }
-                                    DropdownMenuItem(
-                                        text = { Text("Select Column Samples") },
-                                        onClick = {
-                                            cellMenuOpen = false
-                                            onSelectRange(
-                                                MetadataCellRange(
-                                                    MetadataCellCoord(colIndex, 1),
-                                                    MetadataCellCoord(colIndex, sampleCount)
-                                                )
+                                if (menuTarget == coord) {
+                                    DropdownMenu(expanded = true, onDismissRequest = { menuTarget = null }) {
+                                        if (editable) {
+                                            DropdownMenuItem(
+                                                text = { Text("Edit Value") },
+                                                onClick = {
+                                                    menuTarget = null
+                                                    onSelectRange(MetadataCellRange(coord, coord))
+                                                    onEditCell(column, sampleIndex)
+                                                }
                                             )
                                         }
-                                    )
-                                    if (editable) {
+                                        if (selectedRange != null && selectedRange.anchor != coord) {
+                                            DropdownMenuItem(
+                                                text = { Text("Extend Selection to Here") },
+                                                onClick = {
+                                                    menuTarget = null
+                                                    onSelectRange(selectedRange.extended(coord))
+                                                }
+                                            )
+                                        }
                                         DropdownMenuItem(
-                                            text = { Text("Fill Down") },
-                                            onClick = { cellMenuOpen = false; onFillDown() }
+                                            text = { Text("Select Column Samples") },
+                                            onClick = {
+                                                menuTarget = null
+                                                onSelectRange(
+                                                    MetadataCellRange(
+                                                        MetadataCellCoord(colIndex, 1),
+                                                        MetadataCellCoord(colIndex, sampleCount)
+                                                    )
+                                                )
+                                            }
                                         )
+                                        if (editable) {
+                                            DropdownMenuItem(
+                                                text = { Text("Fill Down") },
+                                                onClick = { menuTarget = null; onFillDown() }
+                                            )
+                                            DropdownMenuItem(
+                                                text = { Text("Fill Series") },
+                                                onClick = { menuTarget = null; onOpenFillSeries() }
+                                            )
+                                            DropdownMenuItem(
+                                                text = { Text("Clear Selection") },
+                                                onClick = { menuTarget = null; onClearRange() }
+                                            )
+                                        }
                                         DropdownMenuItem(
-                                            text = { Text("Fill Series") },
-                                            onClick = { cellMenuOpen = false; onOpenFillSeries() }
+                                            text = { Text("Copy TSV") },
+                                            onClick = { menuTarget = null; onCopyTsv() }
                                         )
-                                        DropdownMenuItem(
-                                            text = { Text("Clear Selection") },
-                                            onClick = { cellMenuOpen = false; onClearRange() }
-                                        )
-                                    }
-                                    DropdownMenuItem(
-                                        text = { Text("Copy TSV") },
-                                        onClick = { cellMenuOpen = false; onCopyTsv() }
-                                    )
-                                    if (editable) {
-                                        DropdownMenuItem(
-                                            text = { Text("Paste TSV") },
-                                            onClick = { cellMenuOpen = false; onOpenPastePreview() }
-                                        )
+                                        if (editable) {
+                                            DropdownMenuItem(
+                                                text = { Text("Paste TSV") },
+                                                onClick = { menuTarget = null; onOpenPastePreview() }
+                                            )
+                                        }
                                     }
                                 }
                             }
@@ -572,8 +603,9 @@ fun MetadataEditorGroupedView(
     columns: List<MetadataColumnDto>,
     sampleCount: Int,
     rulesByColumnId: Map<Long, MetadataEditorColumnRules>,
-    pendingColumnIds: Set<Long>,
+    pendingByColumnId: Map<Long, MetadataPendingColumnScope>,
     conflictColumnIds: Set<Long>,
+    ontologyLookup: ((String, List<String>) -> Boolean)? = null,
     needsAttentionOnly: Boolean,
     canEditColumn: (MetadataColumnDto) -> Boolean,
     expandedUniqueColumnIds: Set<Long>,
@@ -591,6 +623,22 @@ fun MetadataEditorGroupedView(
         return
     }
 
+    val summariesByColumnId = remember(columns, sampleCount, rulesByColumnId, pendingByColumnId, conflictColumnIds, ontologyLookup) {
+        columns.associate { column ->
+            val editable = canEditColumn(column)
+            val rules = rulesByColumnId[column.id] ?: MetadataEditorColumnRules.from(column)
+            column.id to MetadataEditorEngine.buildGroups(
+                column = column,
+                sampleCount = sampleCount,
+                canEdit = editable,
+                pendingScope = pendingByColumnId[column.id],
+                hasSyncConflict = column.id in conflictColumnIds,
+                rules = rules,
+                ontologyLookup = ontologyLookup
+            )
+        }
+    }
+
     Column(
         modifier = Modifier.fillMaxWidth().testTag("metadataEditorGroupedView"),
         verticalArrangement = Arrangement.spacedBy(10.dp)
@@ -598,14 +646,8 @@ fun MetadataEditorGroupedView(
         columns.forEach { column ->
             val editable = canEditColumn(column)
             val rules = rulesByColumnId[column.id] ?: MetadataEditorColumnRules.from(column)
-            val summary = MetadataEditorEngine.buildGroups(
-                column = column,
-                sampleCount = sampleCount,
-                canEdit = editable,
-                isPendingSync = column.id in pendingColumnIds,
-                hasSyncConflict = column.id in conflictColumnIds,
-                rules = rules
-            )
+            val summary = summariesByColumnId[column.id] ?: return@forEach
+            val columnTitle = column.displayName ?: column.name
             val displayedGroups = if (needsAttentionOnly) {
                 summary.groups.filter { it.needsAttention }
             } else {
@@ -671,7 +713,7 @@ fun MetadataEditorGroupedView(
                         }
                         Box {
                             IconButton(onClick = { menuOpen = true }) {
-                                Icon(Icons.Outlined.MoreVert, contentDescription = "Column actions")
+                                Icon(Icons.Outlined.MoreVert, contentDescription = "Column actions for $columnTitle")
                             }
                             DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
                                 DropdownMenuItem(
@@ -695,10 +737,14 @@ fun MetadataEditorGroupedView(
                     HorizontalDivider(modifier = Modifier.padding(vertical = 6.dp))
 
                     if (summary.isCollapsedUniquePerSample && column.id !in expandedUniqueColumnIds) {
+                        val collapsedSummary = summary.accessibilitySummary(columnTitle, sampleCount)
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clickable { onToggleExpandUnique(column.id) }
+                                .semantics(mergeDescendants = true) {
+                                    contentDescription = collapsedSummary
+                                }
+                                .clickable(onClickLabel = "Expand individual sample values for $columnTitle") { onToggleExpandUnique(column.id) }
                                 .padding(vertical = 6.dp)
                                 .testTag("metadataColumnCollapsedRow_${column.name}"),
                             verticalAlignment = Alignment.CenterVertically
@@ -727,6 +773,11 @@ fun MetadataEditorGroupedView(
                             } else {
                                 group.sampleIndices
                             }
+                            val groupDescription = buildString {
+                                append("$columnTitle, ${group.displayValue}, ${group.rangeLabel}, ${group.state.label()}")
+                                group.validationError?.let { append(", $it") }
+                                if (!editable) append(", locked")
+                            }
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -738,7 +789,13 @@ fun MetadataEditorGroupedView(
                                             group.state.fillColor()
                                         }
                                     )
-                                    .clickable(enabled = editable) { onEditGroup(column, targetIndices) }
+                                    .semantics(mergeDescendants = true) {
+                                        contentDescription = groupDescription
+                                    }
+                                    .clickable(
+                                        enabled = editable,
+                                        onClickLabel = "Edit $columnTitle for ${group.rangeLabel}"
+                                    ) { onEditGroup(column, targetIndices) }
                                     .padding(horizontal = 8.dp, vertical = 8.dp)
                                     .testTag(if (index == 0) "metadataTableListRow_${column.name}" else "metadataGroupRow_${column.name}_$index"),
                                 verticalAlignment = Alignment.CenterVertically,
@@ -795,8 +852,9 @@ fun MetadataEditorSampleCardView(
     sampleCount: Int,
     sampleLabels: Map<Int, String>,
     rulesByColumnId: Map<Long, MetadataEditorColumnRules>,
-    pendingColumnIds: Set<Long>,
+    pendingByColumnId: Map<Long, MetadataPendingColumnScope>,
     conflictColumnIds: Set<Long>,
+    ontologyLookup: ((String, List<String>) -> Boolean)? = null,
     needsAttentionOnly: Boolean,
     canEditColumn: (MetadataColumnDto) -> Boolean,
     onEditCell: (MetadataColumnDto, Int) -> Unit
@@ -860,9 +918,10 @@ fun MetadataEditorSampleCardView(
                     mandatory = column.mandatory,
                     hidden = column.hidden,
                     canEdit = editable,
-                    isPendingSync = column.id in pendingColumnIds,
+                    isPendingSync = pendingByColumnId[column.id]?.isPending(sampleIndex) == true,
                     hasSyncConflict = column.id in conflictColumnIds,
-                    rules = rules
+                    rules = rules,
+                    ontologyLookup = ontologyLookup
                 )
                 if (needsAttentionOnly && !eval.needsAttention) null else Triple(column, eval, editable)
             }
@@ -880,10 +939,22 @@ fun MetadataEditorSampleCardView(
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     items(rows, key = { it.first.id }) { (column, eval, editable) ->
+                        val columnTitle = column.displayName ?: column.name
+                        val rowDescription = buildString {
+                            append("$columnTitle, ${eval.value.trim().ifEmpty { "empty" }}, ${eval.state.label()}")
+                            eval.validationError?.let { append(", $it") }
+                            if (!editable) append(", locked")
+                        }
                         OutlinedCard(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clickable(enabled = editable) { onEditCell(column, sampleIndex) }
+                                .semantics(mergeDescendants = true) {
+                                    contentDescription = rowDescription
+                                }
+                                .clickable(
+                                    enabled = editable,
+                                    onClickLabel = "Edit $columnTitle for sample $sampleIndex"
+                                ) { onEditCell(column, sampleIndex) }
                                 .testTag("sampleCardRow_${column.name}_$sampleIndex"),
                             border = BorderStroke(
                                 1.dp,
@@ -932,8 +1003,9 @@ fun MetadataEditorOverviewMapView(
     columns: List<MetadataColumnDto>,
     sampleCount: Int,
     rulesByColumnId: Map<Long, MetadataEditorColumnRules>,
-    pendingColumnIds: Set<Long>,
+    pendingByColumnId: Map<Long, MetadataPendingColumnScope>,
     conflictColumnIds: Set<Long>,
+    ontologyLookup: ((String, List<String>) -> Boolean)? = null,
     canEditColumn: (MetadataColumnDto) -> Boolean,
     zoomStep: Int,
     onZoomStepChange: (Int) -> Unit,
@@ -1018,6 +1090,33 @@ fun MetadataEditorOverviewMapView(
             return
         }
 
+        val overviewData = remember(columns, sampleCount, rulesByColumnId, pendingByColumnId, conflictColumnIds, ontologyLookup) {
+            columns.associate { column ->
+                val editable = canEditColumn(column)
+                val rules = rulesByColumnId[column.id] ?: MetadataEditorColumnRules.from(column)
+                val pendingScope = pendingByColumnId[column.id]
+                val summary = MetadataEditorEngine.buildGroups(
+                    column = column,
+                    sampleCount = sampleCount,
+                    canEdit = editable,
+                    pendingScope = pendingScope,
+                    hasSyncConflict = column.id in conflictColumnIds,
+                    rules = rules,
+                    ontologyLookup = ontologyLookup
+                )
+                val evals = MetadataEditorEngine.evaluateColumn(
+                    column = column,
+                    sampleCount = sampleCount,
+                    canEdit = editable,
+                    pendingScope = pendingScope,
+                    hasSyncConflict = column.id in conflictColumnIds,
+                    rules = rules,
+                    ontologyLookup = ontologyLookup
+                )
+                column.id to (summary to evals)
+            }
+        }
+
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -1035,25 +1134,13 @@ fun MetadataEditorOverviewMapView(
                 }
         ) {
             val hScroll = rememberScrollState()
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .verticalScroll(rememberScrollState())
-                    .padding(12.dp),
+            LazyColumn(
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(12.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                columns.forEach { column ->
-                    val editable = canEditColumn(column)
-                    val rules = rulesByColumnId[column.id] ?: MetadataEditorColumnRules.from(column)
-                    val summary = MetadataEditorEngine.buildGroups(
-                        column = column,
-                        sampleCount = sampleCount,
-                        canEdit = editable,
-                        isPendingSync = column.id in pendingColumnIds,
-                        hasSyncConflict = column.id in conflictColumnIds,
-                        rules = rules
-                    )
-                    val values = MetadataEditorEngine.resolvedValues(column, sampleCount)
+                items(columns, key = { it.id }) { column ->
+                    val (summary, evals) = overviewData[column.id] ?: return@items
                     val title = column.displayName ?: column.name
                     val summaryText = summary.accessibilitySummary(title, sampleCount)
 
@@ -1087,15 +1174,7 @@ fun MetadataEditorOverviewMapView(
                                 horizontalArrangement = Arrangement.spacedBy(4.dp)
                             ) {
                                 for (sampleIndex in 1..sampleCount) {
-                                    val eval = MetadataEditorEngine.evaluateCell(
-                                        value = values[sampleIndex].orEmpty(),
-                                        mandatory = column.mandatory,
-                                        hidden = column.hidden,
-                                        canEdit = editable,
-                                        isPendingSync = column.id in pendingColumnIds,
-                                        hasSyncConflict = column.id in conflictColumnIds,
-                                        rules = rules
-                                    )
+                                    val eval = evals[sampleIndex] ?: continue
                                     OverviewCellTile(
                                         sampleIndex = sampleIndex,
                                         evaluation = eval,

@@ -77,6 +77,21 @@ class MetadataSpreadsheetEngineTest {
             fillDownPatches[0].after
         )
 
+        val singleRowOne = MetadataSpreadsheetEngine.computeFillDown(
+            columns = columns,
+            sampleCount = 4,
+            range = MetadataCellRange(MetadataCellCoord(0, 1), MetadataCellCoord(0, 1))
+        )
+        assertTrue(singleRowOne.isEmpty())
+
+        val singleRowTwo = MetadataSpreadsheetEngine.computeFillDown(
+            columns = columns,
+            sampleCount = 4,
+            range = MetadataCellRange(MetadataCellCoord(0, 2), MetadataCellCoord(0, 2))
+        )
+        assertEquals(1, singleRowTwo.size)
+        assertEquals(listOf(MetadataSampleCellChange(2, "Homo sapiens")), singleRowTwo[0].after)
+
         val inferred = MetadataFillSeriesConfig.inferred("sample 01")
         assertEquals("sample {n}", inferred.template)
         assertEquals(1, inferred.startNumber)
@@ -329,5 +344,53 @@ class MetadataSpreadsheetEngineTest {
         assertEquals(null, MetadataSpreadsheetEngine.remapRange(range, listOf("a", "b", "c", "d"), listOf("a", "c", "d")))
         assertEquals(null, MetadataSpreadsheetEngine.remapRange(range, listOf("a", "b", "c", "d"), listOf("a", "b", "x", "c", "d")))
         assertEquals(range, MetadataSpreadsheetEngine.remapRange(range, listOf("a", "b", "c"), listOf("a", "b", "c")))
+    }
+
+    @Test
+    fun largeTableHEp3ScaleHandles48SamplesBy40ColumnsQuickly() = runBlocking {
+        val sampleCount = 48
+        val columnCount = 40
+        val columns = (0 until columnCount).map { colIdx ->
+            MetadataEditableColumn(
+                id = "hep3-col-$colIdx",
+                name = if (colIdx == 0) "source name" else "characteristics[field_$colIdx]",
+                value = if (colIdx % 3 == 0) "" else "baseline_$colIdx",
+                modifiers = if (colIdx == 0) listOf(MetadataEditableModifier("1", "HEp3_01")) else emptyList(),
+                mandatory = colIdx < 5,
+                canEdit = colIdx < 35
+            )
+        }
+        val backend = InMemorySdrfSpreadsheetBackend(columns, sampleCount = sampleCount)
+        val session = MetadataSpreadsheetSession()
+
+        val startMs = System.currentTimeMillis()
+        val seriesOk = session.fillSeries(
+            range = MetadataCellRange(MetadataCellCoord(0, 1), MetadataCellCoord(0, sampleCount)),
+            config = MetadataFillSeriesConfig(template = "HEp3_{n}", startNumber = 1, step = 1, zeroPadWidth = 2),
+            backend = backend
+        )
+        assertTrue(seriesOk)
+        assertEquals("HEp3_48", backend.loadColumns()[0].resolvedValues(sampleCount)[48])
+
+        val exported = session.exportTsv(null, backend)
+        assertEquals(sampleCount * columnCount, exported?.second)
+        assertEquals(sampleCount, exported?.first?.lines()?.size)
+
+        val findPreview = MetadataSpreadsheetEngine.previewFindReplace(
+            columns = backend.loadColumns(),
+            sampleCount = sampleCount,
+            scope = MetadataFindReplaceScope.WHOLE_TABLE,
+            currentColumnKey = null,
+            findText = "baseline_",
+            replaceText = "updated_",
+            caseSensitive = false,
+            wholeCell = false
+        )
+        assertTrue(findPreview.matches.isNotEmpty())
+        assertTrue(findPreview.skippedLockedCount > 0)
+
+        assertTrue(session.applyPatches(findPreview.patches(), label = "Replace All", recordUndo = true, backend = backend))
+        assertTrue(session.undo(backend))
+        assertTrue(System.currentTimeMillis() - startMs < 2000L)
     }
 }

@@ -195,7 +195,7 @@ class JobNotesManualStepsTest {
         composeRule.waitForIdle()
         composeRule.captureManualScreenshot(
             "steps-android", "job-notes-03-notes",
-            "A requester note and a core staff audio note, each with its role badge and the transcript.", fullWindow = true
+            "A requester note and a core staff audio note, each with its colour indicator and the transcript.", fullWindow = true
         )
         copyScreenshotsOut()
     }

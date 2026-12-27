@@ -247,6 +247,24 @@ class OutboxRepository @Inject constructor(
         dao.requeueConflict(id, updatedJson)
     }
 
+    suspend fun pendingOrConflictMetadataColumnIds(instanceId: String?): Set<Long> {
+        val entries = daoFor(instanceId).fetchAll()
+        val ids = mutableSetOf<Long>()
+        for (entry in entries) {
+            if (entry.status == "rejected") continue
+            val raw = entry.payloadJson ?: continue
+            val columnId = when (entry.operationType) {
+                OutboxOperationType.UPDATE_METADATA_COLUMN_VALUE.wireValue ->
+                    runCatching { json.decodeFromString<QueuedMetadataValueUpdatePayload>(raw).columnId }.getOrNull()
+                OutboxOperationType.BULK_UPDATE_METADATA_COLUMN_VALUES.wireValue ->
+                    runCatching { json.decodeFromString<QueuedBulkMetadataColumnValuesPayload>(raw).columnId }.getOrNull()
+                else -> null
+            } ?: continue
+            ids += columnId
+        }
+        return ids
+    }
+
     suspend fun metadataConflictTarget(instanceId: String?, id: String): Pair<Long, Long>? {
         val entry = daoFor(instanceId).fetchById(id) ?: return null
         val raw = entry.payloadJson ?: return null
