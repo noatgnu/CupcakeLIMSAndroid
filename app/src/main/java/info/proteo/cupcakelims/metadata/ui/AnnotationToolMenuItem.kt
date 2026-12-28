@@ -6,6 +6,9 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.toggleableState
+import androidx.compose.ui.state.ToggleableState
 
 @Composable
 fun AnnotationToolMenuItem(include: Boolean, onIncludeChange: (Boolean) -> Unit) {
@@ -13,6 +16,8 @@ fun AnnotationToolMenuItem(include: Boolean, onIncludeChange: (Boolean) -> Unit)
         text = { Text("Name Cupcake in the SDRF") },
         trailingIcon = { Checkbox(checked = include, onCheckedChange = null) },
         onClick = { onIncludeChange(!include) },
-        modifier = Modifier.testTag("includeAnnotationToolToggle")
+        modifier = Modifier
+            .testTag("includeAnnotationToolToggle")
+            .semantics { toggleableState = ToggleableState(include) }
     )
 }

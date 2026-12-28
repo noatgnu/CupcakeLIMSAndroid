@@ -1,5 +1,6 @@
 package info.proteo.cupcakelims
 
+import android.accessibilityservice.AccessibilityService
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
@@ -8,6 +9,7 @@ import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.isOn
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
@@ -363,6 +365,26 @@ class MetadataEditorManualStepsTest {
             },
             fullWindow = true
         )
+        if (asStaff) {
+            composeRule.onNodeWithTag("phoneSpreadsheetToolsMenuButton").await().performClick()
+            val annotationTool = composeRule.onNodeWithTag("includeAnnotationToolToggle").await()
+            annotationTool.performScrollTo()
+            if (composeRule.onAllNodes(hasTestTag("includeAnnotationToolToggle") and isOn()).fetchSemanticsNodes().isEmpty()) {
+                annotationTool.performClick()
+            }
+            composeRule.waitUntil(5_000) {
+                composeRule.onAllNodes(hasTestTag("includeAnnotationToolToggle") and isOn()).fetchSemanticsNodes().isNotEmpty()
+            }
+            settle()
+            composeRule.captureManualScreenshot(
+                "steps-android",
+                "sdrf-export-annotation-tool",
+                "With Name Cupcake in the SDRF ticked, the exported SDRF file records Cupcake and its version in comment[sdrf annotation tool].",
+                fullWindow = true
+            )
+            InstrumentationRegistry.getInstrumentation().uiAutomation.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK)
+            composeRule.waitForIdle()
+        }
     }
 
     private fun railItem(label: String): SemanticsNodeInteraction {
