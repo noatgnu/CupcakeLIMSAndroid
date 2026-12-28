@@ -14,6 +14,7 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -202,6 +203,24 @@ class MetadataEditorManualStepsTest {
             "Switch the toolbar toggle to Grouped to review and edit shared values per column.",
             fullWindow = true
         )
+
+        composeRule.onNodeWithContentDescription("Export").await().performClick()
+        val annotationTool = composeRule.onNodeWithTag("includeAnnotationToolToggle").await()
+        if (composeRule.onAllNodes(hasTestTag("includeAnnotationToolToggle") and isOn()).fetchSemanticsNodes().isEmpty()) {
+            annotationTool.performClick()
+        }
+        composeRule.waitUntil(5_000) {
+            composeRule.onAllNodes(hasTestTag("includeAnnotationToolToggle") and isOn()).fetchSemanticsNodes().isNotEmpty()
+        }
+        settle()
+        composeRule.captureManualScreenshot(
+            "gui-android-tablet",
+            "metadata-editor-export",
+            "The Export button exports the table as Excel or SDRF; with Name Cupcake in the SDRF ticked, the SDRF file records the app and its version.",
+            fullWindow = true
+        )
+        InstrumentationRegistry.getInstrumentation().uiAutomation.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK)
+        composeRule.waitForIdle()
         copyScreenshotsOut("manual_screenshots_metadata_editor_tablet")
     }
 

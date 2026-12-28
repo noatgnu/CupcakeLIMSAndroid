@@ -21,8 +21,6 @@ import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.UiDevice
 import dagger.hilt.android.testing.HiltAndroidRule
 import dagger.hilt.android.testing.HiltAndroidTest
-import org.json.JSONArray
-import org.json.JSONObject
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -96,15 +94,6 @@ class DocumentationScreenshotsExpandedTest {
         composeRule.onNodeWithTag("openMetadataEditorButton").assertExistsWithWait()
         composeRule.captureManualScreenshot("gui-android", "jobs-detail", "A job's funding, lab group, staff assignment, and metadata summary.")
 
-        composeRule.onNodeWithTag("openMetadataEditorButton").performScrollTo().performClick()
-        composeRule.onNodeWithContentDescription("Export").assertExistsWithWait()
-        composeRule.onNodeWithContentDescription("Export").performClick()
-        composeRule.onNodeWithText("Export as Excel").assertExistsWithWait()
-        captureManualScreenshotViaDevice("gui-android", "jobs-export-menu", "Exporting a metadata table as Excel or SDRF.")
-        device.pressBack()
-        composeRule.waitForIdle()
-        device.pressBack()
-        composeRule.waitForIdle()
         device.pressBack()
         composeRule.waitForIdle()
     }
@@ -136,32 +125,6 @@ class DocumentationScreenshotsExpandedTest {
     private fun tapBottomTab(label: String) {
         bottomTab(label).assertExistsWithWait()
         bottomTab(label).performClick()
-    }
-
-    private fun captureManualScreenshotViaDevice(lineup: String, name: String, caption: String) {
-        val context = InstrumentationRegistry.getInstrumentation().targetContext
-        val lineupDir = File(File(context.getExternalFilesDir(null), "manual_screenshots"), lineup)
-        lineupDir.mkdirs()
-        device.takeScreenshot(File(lineupDir, "$name.png"))
-
-        val root = File(context.getExternalFilesDir(null), "manual_screenshots")
-        val manifestFile = File(root, "manifest.json")
-        val manifest = if (manifestFile.isFile) JSONObject(manifestFile.readText()) else JSONObject().put("screenshots", JSONArray())
-        val screenshots = manifest.getJSONArray("screenshots")
-        val file = "$lineup/$name.png"
-        var replaced = false
-        for (i in 0 until screenshots.length()) {
-            val entry = screenshots.getJSONObject(i)
-            if (entry.getString("file") == file) {
-                entry.put("caption", caption)
-                replaced = true
-                break
-            }
-        }
-        if (!replaced) {
-            screenshots.put(JSONObject().put("name", name).put("lineup", lineup).put("file", file).put("caption", caption))
-        }
-        manifestFile.writeText(manifest.toString(2))
     }
 
     private fun bottomTab(label: String): SemanticsNodeInteraction {
