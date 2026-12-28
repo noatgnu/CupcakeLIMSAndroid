@@ -63,6 +63,12 @@ data class JobDetailRoute(val clientId: String)
 data class MetadataTableEditorRoute(val jobClientId: String)
 
 @Serializable
+data object LocalSdrfBrowserRoute
+
+@Serializable
+data class LocalSdrfEditorRoute(val documentId: String, val isPendingJobTable: Boolean = false)
+
+@Serializable
 data object LabGroupListRoute
 
 @Serializable

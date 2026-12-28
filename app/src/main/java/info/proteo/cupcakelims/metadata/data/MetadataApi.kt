@@ -2,12 +2,16 @@ package info.proteo.cupcakelims.metadata.data
 
 import info.proteo.cupcakelims.ontology.data.OntologySuggestionsResponse
 import info.proteo.cupcakelims.protocol.data.PaginatedResponse
+import okhttp3.MultipartBody
+import okhttp3.RequestBody
 import retrofit2.http.Body
 import retrofit2.http.DELETE
 import retrofit2.http.GET
 import retrofit2.http.Header
+import retrofit2.http.Multipart
 import retrofit2.http.PATCH
 import retrofit2.http.POST
+import retrofit2.http.Part
 import retrofit2.http.Path
 import retrofit2.http.Query
 import retrofit2.http.Url
@@ -18,6 +22,25 @@ interface MetadataApi {
         @Header("Authorization") authorization: String,
         @Path("id") id: Long
     ): MetadataTableDto
+
+    @POST("metadata-tables/")
+    suspend fun createMetadataTable(
+        @Header("Authorization") authorization: String,
+        @Body body: CreateMetadataTableRequest
+    ): MetadataTableDto
+
+    @Multipart
+    @POST("metadata-tables/import_sdrf_file/")
+    suspend fun importSdrfFileSync(
+        @Header("Authorization") authorization: String,
+        @Part file: MultipartBody.Part,
+        @Part("metadata_table_id") metadataTableId: RequestBody,
+        @Part("replace_existing") replaceExisting: RequestBody,
+        @Part("create_pools") createPools: RequestBody,
+        @Part("import_type") importType: RequestBody,
+        @Part("override_sample_count") overrideSampleCount: RequestBody,
+        @Part("async_processing") asyncProcessing: RequestBody
+    ): ImportSdrfSyncResponse
 
     @GET("metadata-columns/{id}/")
     suspend fun getMetadataColumn(

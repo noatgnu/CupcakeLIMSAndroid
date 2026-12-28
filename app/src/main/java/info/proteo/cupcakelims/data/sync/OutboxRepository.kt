@@ -5,12 +5,14 @@ import info.proteo.cupcakelims.core.network.IdempotencyKey
 import info.proteo.cupcakelims.core.network.isIdempotentRequestInProgress
 import info.proteo.cupcakelims.core.network.userFacingMessage
 import info.proteo.cupcakelims.data.db.CupcakeDatabaseProvider
+import info.proteo.cupcakelims.metadata.data.AttachLocalSdrfToJobPayload
 import info.proteo.cupcakelims.metadata.data.BulkSampleValueEntry
 import info.proteo.cupcakelims.metadata.data.QueuedBulkMetadataColumnValuesPayload
 import info.proteo.cupcakelims.metadata.data.QueuedMetadataValueUpdatePayload
 import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import retrofit2.HttpException
 import java.io.IOException
 import java.util.UUID
 import javax.inject.Inject
@@ -300,13 +302,100 @@ class OutboxRepository @Inject constructor(
         daoFor(instanceId).delete(id)
     }
 
+    suspend fun enqueueAttachLocalSdrfToJob(
+        instanceId: String?,
+        payload: AttachLocalSdrfToJobPayload
+    ): String {
+        val dao = daoFor(instanceId)
+        val op = OutboxOperationType.ATTACH_LOCAL_SDRF_TO_JOB.wireValue
+        for (entry in dao.fetchAll()) {
+            if (entry.operationType != op) continue
+            val existing = entry.payloadJson?.let {
+                runCatching { json.decodeFromString<AttachLocalSdrfToJobPayload>(it) }.getOrNull()
+            }
+            if (existing?.localDocumentId == payload.localDocumentId || existing?.jobClientId == payload.jobClientId) {
+                dao.delete(entry.id)
+            }
+        }
+        val id = UUID.randomUUID().toString()
+        val nextSequence = (dao.maxSequence() ?: 0L) + 1L
+        dao.insert(
+            OutboxEntity(
+                id = id,
+                operationType = op,
+                relatedClientId = payload.jobClientId,
+                payloadJson = json.encodeToString(payload),
+                createdAt = System.currentTimeMillis(),
+                sequence = nextSequence
+            )
+        )
+        return id
+    }
+
+    suspend fun updateQueuedAttachLocalSdrfSnapshot(
+        instanceId: String?,
+        localDocumentId: String,
+        tsvSnapshot: String,
+        snapshotVersion: Int
+    ) {
+        val dao = daoFor(instanceId)
+        val op = OutboxOperationType.ATTACH_LOCAL_SDRF_TO_JOB.wireValue
+        for (entry in dao.fetchPending()) {
+            if (entry.operationType != op) continue
+            val raw = entry.payloadJson ?: continue
+            val payload = runCatching { json.decodeFromString<AttachLocalSdrfToJobPayload>(raw) }.getOrNull() ?: continue
+            if (payload.localDocumentId == localDocumentId) {
+                val updated = payload.copy(tsvSnapshot = tsvSnapshot, snapshotVersion = snapshotVersion)
+                dao.updatePayload(entry.id, json.encodeToString(updated))
+            }
+        }
+    }
+
+    suspend fun updateAttachLocalSdrfMetadataTableId(
+        instanceId: String?,
+        entryId: String,
+        metadataTableServerId: Long
+    ) {
+        val dao = daoFor(instanceId)
+        val entry = dao.fetchById(entryId) ?: return
+        val raw = entry.payloadJson ?: return
+        val payload = runCatching { json.decodeFromString<AttachLocalSdrfToJobPayload>(raw) }.getOrNull() ?: return
+        dao.updatePayload(entry.id, json.encodeToString(payload.copy(metadataTableServerId = metadataTableServerId)))
+    }
+
+    suspend fun pendingAttachLocalSdrfPayload(
+        instanceId: String?,
+        localDocumentId: String
+    ): AttachLocalSdrfToJobPayload? {
+        val dao = daoFor(instanceId)
+        val op = OutboxOperationType.ATTACH_LOCAL_SDRF_TO_JOB.wireValue
+        for (entry in dao.fetchPending()) {
+            if (entry.operationType != op) continue
+            val raw = entry.payloadJson ?: continue
+            val payload = runCatching { json.decodeFromString<AttachLocalSdrfToJobPayload>(raw) }.getOrNull() ?: continue
+            if (payload.localDocumentId == localDocumentId) return payload
+        }
+        return null
+    }
+
     suspend fun hasPending(instanceId: String?, relatedClientId: String): Boolean =
         daoFor(instanceId).countPendingFor(relatedClientId) > 0
 
-    suspend fun replayPending(instanceId: String?, replay: suspend (OutboxEntity) -> Unit) {
+    suspend fun replayPending(
+        instanceId: String?,
+        replay: suspend (OutboxEntity) -> Unit
+    ) {
+        replayPending(instanceId, onEntryFailedOrRejected = null, replay = replay)
+    }
+
+    suspend fun replayPending(
+        instanceId: String?,
+        onEntryFailedOrRejected: (suspend (OutboxEntity) -> Unit)? = null,
+        replay: suspend (OutboxEntity) -> Unit
+    ) {
         val dao = daoFor(instanceId)
         for (snapshot in dao.fetchPending()) {
-            val entry = if (snapshot.operationType in METADATA_VALUE_OPERATIONS) {
+            val entry = if (snapshot.operationType in REFRESH_BEFORE_REPLAY_OPERATIONS) {
                 dao.fetchById(snapshot.id) ?: continue
             } else {
                 snapshot
@@ -319,29 +408,60 @@ class OutboxRepository @Inject constructor(
             } catch (e: SyncDependencyException) {
                 if (hasRejectedParent(instanceId, entry)) {
                     dao.markRejected(entry.id, PARENT_REJECTED_REASON)
+                    onEntryFailedOrRejected?.invoke(entry)
                 } else {
                     dao.recordRetry(entry.id, e.message)
                 }
             } catch (e: IOException) {
                 dao.recordRetry(entry.id, e.message)
+            } catch (e: HttpException) {
+                val body = e.response()?.errorBody()?.string().orEmpty()
+                handleHttpError(dao, entry, ApiError.Http(e.code(), body), onEntryFailedOrRejected)
             } catch (e: ApiError.Http) {
-                if (e.isIdempotentRequestInProgress) {
-                    dao.recordRetry(entry.id, STILL_PROCESSING_REASON)
-                } else if (e.status == CONFLICT_HTTP_STATUS &&
-                    (entry.operationType == OutboxOperationType.UPDATE_METADATA_COLUMN_VALUE.wireValue ||
-                        entry.operationType == OutboxOperationType.BULK_UPDATE_METADATA_COLUMN_VALUES.wireValue)
-                ) {
-                    dao.markConflict(entry.id, METADATA_CONFLICT_REASON)
-                } else if (e.status in UNAVAILABLE_HTTP_STATUSES) {
-                    dao.markRejected(entry.id, UNAVAILABLE_REASON)
-                } else if (e.status in PERMANENT_HTTP_STATUSES) {
-                    dao.markRejected(entry.id, e.userFacingMessage)
-                } else {
-                    dao.markFailed(entry.id, e.userFacingMessage)
-                }
+                handleHttpError(dao, entry, e, onEntryFailedOrRejected)
             } catch (e: Exception) {
-                dao.markFailed(entry.id, e.message)
+                if (entry.operationType == OutboxOperationType.ATTACH_LOCAL_SDRF_TO_JOB.wireValue) {
+                    dao.markRejected(entry.id, e.message ?: UNAVAILABLE_REASON)
+                    onEntryFailedOrRejected?.invoke(entry)
+                } else {
+                    dao.markFailed(entry.id, e.message)
+                }
             }
+        }
+    }
+
+    private suspend fun handleHttpError(
+        dao: OutboxDao,
+        entry: OutboxEntity,
+        e: ApiError.Http,
+        onEntryFailedOrRejected: (suspend (OutboxEntity) -> Unit)?
+    ) {
+        if (e.isIdempotentRequestInProgress) {
+            dao.recordRetry(entry.id, STILL_PROCESSING_REASON)
+        } else if (e.status == CONFLICT_HTTP_STATUS &&
+            (entry.operationType == OutboxOperationType.UPDATE_METADATA_COLUMN_VALUE.wireValue ||
+                entry.operationType == OutboxOperationType.BULK_UPDATE_METADATA_COLUMN_VALUES.wireValue)
+        ) {
+            dao.markConflict(entry.id, METADATA_CONFLICT_REASON)
+        } else if (e.status in UNAVAILABLE_HTTP_STATUSES) {
+            val reason = if (entry.operationType == OutboxOperationType.ATTACH_LOCAL_SDRF_TO_JOB.wireValue) {
+                when (e.status) {
+                    403 -> "You do not have permission to modify this job's metadata table."
+                    404, 410 -> "The target job is no longer available on the server."
+                    else -> UNAVAILABLE_REASON
+                }
+            } else {
+                UNAVAILABLE_REASON
+            }
+            dao.markRejected(entry.id, reason)
+            onEntryFailedOrRejected?.invoke(entry)
+        } else if (e.status in PERMANENT_HTTP_STATUSES) {
+            dao.markRejected(entry.id, e.userFacingMessage)
+            onEntryFailedOrRejected?.invoke(entry)
+        } else if (entry.operationType == OutboxOperationType.ATTACH_LOCAL_SDRF_TO_JOB.wireValue) {
+            dao.recordRetry(entry.id, e.userFacingMessage)
+        } else {
+            dao.markFailed(entry.id, e.userFacingMessage)
         }
     }
 
@@ -366,6 +486,9 @@ class OutboxRepository @Inject constructor(
 
     private fun parentClientIds(instanceId: String?, entry: OutboxEntity): List<String> {
         val type = OutboxOperationType.entries.firstOrNull { it.wireValue == entry.operationType } ?: return emptyList()
+        if (type == OutboxOperationType.ATTACH_LOCAL_SDRF_TO_JOB) {
+            return listOf(entry.relatedClientId)
+        }
         val query = when (type) {
             OutboxOperationType.CREATE_SECTION -> "SELECT protocolClientId FROM protocol_sections WHERE clientId = ?"
             OutboxOperationType.CREATE_STEP -> "SELECT sectionClientId FROM protocol_steps WHERE clientId = ?"
@@ -411,6 +534,8 @@ class OutboxRepository @Inject constructor(
             OutboxOperationType.UPDATE_METADATA_COLUMN_VALUE.wireValue,
             OutboxOperationType.BULK_UPDATE_METADATA_COLUMN_VALUES.wireValue
         )
+        val REFRESH_BEFORE_REPLAY_OPERATIONS = METADATA_VALUE_OPERATIONS +
+            OutboxOperationType.ATTACH_LOCAL_SDRF_TO_JOB.wireValue
         val UNAVAILABLE_HTTP_STATUSES = setOf(403, 404, 410)
         val PERMANENT_HTTP_STATUSES = setOf(400, 403, 404, 410, 422)
     }

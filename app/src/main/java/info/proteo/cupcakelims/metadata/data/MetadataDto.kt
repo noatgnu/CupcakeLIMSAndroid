@@ -49,6 +49,31 @@ data class MetadataTableDto(
 )
 
 @Serializable
+data class CreateMetadataTableRequest(
+    val name: String,
+    val sampleCount: Int
+)
+
+@Serializable
+data class ImportSdrfSyncResponse(
+    val message: String? = null,
+    val createdColumns: Int? = null,
+    val createdPools: Int? = null,
+    val sampleRows: Int? = null
+)
+
+@Serializable
+data class AttachLocalSdrfToJobPayload(
+    val localDocumentId: String,
+    val jobClientId: String,
+    val jobName: String,
+    val fileName: String,
+    val tsvSnapshot: String,
+    val snapshotVersion: Int,
+    val metadataTableServerId: Long? = null
+)
+
+@Serializable
 data class ShareTokenResponse(val shareToken: String)
 
 @Serializable

@@ -17,7 +17,9 @@ import info.proteo.cupcakelims.ui.adaptive.TwoPaneListDetail
 fun JobsTwoPane(
     onBack: (() -> Unit)?,
     onCreateJob: () -> Unit,
-    onOpenMetadataEditor: (String) -> Unit = {}
+    onOpenMetadataEditor: (String) -> Unit = {},
+    onOpenLocalSdrf: () -> Unit = {},
+    onOpenPendingLocalSdrfEditor: (String) -> Unit = {}
 ) {
     var selected by rememberSaveable { mutableStateOf<String?>(null) }
 
@@ -28,14 +30,16 @@ fun JobsTwoPane(
             JobListScreen(
                 onBack = onBack,
                 onCreateJob = onCreateJob,
-                onOpenJob = onSelect
+                onOpenJob = onSelect,
+                onOpenLocalSdrf = onOpenLocalSdrf
             )
         },
         detailPane = { clientId ->
             JobDetailScreen(
                 clientId = clientId,
                 onBack = { selected = null },
-                onOpenMetadataEditor = onOpenMetadataEditor
+                onOpenMetadataEditor = onOpenMetadataEditor,
+                onOpenPendingLocalSdrfEditor = onOpenPendingLocalSdrfEditor
             )
         },
         emptyDetailPane = {

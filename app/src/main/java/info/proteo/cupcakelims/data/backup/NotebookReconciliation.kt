@@ -116,6 +116,7 @@ internal object NotebookReconciliation {
         OutboxOperationType.UPDATE_METADATA_COLUMN_VALUE,
         OutboxOperationType.BULK_UPDATE_METADATA_COLUMN_VALUES,
         OutboxOperationType.ADD_METADATA_COLUMN,
+        OutboxOperationType.ATTACH_LOCAL_SDRF_TO_JOB,
         OutboxOperationType.SYNC_TIME_KEEPER_ACTION
     )
 

@@ -7,6 +7,7 @@ import info.proteo.cupcakelims.job.data.JobNotesRepository
 import info.proteo.cupcakelims.job.data.JobRepository
 import info.proteo.cupcakelims.labgroup.data.LabGroupRepository
 import info.proteo.cupcakelims.metadata.data.FavouriteMetadataOptionRepository
+import info.proteo.cupcakelims.metadata.data.LocalSdrfAttachCoordinator
 import info.proteo.cupcakelims.metadata.data.MetadataTableCacheStore
 import info.proteo.cupcakelims.metadata.data.QueuedAddMetadataColumnPayload
 import info.proteo.cupcakelims.metadata.data.QueuedBulkMetadataColumnValuesPayload
@@ -37,14 +38,22 @@ class SyncCoordinator @Inject constructor(
     private val favouriteMetadataOptionRepository: FavouriteMetadataOptionRepository,
     private val sessionNotesRepository: SessionNotesRepository,
     private val jobNotesRepository: JobNotesRepository,
-    private val transcriptionTermRepository: TranscriptionTermRepository
+    private val transcriptionTermRepository: TranscriptionTermRepository,
+    private val localSdrfAttachCoordinator: LocalSdrfAttachCoordinator
 ) {
     private val json = Json { ignoreUnknownKeys = true }
 
     suspend fun syncAll(instanceId: String?, pullAll: Boolean) {
         if (RestoredNotebookSummary.isRestoredKey(instanceId) || TutorialNotebook.isTutorialKey(instanceId)) return
         val remappedColumnIds = mutableMapOf<Long, Long>()
-        outboxRepository.replayPending(instanceId) { entry ->
+        outboxRepository.replayPending(
+            instanceId = instanceId,
+            onEntryFailedOrRejected = { entry ->
+                if (entry.operationType == OutboxOperationType.ATTACH_LOCAL_SDRF_TO_JOB.wireValue) {
+                    localSdrfAttachCoordinator.markDetachedForEntry(entry)
+                }
+            }
+        ) { entry ->
             when (OutboxOperationType.fromWireValue(entry.operationType)) {
                 OutboxOperationType.CREATE_PROJECT ->
                     projectRepository.syncLocallyCreatedProject(instanceId, entry.relatedClientId)
@@ -162,6 +171,8 @@ class SyncCoordinator @Inject constructor(
                         instanceId, payload.columnId, payload.expectedUpdatedAt, newUpdatedAt, entry.id
                     )
                 }
+                OutboxOperationType.ATTACH_LOCAL_SDRF_TO_JOB ->
+                    localSdrfAttachCoordinator.syncQueuedAttach(instanceId, entry)
             }
         }
         if (pullAll) {

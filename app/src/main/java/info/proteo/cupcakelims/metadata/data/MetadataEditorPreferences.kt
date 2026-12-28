@@ -27,4 +27,10 @@ class MetadataEditorPreferences @Inject constructor(
     fun saveWideLayout(layout: MetadataEditorWideLayout) {
         prefs.edit().putString("wide_layout", layout.storageValue).apply()
     }
+
+    fun loadIncludeAnnotationTool(): Boolean = prefs.getBoolean("include_annotation_tool", false)
+
+    fun saveIncludeAnnotationTool(include: Boolean) {
+        prefs.edit().putBoolean("include_annotation_tool", include).apply()
+    }
 }

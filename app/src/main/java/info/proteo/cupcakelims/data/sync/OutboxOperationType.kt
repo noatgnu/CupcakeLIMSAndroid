@@ -32,7 +32,8 @@ enum class OutboxOperationType(val wireValue: String) {
     CREATE_JOB_TEXT_NOTE("createInstrumentJobTextNote"),
     CREATE_JOB_FILE_NOTE("createInstrumentJobFileNote"),
     UPDATE_JOB_NOTE_TRANSCRIPTION("updateInstrumentJobNoteTranscription"),
-    REQUEST_JOB_NOTE_TRANSCRIPTION("requestInstrumentJobNoteTranscription");
+    REQUEST_JOB_NOTE_TRANSCRIPTION("requestInstrumentJobNoteTranscription"),
+    ATTACH_LOCAL_SDRF_TO_JOB("attachLocalSdrfToJob");
 
     companion object {
         fun fromWireValue(value: String): OutboxOperationType =

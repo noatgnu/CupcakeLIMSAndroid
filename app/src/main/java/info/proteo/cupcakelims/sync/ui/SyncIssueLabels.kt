@@ -36,6 +36,7 @@ internal fun operationLabel(operationType: String): String =
         OutboxOperationType.CREATE_JOB_FILE_NOTE -> "Upload job note file"
         OutboxOperationType.UPDATE_JOB_NOTE_TRANSCRIPTION -> "Save job note transcript"
         OutboxOperationType.REQUEST_JOB_NOTE_TRANSCRIPTION -> "Request job note transcription"
+        OutboxOperationType.ATTACH_LOCAL_SDRF_TO_JOB -> "Attach SDRF to job"
         null -> "Pending change"
     }
 

@@ -55,6 +55,7 @@ fun InstanceListScreen(
     onAddInstance: () -> Unit,
     onNeedsLogin: (String) -> Unit,
     onSignedIn: () -> Unit,
+    onOpenLocalSdrf: () -> Unit = {},
     onOpenTutorials: () -> Unit = {},
     viewModel: InstanceListViewModel = hiltViewModel(),
     backupViewModel: BackupSettingsViewModel = hiltViewModel()
@@ -106,6 +107,7 @@ fun InstanceListScreen(
                         isWide = isWide,
                         onAddInstance = onAddInstance,
                         onContinueOffline = { viewModel.continueOffline(onSignedIn) },
+                        onOpenLocalSdrf = onOpenLocalSdrf,
                         onRestoreBackup = {
                             backupViewModel.resetRestoreState()
                             showRestoreDialog = true
@@ -157,6 +159,7 @@ fun InstanceListScreen(
                         isWide = isWide,
                         onAddInstance = onAddInstance,
                         onContinueOffline = { viewModel.continueOffline(onSignedIn) },
+                        onOpenLocalSdrf = onOpenLocalSdrf,
                         onRestoreBackup = {
                             backupViewModel.resetRestoreState()
                             showRestoreDialog = true
@@ -233,28 +236,45 @@ private fun StartActions(
     isWide: Boolean,
     onAddInstance: () -> Unit,
     onContinueOffline: () -> Unit,
+    onOpenLocalSdrf: () -> Unit,
     onRestoreBackup: () -> Unit,
     onOpenTutorials: () -> Unit
 ) {
     if (isWide) {
-        Row(
+        Column(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Button(onClick = onAddInstance, modifier = Modifier.weight(1f)) {
-                Text("Add Instance")
-            }
-            OutlinedButton(onClick = onContinueOffline, modifier = Modifier.weight(1f)) {
-                Text("Continue Offline")
-            }
-            OutlinedButton(onClick = onRestoreBackup, modifier = Modifier.weight(1f)) {
-                Text("Restore Backup")
-            }
-            OutlinedButton(
-                onClick = onOpenTutorials,
-                modifier = Modifier.weight(1f).testTag("loginTutorialButton")
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                Text("Tutorial")
+                Button(onClick = onAddInstance, modifier = Modifier.weight(1f)) {
+                    Text("Add Instance")
+                }
+                OutlinedButton(onClick = onContinueOffline, modifier = Modifier.weight(1f)) {
+                    Text("Continue Offline")
+                }
+                OutlinedButton(
+                    onClick = onOpenLocalSdrf,
+                    modifier = Modifier.weight(1f).testTag("openLocalSdrfEditorButton")
+                ) {
+                    Text("SDRF Editor")
+                }
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                OutlinedButton(onClick = onRestoreBackup, modifier = Modifier.weight(1f)) {
+                    Text("Restore Backup")
+                }
+                OutlinedButton(
+                    onClick = onOpenTutorials,
+                    modifier = Modifier.weight(1f).testTag("loginTutorialButton")
+                ) {
+                    Text("Tutorial")
+                }
             }
         }
     } else {
@@ -267,6 +287,12 @@ private fun StartActions(
             }
             OutlinedButton(onClick = onContinueOffline, modifier = Modifier.fillMaxWidth()) {
                 Text("Continue Offline")
+            }
+            OutlinedButton(
+                onClick = onOpenLocalSdrf,
+                modifier = Modifier.fillMaxWidth().testTag("openLocalSdrfEditorButton")
+            ) {
+                Text("SDRF Metadata Editor")
             }
             OutlinedButton(onClick = onRestoreBackup, modifier = Modifier.fillMaxWidth()) {
                 Text("Restore from Backup")

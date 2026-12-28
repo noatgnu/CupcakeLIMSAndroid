@@ -120,7 +120,7 @@ fun SyncIssuesScreen(
                                             modifier = Modifier.testTag("useServerConflict_${entry.id}")
                                         ) { Text("Use Server", color = MaterialTheme.colorScheme.error) }
                                     }
-                                } else if (rejected) {
+                                } else if (rejected || entry.status == "failed") {
                                     Row {
                                         TextButton(
                                             onClick = { viewModel.retry(entry) },

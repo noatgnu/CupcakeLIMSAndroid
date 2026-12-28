@@ -394,6 +394,7 @@ fun MetadataTableEditorScreen(
                                         leadingIcon = { Icon(Icons.Outlined.Download, contentDescription = null) },
                                         onClick = { toolsMenuOpen = false; viewModel.exportAsSdrf() }
                                     )
+                                    AnnotationToolMenuItem(viewModel.includeAnnotationTool, viewModel::updateIncludeAnnotationTool)
                                 }
                             }
                         } else {
@@ -427,6 +428,7 @@ fun MetadataTableEditorScreen(
                                         enabled = !viewModel.isExporting,
                                         onClick = { exportMenuOpen = false; viewModel.exportAsSdrf() }
                                     )
+                                    AnnotationToolMenuItem(viewModel.includeAnnotationTool, viewModel::updateIncludeAnnotationTool)
                                 }
                             }
                         }

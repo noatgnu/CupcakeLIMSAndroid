@@ -31,6 +31,19 @@ interface JobApi {
         @Body body: JsonObject
     ): JobDto
 
+    @GET("instrument-jobs/{id}/")
+    suspend fun getJob(
+        @Header("Authorization") authorization: String,
+        @Path("id") id: Long
+    ): JobDto
+
+    @PATCH("instrument-jobs/{id}/")
+    suspend fun attachMetadataTable(
+        @Header("Authorization") authorization: String,
+        @Path("id") id: Long,
+        @Body body: JsonObject
+    ): JobDto
+
     @GET("instrument-jobs/")
     suspend fun listJobs(
         @Header("Authorization") authorization: String

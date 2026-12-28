@@ -19,6 +19,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.Assignment
 import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Scaffold
@@ -33,6 +34,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import info.proteo.cupcakelims.ui.search.ListSearchField
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import info.proteo.cupcakelims.job.data.JobEntity
@@ -45,6 +47,7 @@ fun JobListScreen(
     onBack: (() -> Unit)?,
     onCreateJob: () -> Unit,
     onOpenJob: (String) -> Unit,
+    onOpenLocalSdrf: () -> Unit = {},
     viewModel: JobListViewModel = hiltViewModel()
 ) {
     val jobs by viewModel.jobs.collectAsState()
@@ -65,6 +68,12 @@ fun JobListScreen(
                     }
                 },
                 actions = {
+                    IconButton(
+                        onClick = onOpenLocalSdrf,
+                        modifier = Modifier.testTag("localSdrfFilesButton")
+                    ) {
+                        Icon(Icons.Outlined.Description, contentDescription = "Local SDRF files")
+                    }
                     IconButton(
                         onClick = onCreateJob,
                         modifier = Modifier.tutorialAnchor("jobs.newJob")

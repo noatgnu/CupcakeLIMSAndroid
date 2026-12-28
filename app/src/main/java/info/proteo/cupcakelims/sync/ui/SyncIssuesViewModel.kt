@@ -7,9 +7,11 @@ import info.proteo.cupcakelims.auth.data.InstanceRepository
 import info.proteo.cupcakelims.core.storage.ActiveContext
 import info.proteo.cupcakelims.core.storage.instanceIdOrNull
 import info.proteo.cupcakelims.data.sync.OutboxEntity
+import info.proteo.cupcakelims.data.sync.OutboxOperationType
 import info.proteo.cupcakelims.data.sync.OutboxRepository
 import info.proteo.cupcakelims.data.sync.SyncTrigger
 import info.proteo.cupcakelims.job.data.JobRepository
+import info.proteo.cupcakelims.metadata.data.LocalSdrfAttachCoordinator
 import info.proteo.cupcakelims.metadata.data.MetadataTableCacheStore
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.SharingStarted
@@ -27,7 +29,8 @@ class SyncIssuesViewModel @Inject constructor(
     private val outboxRepository: OutboxRepository,
     private val syncTrigger: SyncTrigger,
     private val jobRepository: JobRepository,
-    private val metadataTableCacheStore: MetadataTableCacheStore
+    private val metadataTableCacheStore: MetadataTableCacheStore,
+    private val localSdrfAttachCoordinator: LocalSdrfAttachCoordinator
 ) : ViewModel() {
 
     private val activeContext = instanceRepository.activeContext
@@ -40,6 +43,12 @@ class SyncIssuesViewModel @Inject constructor(
     fun retryNow() {
         viewModelScope.launch {
             val instanceId = activeContext.first().instanceIdOrNull()
+            entries.value
+                .filter {
+                    it.operationType == OutboxOperationType.ATTACH_LOCAL_SDRF_TO_JOB.wireValue &&
+                        (it.status == "rejected" || it.status == "failed")
+                }
+                .forEach { localSdrfAttachCoordinator.markWaitingForEntry(it) }
             outboxRepository.requeueFailed(instanceId)
             outboxRepository.retryAllRejected(instanceId)
             syncTrigger.enqueue(pullAll = false)
@@ -48,13 +57,24 @@ class SyncIssuesViewModel @Inject constructor(
 
     fun retry(entry: OutboxEntity) {
         viewModelScope.launch {
-            outboxRepository.retryRejected(activeContext.first().instanceIdOrNull(), entry.id)
+            val instanceId = activeContext.first().instanceIdOrNull()
+            if (entry.operationType == OutboxOperationType.ATTACH_LOCAL_SDRF_TO_JOB.wireValue) {
+                localSdrfAttachCoordinator.markWaitingForEntry(entry)
+            }
+            if (entry.status == "failed") {
+                outboxRepository.requeueFailed(instanceId)
+            } else {
+                outboxRepository.retryRejected(instanceId, entry.id)
+            }
             syncTrigger.enqueue(pullAll = false)
         }
     }
 
     fun discard(entry: OutboxEntity) {
         viewModelScope.launch {
+            if (entry.operationType == OutboxOperationType.ATTACH_LOCAL_SDRF_TO_JOB.wireValue) {
+                localSdrfAttachCoordinator.markDetachedForEntry(entry)
+            }
             outboxRepository.discard(activeContext.first().instanceIdOrNull(), entry.id)
         }
     }

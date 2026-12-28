@@ -72,9 +72,16 @@ class AsyncTaskRepository @Inject constructor(
         metadataTableId: Long,
         metadataColumnIds: List<Long>,
         sampleNumber: Int,
-        includePools: Boolean
+        includePools: Boolean,
+        annotationTool: String? = null
     ): Result<TaskCreateResponseDto> = withApi(instanceId) { api, auth ->
-        api.queueSdrfExport(auth, MetadataExportRequestDto(metadataTableId, metadataColumnIds, sampleNumber, includePools))
+        api.queueSdrfExport(
+            auth,
+            MetadataExportRequestDto(
+                metadataTableId, metadataColumnIds, sampleNumber, includePools,
+                includeAnnotationTool = annotationTool != null, annotationTool = annotationTool
+            )
+        )
     }
 
     suspend fun downloadResult(instanceId: String?, taskId: String, targetDir: File): Result<File> {

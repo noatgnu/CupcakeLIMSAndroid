@@ -37,6 +37,7 @@ import info.proteo.cupcakelims.metadata.data.MetadataEditableModifier
 import info.proteo.cupcakelims.metadata.data.MetadataEditorColumnRules
 import info.proteo.cupcakelims.metadata.data.MetadataEditorEngine
 import info.proteo.cupcakelims.metadata.data.MetadataEditorPreferences
+import info.proteo.cupcakelims.metadata.data.SdrfAnnotationTool
 import info.proteo.cupcakelims.metadata.data.MetadataEditorWideLayout
 import info.proteo.cupcakelims.metadata.data.MetadataFillSeriesConfig
 import info.proteo.cupcakelims.metadata.data.MetadataOntologySuggester
@@ -144,6 +145,14 @@ class MetadataTableEditorViewModel @AssistedInject constructor(
             OutboxColumnSyncStatus(pendingByColumnId = pending, conflictColumnIds = conflict)
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), OutboxColumnSyncStatus())
+
+    var includeAnnotationTool by mutableStateOf(editorPreferences.loadIncludeAnnotationTool())
+        private set
+
+    fun updateIncludeAnnotationTool(include: Boolean) {
+        includeAnnotationTool = include
+        editorPreferences.saveIncludeAnnotationTool(include)
+    }
 
     var wideLayout by mutableStateOf(editorPreferences.loadWideLayout())
         private set
@@ -709,7 +718,10 @@ class MetadataTableEditorViewModel @AssistedInject constructor(
             val result = if (isExcel) {
                 asyncTaskRepository.queueExcelExport(instanceId, tableId, columnIds, metadataTableSampleCount, includePools)
             } else {
-                asyncTaskRepository.queueSdrfExport(instanceId, tableId, columnIds, metadataTableSampleCount, includePools)
+                asyncTaskRepository.queueSdrfExport(
+                    instanceId, tableId, columnIds, metadataTableSampleCount, includePools,
+                    annotationTool = if (includeAnnotationTool) SdrfAnnotationTool.current else null
+                )
             }
             exportMessage = result.fold(
                 onSuccess = { response -> "Export queued (task ${response.taskId}). Check Async Tasks for progress and download." },

@@ -45,6 +45,8 @@ import info.proteo.cupcakelims.protocol.ui.ImportProtocolScreen
 import info.proteo.cupcakelims.settings.ui.MetadataSettingsScreen
 import info.proteo.cupcakelims.settings.ui.OpenSourceLicensesScreen
 import info.proteo.cupcakelims.metadata.ui.FavouritesManagementScreen
+import info.proteo.cupcakelims.metadata.ui.LocalSdrfBrowserScreen
+import info.proteo.cupcakelims.metadata.ui.LocalSdrfEditorScreen
 import info.proteo.cupcakelims.metadata.ui.MetadataTableEditorScreen
 import info.proteo.cupcakelims.ontology.ui.OfflineOntologyDataScreen
 import info.proteo.cupcakelims.ontology.ui.OfflineOntologyDataViewModel
@@ -123,6 +125,7 @@ fun CupcakeNavHost(
                 onAddInstance = { navController.navigate(AddInstanceRoute) },
                 onNeedsLogin = { instanceId -> navController.navigate(LoginRoute(instanceId)) },
                 onSignedIn = { navController.navigateAndClear(HomeRoute) },
+                onOpenLocalSdrf = { navController.navigate(LocalSdrfBrowserRoute) },
                 onOpenTutorials = { navController.navigate(TutorialsRoute) }
             )
         }
@@ -176,6 +179,10 @@ fun CupcakeNavHost(
                 onOpenBenchMode = { clientId -> navController.navigate(BenchModeRoute(clientId)) },
                 onCreateJob = { navController.navigate(CreateJobRoute) },
                 onOpenMetadataEditor = { clientId -> navController.navigate(MetadataTableEditorRoute(clientId)) },
+                onOpenLocalSdrf = { navController.navigate(LocalSdrfBrowserRoute) },
+                onOpenPendingLocalSdrfEditor = { docId ->
+                    navController.navigate(LocalSdrfEditorRoute(docId, isPendingJobTable = true))
+                },
                 onOpenStorageLocation = { serverId -> navController.navigate(StorageLocationRoute(serverId)) },
                 onCreateStorageLocation = { parentServerId ->
                     navController.navigate(CreateStorageLocationRoute(parentServerId))
@@ -334,7 +341,8 @@ fun CupcakeNavHost(
             JobListScreen(
                 onBack = { navController.popBackStack() },
                 onCreateJob = { navController.navigate(CreateJobRoute) },
-                onOpenJob = { clientId -> navController.navigate(JobDetailRoute(clientId)) }
+                onOpenJob = { clientId -> navController.navigate(JobDetailRoute(clientId)) },
+                onOpenLocalSdrf = { navController.navigate(LocalSdrfBrowserRoute) }
             )
         }
 
@@ -350,7 +358,26 @@ fun CupcakeNavHost(
             JobDetailScreen(
                 clientId = route.clientId,
                 onBack = { navController.popBackStack() },
-                onOpenMetadataEditor = { jobClientId -> navController.navigate(MetadataTableEditorRoute(jobClientId)) }
+                onOpenMetadataEditor = { jobClientId -> navController.navigate(MetadataTableEditorRoute(jobClientId)) },
+                onOpenPendingLocalSdrfEditor = { docId ->
+                    navController.navigate(LocalSdrfEditorRoute(docId, isPendingJobTable = true))
+                }
+            )
+        }
+
+        composable<LocalSdrfBrowserRoute> {
+            LocalSdrfBrowserScreen(
+                onBack = { navController.popBackStack() },
+                onOpenDocument = { docId -> navController.navigate(LocalSdrfEditorRoute(docId)) }
+            )
+        }
+
+        composable<LocalSdrfEditorRoute> { backStackEntry ->
+            val route = backStackEntry.toRoute<LocalSdrfEditorRoute>()
+            LocalSdrfEditorScreen(
+                documentId = route.documentId,
+                isPendingJobTable = route.isPendingJobTable,
+                onBack = { navController.popBackStack() }
             )
         }
 

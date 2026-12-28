@@ -47,6 +47,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import info.proteo.cupcakelims.labgroup.data.LabGroupEntity
+import info.proteo.cupcakelims.metadata.data.LocalSdrfDocument
 import info.proteo.cupcakelims.metadata.data.MetadataTableSummary
 import info.proteo.cupcakelims.metadata.data.MetadataTableTemplateDto
 import info.proteo.cupcakelims.project.ui.ProjectClientPicker
@@ -61,6 +62,7 @@ fun JobDetailScreen(
     clientId: String,
     onBack: () -> Unit,
     onOpenMetadataEditor: (String) -> Unit = {},
+    onOpenPendingLocalSdrfEditor: (String) -> Unit = {},
     viewModel: JobDetailViewModel = hiltViewModel<JobDetailViewModel, JobDetailViewModel.Factory>(
         key = clientId,
         creationCallback = { factory -> factory.create(clientId) }
@@ -69,6 +71,7 @@ fun JobDetailScreen(
     val job by viewModel.job.collectAsState()
     val assignableLabGroups by viewModel.assignableLabGroups.collectAsState()
     val metadataSummary by viewModel.metadataSummary.collectAsState()
+    val pendingLocalSdrf by viewModel.pendingLocalSdrf.collectAsState()
     TutorialScreenEffect("jobDetail:${clientId.lowercase()}")
 
     Scaffold(
@@ -215,7 +218,7 @@ fun JobDetailScreen(
                         }
                         HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
 
-                        if (current.metadataTableId == null) {
+                        if (current.metadataTableId == null && pendingLocalSdrf == null) {
                             Text("Metadata Table", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(bottom = 8.dp))
                             Button(
                                 onClick = viewModel::openCreateTableDialog
@@ -227,7 +230,14 @@ fun JobDetailScreen(
                     }
                 }
 
-                if (current.metadataTableId != null) {
+                val pendingDoc = pendingLocalSdrf
+                if (pendingDoc != null) {
+                    PendingLocalSdrfSummaryCard(
+                        document = pendingDoc,
+                        onOpenEditor = { onOpenPendingLocalSdrfEditor(pendingDoc.id) }
+                    )
+                    HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
+                } else if (current.metadataTableId != null) {
                     val summary = metadataSummary ?: MetadataTableSummary(
                         tableName = current.metadataTableName?.takeIf { it.isNotBlank() } ?: "Metadata Table",
                         sampleCount = 0,
@@ -446,6 +456,40 @@ private fun MetadataTableSummaryCard(
                     .testTag("openMetadataEditorButton")
             ) {
                 Text("Open Editor")
+            }
+        }
+    }
+}
+
+@Composable
+private fun PendingLocalSdrfSummaryCard(
+    document: LocalSdrfDocument,
+    onOpenEditor: () -> Unit
+) {
+    OutlinedCard(modifier = Modifier.fillMaxWidth().testTag("pendingLocalSdrfSummaryCard")) {
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Text("Metadata Table", style = MaterialTheme.typography.titleMedium)
+            SummaryMetricRow("Name", document.name, "metadataSummaryTableName")
+            SummaryMetricRow("Status", "Waiting to attach", "pendingLocalSdrfStatusLabel", highlight = true)
+            SummaryMetricRow("Samples", document.sampleCount.toString(), "metadataSummarySamples")
+            SummaryMetricRow("Columns", document.columns.size.toString(), "metadataSummaryColumns")
+            SummaryMetricRow(
+                "Required Empty Cells",
+                document.requiredEmptyCellCount.toString(),
+                "metadataSummaryRequiredEmpty",
+                highlight = document.requiredEmptyCellCount > 0
+            )
+            Button(
+                onClick = onOpenEditor,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 6.dp)
+                    .testTag("openPendingLocalSdrfEditorButton")
+            ) {
+                Text("Open Pending SDRF Editor")
             }
         }
     }

@@ -18,6 +18,9 @@ import info.proteo.cupcakelims.job.data.JobRepository
 import info.proteo.cupcakelims.labgroup.data.LabGroupEntity
 import info.proteo.cupcakelims.labgroup.data.LabGroupRepository
 import info.proteo.cupcakelims.labgroup.data.MemberDto
+import info.proteo.cupcakelims.metadata.data.LocalSdrfAttachmentState
+import info.proteo.cupcakelims.metadata.data.LocalSdrfDocument
+import info.proteo.cupcakelims.metadata.data.LocalSdrfDocumentStore
 import info.proteo.cupcakelims.metadata.data.MetadataTableSummary
 import info.proteo.cupcakelims.metadata.data.MetadataTableTemplateDto
 import info.proteo.cupcakelims.metadata.data.computeMetadataTableSummary
@@ -41,7 +44,8 @@ class JobDetailViewModel @AssistedInject constructor(
     instanceRepository: InstanceRepository,
     private val jobRepository: JobRepository,
     projectRepository: ProjectRepository,
-    private val labGroupRepository: LabGroupRepository
+    private val labGroupRepository: LabGroupRepository,
+    localSdrfDocumentStore: LocalSdrfDocumentStore
 ) : ViewModel() {
 
     @AssistedFactory
@@ -55,6 +59,15 @@ class JobDetailViewModel @AssistedInject constructor(
     val job: StateFlow<JobEntity?> = activeContext
         .flatMapLatest { ctx -> jobRepository.observeJob(ctx.instanceIdOrNull(), clientId) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
+    val pendingLocalSdrf: StateFlow<LocalSdrfDocument?> = localSdrfDocumentStore.documents
+        .map { docs ->
+            docs.firstOrNull { doc ->
+                val state = doc.attachmentState
+                state is LocalSdrfAttachmentState.WaitingToAttach && state.jobClientId == clientId
+            }
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), localSdrfDocumentStore.pendingDocumentForJob(clientId))
 
     val availableProjects = activeContext
         .flatMapLatest { projectRepository.observeProjects(it.instanceIdOrNull()) }

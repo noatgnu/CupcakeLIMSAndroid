@@ -311,7 +311,8 @@ class TutorialNotebookTest {
                 favouriteMetadataOptionRepository = mockk(relaxed = true),
                 sessionNotesRepository = mockk(relaxed = true),
                 transcriptionTermRepository = mockk(relaxed = true),
-                jobNotesRepository = mockk(relaxed = true)
+                jobNotesRepository = mockk(relaxed = true),
+                localSdrfAttachCoordinator = mockk(relaxed = true)
             )
             coordinator.syncAll(TutorialNotebook.STORAGE_KEY, pullAll = true)
 

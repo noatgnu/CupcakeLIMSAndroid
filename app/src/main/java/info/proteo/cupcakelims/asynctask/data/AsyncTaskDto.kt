@@ -36,7 +36,9 @@ data class MetadataExportRequestDto(
     val metadataTableId: Long,
     val metadataColumnIds: List<Long>,
     val sampleNumber: Int,
-    val includePools: Boolean = false
+    val includePools: Boolean = false,
+    val includeAnnotationTool: Boolean = false,
+    val annotationTool: String? = null
 )
 
 @Serializable
