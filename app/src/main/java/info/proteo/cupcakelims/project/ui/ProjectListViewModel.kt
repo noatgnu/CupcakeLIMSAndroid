@@ -29,7 +29,7 @@ class ProjectListViewModel @Inject constructor(
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), instanceRepository.currentContext())
 
     val projects: StateFlow<List<ProjectEntity>> = activeContext
-        .flatMapLatest { ctx -> projectRepository.observeProjects(ctx.instanceIdOrNull()) }
+        .flatMapLatest { ctx -> projectRepository.observeAvailableProjects(ctx.instanceIdOrNull()) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     val isSignedIn: StateFlow<Boolean> = activeContext

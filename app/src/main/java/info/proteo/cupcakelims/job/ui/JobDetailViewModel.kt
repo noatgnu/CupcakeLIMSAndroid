@@ -24,6 +24,7 @@ import info.proteo.cupcakelims.metadata.data.LocalSdrfDocumentStore
 import info.proteo.cupcakelims.metadata.data.MetadataTableSummary
 import info.proteo.cupcakelims.metadata.data.MetadataTableTemplateDto
 import info.proteo.cupcakelims.metadata.data.computeMetadataTableSummary
+import info.proteo.cupcakelims.project.data.ProjectEntity
 import info.proteo.cupcakelims.project.data.ProjectRepository
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
@@ -70,17 +71,27 @@ class JobDetailViewModel @AssistedInject constructor(
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), localSdrfDocumentStore.pendingDocumentForJob(clientId))
 
     val availableProjects = activeContext
-        .flatMapLatest { projectRepository.observeProjects(it.instanceIdOrNull()) }
+        .flatMapLatest { projectRepository.observeAvailableProjects(it.instanceIdOrNull()) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
-    val isProjectMissing: StateFlow<Boolean> = combine(
+    private val linkedProjectState: StateFlow<Pair<Boolean, ProjectEntity?>> = combine(
         activeContext.flatMapLatest { jobRepository.observeJob(it.instanceIdOrNull(), clientId) },
         activeContext.flatMapLatest { projectRepository.observeProjects(it.instanceIdOrNull()) }
     ) { current, projects ->
-        current?.projectClientId?.let { id -> projects.none { it.clientId == id } }
-            ?: current?.projectId?.let { id -> projects.none { it.serverId == id } }
-            ?: false
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
+        val linked = current?.projectClientId?.let { id -> projects.firstOrNull { it.clientId == id } }
+            ?: current?.projectId?.let { id -> projects.firstOrNull { it.serverId == id } }
+        val hasLink = current?.projectClientId != null || current?.projectId != null
+        val missing = hasLink && (linked == null || linked.missingSince != null)
+        missing to linked
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false to null)
+
+    val isProjectMissing: StateFlow<Boolean> = linkedProjectState
+        .map { it.first }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
+
+    val missingProjectName: StateFlow<String?> = linkedProjectState
+        .map { (missing, project) -> if (missing) project?.projectName else null }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
     val metadataSummary: StateFlow<MetadataTableSummary?> = combine(activeContext, job) { ctx, current ->
         ctx.instanceIdOrNull() to current

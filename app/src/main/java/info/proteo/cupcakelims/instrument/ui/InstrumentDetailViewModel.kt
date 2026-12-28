@@ -15,6 +15,9 @@ import info.proteo.cupcakelims.core.network.userFacingMessage
 import info.proteo.cupcakelims.core.storage.ActiveContext
 import info.proteo.cupcakelims.core.storage.OntologyPreferencesStore
 import info.proteo.cupcakelims.core.storage.instanceIdOrNull
+import info.proteo.cupcakelims.data.backup.BackupReplayRepository
+import info.proteo.cupcakelims.data.backup.DeletedResourceDto
+import info.proteo.cupcakelims.data.backup.DeletedResourceQuery
 import info.proteo.cupcakelims.instrument.data.BookingEntity
 import info.proteo.cupcakelims.instrument.data.InstrumentEntity
 import info.proteo.cupcakelims.instrument.data.InstrumentRepository
@@ -22,18 +25,19 @@ import info.proteo.cupcakelims.instrument.data.MaintenanceLogDto
 import info.proteo.cupcakelims.metadata.data.COLUMN_TEMPLATE_MIN_QUERY_LENGTH
 import info.proteo.cupcakelims.metadata.data.ColumnTemplateChoice
 import info.proteo.cupcakelims.metadata.data.GroupedColumnTemplateDto
+import info.proteo.cupcakelims.metadata.data.METADATA_COLUMN_TYPE_OPTIONS
 import info.proteo.cupcakelims.metadata.data.MetadataColumnDto
 import info.proteo.cupcakelims.metadata.data.MetadataColumnRepository
 import info.proteo.cupcakelims.metadata.data.MetadataColumnTemplateDto
 import info.proteo.cupcakelims.metadata.data.MetadataOntologySuggester
 import info.proteo.cupcakelims.metadata.data.MetadataValueSuggestion
-import info.proteo.cupcakelims.metadata.data.METADATA_COLUMN_TYPE_OPTIONS
 import info.proteo.cupcakelims.metadata.data.resolveColumnTemplateChoice
 import info.proteo.cupcakelims.metadata.ui.AddFieldMode
 import info.proteo.cupcakelims.ontology.data.ColumnTemplateStore
 import info.proteo.cupcakelims.ontology.data.OntologyMatchType
 import info.proteo.cupcakelims.storage.data.CupcakeNFCController
 import info.proteo.cupcakelims.storage.data.CupcakeScanPayloadParser
+import javax.inject.Inject
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -43,7 +47,6 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
-import javax.inject.Inject
 
 val MAINTENANCE_TYPE_OPTIONS = listOf("routine", "emergency", "other")
 val MAINTENANCE_STATUS_OPTIONS = listOf("pending", "in_progress", "completed", "requested", "cancelled")
@@ -58,8 +61,14 @@ class InstrumentDetailViewModel @AssistedInject constructor(
     private val metadataOntologySuggester: MetadataOntologySuggester,
     private val ontologyPreferencesStore: OntologyPreferencesStore,
     private val columnTemplateStore: ColumnTemplateStore,
-    val nfcController: CupcakeNFCController
+    val nfcController: CupcakeNFCController,
+    private val backupReplayRepository: BackupReplayRepository
 ) : ViewModel() {
+
+    suspend fun lookupDeletion(): List<DeletedResourceDto> {
+        val current = instrument.value ?: return emptyList()
+        return backupReplayRepository.lookupDeletedResources(listOf(DeletedResourceQuery("instrument", current.serverId)))
+    }
 
     @AssistedFactory
     interface Factory {

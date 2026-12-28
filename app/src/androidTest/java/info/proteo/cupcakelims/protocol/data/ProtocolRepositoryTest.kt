@@ -18,8 +18,10 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonNamingStrategy
 import okhttp3.OkHttpClient
+import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
+import okhttp3.mockwebserver.RecordedRequest
 import okhttp3.mockwebserver.SocketPolicy
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -196,5 +198,34 @@ class ProtocolRepositoryTest {
 
         assertTrue(result.isFailure)
         assertEquals(0, db.outboxDao().fetchPending().size)
+    }
+
+    @Test
+    fun refetchFlagsADeletedProtocolAndKeepsItsSections() = runTest {
+        every { secureTokenStore.deviceToken(instanceId) } returns "fake-device-token"
+        db.protocolDao().upsert(ProtocolEntity(clientId = "deleted", serverId = 42L, protocolTitle = "Rab10 starter culture", enabled = true, createdAt = 1L, updatedAt = 1L))
+        db.protocolSectionDao().upsert(ProtocolSectionEntity(clientId = "section", serverId = 7L, protocolClientId = "deleted", sectionDescription = "Setup"))
+        db.protocolDao().upsert(ProtocolEntity(clientId = "draft", protocolTitle = "Offline draft", createdAt = 1L, updatedAt = 1L))
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                val path = request.path.orEmpty()
+                val response = MockResponse().setHeader("Content-Type", "application/json")
+                return when {
+                    path.startsWith("/protocols/42/") -> response.setResponseCode(404).setBody("""{"detail": "Not found."}""")
+                    path.startsWith("/protocols/") -> response.setResponseCode(200)
+                        .setBody("""{"count": 0, "next": null, "previous": null, "results": []}""")
+                    else -> response.setResponseCode(500).setBody("{}")
+                }
+            }
+        }
+
+        repository.refetchAll(instanceId)
+
+        val deleted = db.protocolDao().getByClientId("deleted")
+        assertNotNull(deleted?.missingSince)
+        assertEquals("Rab10 starter culture", deleted?.protocolTitle)
+        assertNotNull(db.protocolSectionDao().getByClientId("section"))
+        assertNull(db.protocolDao().getByClientId("draft")?.missingSince)
+        assertEquals(listOf("draft"), db.protocolDao().observeAvailable().first().map { it.clientId })
     }
 }

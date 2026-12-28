@@ -28,7 +28,7 @@ class CreateJobViewModel @Inject constructor(
     projectRepository: ProjectRepository
 ) : ViewModel() {
     val availableProjects = instanceRepository.activeContext
-        .flatMapLatest { projectRepository.observeProjects(it.instanceIdOrNull()) }
+        .flatMapLatest { projectRepository.observeAvailableProjects(it.instanceIdOrNull()) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
 

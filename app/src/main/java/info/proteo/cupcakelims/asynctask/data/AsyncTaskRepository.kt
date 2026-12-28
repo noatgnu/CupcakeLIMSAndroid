@@ -9,8 +9,11 @@ import info.proteo.cupcakelims.core.storage.SecureTokenStore
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.MultipartBody
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
 import java.io.File
 import java.io.IOException
 import javax.inject.Inject
@@ -81,6 +84,28 @@ class AsyncTaskRepository @Inject constructor(
                 metadataTableId, metadataColumnIds, sampleNumber, includePools,
                 includeAnnotationTool = annotationTool != null, annotationTool = annotationTool
             )
+        )
+    }
+
+    suspend fun queueSdrfImport(
+        instanceId: String?,
+        metadataTableId: Long,
+        fileName: String,
+        fileBytes: ByteArray,
+        replaceExisting: Boolean,
+        importType: String
+    ): Result<TaskCreateResponseDto> = withApi(instanceId) { api, auth ->
+        val textPlain = "text/plain".toMediaType()
+        api.queueSdrfImport(
+            auth,
+            MultipartBody.Part.createFormData(
+                "file", fileName, fileBytes.toRequestBody("text/tab-separated-values".toMediaType())
+            ),
+            metadataTableId.toString().toRequestBody(textPlain),
+            replaceExisting.toString().toRequestBody(textPlain),
+            importType.toRequestBody(textPlain),
+            "true".toRequestBody(textPlain),
+            "false".toRequestBody(textPlain)
         )
     }
 

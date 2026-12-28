@@ -20,6 +20,12 @@ interface ProjectApi {
         @Header("Authorization") authorization: String
     ): PaginatedResponse<ProjectDto>
 
+    @GET("projects/{id}/")
+    suspend fun getProject(
+        @Header("Authorization") authorization: String,
+        @Path("id") id: Long
+    ): ProjectDto
+
     @POST("projects/")
     suspend fun createProject(
         @Header("Authorization") authorization: String,

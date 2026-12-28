@@ -1,7 +1,5 @@
 package info.proteo.cupcakelims.storage.data
 
-import info.proteo.cupcakelims.data.backup.RestoredNotebookSummary
-import info.proteo.cupcakelims.data.backup.TutorialNotebook
 import info.proteo.cupcakelims.access.data.UserDto
 import info.proteo.cupcakelims.core.network.ApiClientProvider
 import info.proteo.cupcakelims.core.network.ApiError
@@ -9,7 +7,10 @@ import info.proteo.cupcakelims.core.network.AuthHeaders
 import info.proteo.cupcakelims.core.network.safeApiCall
 import info.proteo.cupcakelims.core.storage.KnownInstanceStore
 import info.proteo.cupcakelims.core.storage.SecureTokenStore
+import info.proteo.cupcakelims.data.backup.RestoredNotebookSummary
+import info.proteo.cupcakelims.data.backup.TutorialNotebook
 import info.proteo.cupcakelims.data.db.CupcakeDatabaseProvider
+import info.proteo.cupcakelims.data.sync.MissingRecordCheck
 import info.proteo.cupcakelims.data.sync.OutboxOperationType
 import info.proteo.cupcakelims.data.sync.OutboxRepository
 import info.proteo.cupcakelims.data.sync.SyncDependencyException
@@ -20,6 +21,10 @@ import info.proteo.cupcakelims.metadata.data.MetadataTableDto
 import info.proteo.cupcakelims.metadata.data.QueuedAddMetadataColumnPayload
 import info.proteo.cupcakelims.metadata.data.QueuedMetadataValueUpdatePayload
 import info.proteo.cupcakelims.metadata.data.UpdateMetadataValueRequest
+import java.io.IOException
+import java.util.UUID
+import javax.inject.Inject
+import javax.inject.Singleton
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.serialization.encodeToString
@@ -29,10 +34,6 @@ import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
-import java.io.IOException
-import java.util.UUID
-import javax.inject.Inject
-import javax.inject.Singleton
 
 @Singleton
 class ReagentRepository @Inject constructor(
@@ -451,9 +452,28 @@ class ReagentRepository @Inject constructor(
             val existing = dao.getByServerId(dto.id)
             dao.upsert(dtoToEntity(dto, locationServerId, existing))
         }
-        val stale = dao.allSyncedForLocation(locationServerId).filter { it.serverId !in seenServerIds }
-        if (stale.isNotEmpty()) dao.deleteByClientIds(stale.map { it.clientId })
+        val locations = databaseProvider.databaseFor(instanceId).storageLocationDao()
+        val missing = MissingRecordCheck.confirmMissing(
+            candidates = dao.allSyncedForLocation(locationServerId).mapNotNull { it.serverId }.filter { it !in seenServerIds },
+            fetch = { id -> api.getStoredReagent(auth, id) },
+            refresh = { dto ->
+                val existing = dao.getByServerId(dto.id)
+                val currentLocation = dto.storageObject
+                if (currentLocation != null && locations.getByServerId(currentLocation) != null) {
+                    dao.upsert(dtoToEntity(dto, currentLocation, existing))
+                } else if (existing != null) {
+                    dao.deleteByClientId(existing.clientId)
+                }
+            }
+        )
+        if (missing.isNotEmpty()) dao.markMissing(missing.toList(), System.currentTimeMillis())
     }
+
+    fun observeAvailableStoredReagents(instanceId: String?, locationServerId: Long): Flow<List<StoredReagentEntity>> =
+        storedReagentDao(instanceId).observeAvailableForLocation(locationServerId)
+
+    fun observeAllAvailableStoredReagents(instanceId: String?): Flow<List<StoredReagentEntity>> =
+        storedReagentDao(instanceId).observeAvailable()
 
     suspend fun recordAction(
         instanceId: String?,

@@ -141,9 +141,11 @@ fun JobDetailScreen(
                     onSelect = viewModel::assignProject
                 )
                 val projectMissing by viewModel.isProjectMissing.collectAsState()
+                val missingProjectName by viewModel.missingProjectName.collectAsState()
                 if (projectMissing) {
                     MissingResourceBadge(
                         kind = "Project",
+                        name = missingProjectName,
                         detail = "This job's project is no longer available to you. It may have been deleted, or you may no longer have access to it. Choose another project above to relink the job.",
                         modifier = Modifier.padding(bottom = 8.dp).testTag("jobMissingProject")
                     )

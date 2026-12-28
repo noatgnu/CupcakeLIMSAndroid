@@ -1,16 +1,23 @@
 package info.proteo.cupcakelims
 
 import android.accessibilityservice.AccessibilityService
+import android.app.Activity
+import android.app.Instrumentation
+import android.content.Intent
+import android.net.Uri
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasTestTag
-import androidx.compose.ui.test.isOn
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isEnabled
+import androidx.compose.ui.test.isOn
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
@@ -23,6 +30,10 @@ import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
 import androidx.hilt.work.HiltWorkerFactory
 import androidx.test.espresso.Espresso
+import androidx.test.espresso.intent.Intents
+import androidx.test.espresso.intent.Intents.intended
+import androidx.test.espresso.intent.Intents.intending
+import androidx.test.espresso.intent.matcher.IntentMatchers.hasAction
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.UiDevice
@@ -30,10 +41,11 @@ import dagger.hilt.android.testing.HiltAndroidRule
 import dagger.hilt.android.testing.HiltAndroidTest
 import info.proteo.cupcakelims.auth.data.InstanceRepository
 import info.proteo.cupcakelims.core.storage.OntologyPreferencesStore
+import info.proteo.cupcakelims.metadata.data.LocalSdrfAttachCoordinator
 import java.io.File
 import javax.inject.Inject
 import kotlinx.coroutines.runBlocking
-import info.proteo.cupcakelims.metadata.data.LocalSdrfAttachCoordinator
+import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Rule
 import org.junit.Test
@@ -186,6 +198,7 @@ class MetadataEditorManualStepsTest {
             composeRule.onNodeWithText("Grid").await().performClick()
         }
         composeRule.onNodeWithTag("metadataGridSampleHeader_1").await()
+        composeRule.onNodeWithTag("importSdrfButton").assertIsDisplayed()
         settle()
         composeRule.captureManualScreenshot(
             "gui-android-tablet",
@@ -384,6 +397,17 @@ class MetadataEditorManualStepsTest {
             },
             fullWindow = true
         )
+        if (!asStaff) {
+            composeRule.onNodeWithTag("phoneSpreadsheetToolsMenuButton").await().performClick()
+            composeRule.onNodeWithTag("importSdrfMenuItem").await().performScrollTo().performClick()
+            composeRule.onNodeWithTag("importReplaceExistingToggle").await()
+            assertTrue(
+                "A submitter must not choose which columns an import changes",
+                composeRule.onAllNodesWithTag("importScopePicker").fetchSemanticsNodes().isEmpty()
+            )
+            composeRule.onNodeWithText("Cancel").performClick()
+            composeRule.waitForIdle()
+        }
         if (asStaff) {
             composeRule.onNodeWithTag("phoneSpreadsheetToolsMenuButton").await().performClick()
             val annotationTool = composeRule.onNodeWithTag("includeAnnotationToolToggle").await()
@@ -403,6 +427,54 @@ class MetadataEditorManualStepsTest {
             )
             InstrumentationRegistry.getInstrumentation().uiAutomation.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK)
             composeRule.waitForIdle()
+            importUnchangedSourceNames(followUpJob)
+        }
+    }
+
+    private fun importUnchangedSourceNames(sourceName: String) {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val file = File(context.cacheDir, "follow-up-source-names.sdrf.tsv")
+        file.writeText("source name\n" + List(4) { sourceName }.joinToString("\n") + "\n")
+        Intents.init()
+        try {
+            intending(hasAction(Intent.ACTION_OPEN_DOCUMENT)).respondWith(
+                Instrumentation.ActivityResult(Activity.RESULT_OK, Intent().setData(Uri.fromFile(file)))
+            )
+            composeRule.onNodeWithTag("phoneSpreadsheetToolsMenuButton").await().performClick()
+            composeRule.onNodeWithTag("importSdrfMenuItem").await().performScrollTo().performClick()
+            composeRule.onNodeWithTag("importScopePicker").await()
+            composeRule.onNodeWithTag("importScope_user_metadata").assertIsSelected()
+            settle()
+            composeRule.captureManualScreenshot(
+                "steps-android",
+                "staff-columns-06-import-scope",
+                "Staff choose which columns an import may change under Columns to Import: User Columns Only, Staff Columns Only, or All Columns.",
+                fullWindow = true
+            )
+            composeRule.onNodeWithTag("importChooseFileButton").performClick()
+            composeRule.waitUntil(25_000) {
+                composeRule.onAllNodesWithText("Import queued", substring = true).fetchSemanticsNodes().isNotEmpty()
+            }
+            composeRule.onNodeWithText("OK").performClick()
+            composeRule.waitUntil(120_000) {
+                composeRule.onAllNodesWithText("Import failed", substring = true).fetchSemanticsNodes().isNotEmpty() ||
+                    runCatching {
+                        composeRule.onNodeWithTag("phoneSpreadsheetToolsMenuButton").performClick()
+                        val ready = composeRule.onAllNodes(hasTestTag("importSdrfMenuItem") and isEnabled()).fetchSemanticsNodes().isNotEmpty()
+                        InstrumentationRegistry.getInstrumentation().uiAutomation.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK)
+                        composeRule.waitForIdle()
+                        if (!ready) Thread.sleep(1_500)
+                        ready
+                    }.getOrDefault(false)
+            }
+            assertTrue(
+                "The import task failed",
+                composeRule.onAllNodesWithText("Import failed", substring = true).fetchSemanticsNodes().isEmpty()
+            )
+            intended(hasAction(Intent.ACTION_OPEN_DOCUMENT))
+        } finally {
+            Intents.release()
+            file.delete()
         }
     }
 

@@ -27,4 +27,10 @@ interface InstrumentDao {
 
     @Query("DELETE FROM instruments WHERE serverId IN (:serverIds)")
     suspend fun deleteByServerIds(serverIds: List<Long>)
+
+    @Query("SELECT * FROM instruments WHERE missingSince IS NULL ORDER BY name ASC")
+    fun observeAvailable(): Flow<List<InstrumentEntity>>
+
+    @Query("UPDATE instruments SET missingSince = :at WHERE serverId IN (:serverIds) AND missingSince IS NULL")
+    suspend fun markMissing(serverIds: List<Long>, at: Long)
 }

@@ -9,6 +9,7 @@ import dagger.assisted.Assisted
 import dagger.assisted.AssistedFactory
 import dagger.assisted.AssistedInject
 import dagger.hilt.android.lifecycle.HiltViewModel
+import info.proteo.cupcakelims.asynctask.data.AsyncTaskDto
 import info.proteo.cupcakelims.asynctask.data.AsyncTaskRepository
 import info.proteo.cupcakelims.auth.data.InstanceRepository
 import info.proteo.cupcakelims.core.network.ApiError
@@ -40,6 +41,7 @@ import info.proteo.cupcakelims.metadata.data.MetadataEditorPreferences
 import info.proteo.cupcakelims.metadata.data.SdrfAnnotationTool
 import info.proteo.cupcakelims.metadata.data.MetadataEditorWideLayout
 import info.proteo.cupcakelims.metadata.data.MetadataFillSeriesConfig
+import info.proteo.cupcakelims.metadata.data.MetadataImportScope
 import info.proteo.cupcakelims.metadata.data.MetadataOntologySuggester
 import info.proteo.cupcakelims.metadata.data.MetadataPendingColumnScope
 import info.proteo.cupcakelims.metadata.data.MetadataSampleCellChange
@@ -59,6 +61,7 @@ import info.proteo.cupcakelims.ontology.data.OfflineOntologySearch
 import info.proteo.cupcakelims.ontology.data.OntologyBundleStore
 import info.proteo.cupcakelims.ontology.data.OntologyMatchType
 import info.proteo.cupcakelims.ontology.data.OntologyTerm
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -69,7 +72,11 @@ import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
+
+private const val IMPORT_POLL_INTERVAL_MS = 2_000L
+private const val IMPORT_POLL_ATTEMPTS = 300
 
 data class OutboxColumnSyncStatus(
     val pendingByColumnId: Map<Long, MetadataPendingColumnScope> = emptyMap(),
@@ -429,6 +436,14 @@ class MetadataTableEditorViewModel @AssistedInject constructor(
         private set
     var exportMessage by mutableStateOf<String?>(null)
         private set
+    var isImporting by mutableStateOf(false)
+        private set
+    var importMessage by mutableStateOf<String?>(null)
+        private set
+    var replaceExistingOnImport by mutableStateOf(false)
+        private set
+    var importScope by mutableStateOf(MetadataImportScope.USER_METADATA)
+        private set
 
     var showRemoveSamplesDialog by mutableStateOf(false)
         private set
@@ -705,6 +720,62 @@ class MetadataTableEditorViewModel @AssistedInject constructor(
 
     fun dismissExportMessage() {
         exportMessage = null
+    }
+
+    fun updateReplaceExistingOnImport(replace: Boolean) {
+        replaceExistingOnImport = replace
+    }
+
+    fun updateImportScope(scope: MetadataImportScope) {
+        importScope = scope
+    }
+
+    fun dismissImportMessage() {
+        importMessage = null
+    }
+
+    fun importSdrf(fileName: String, readFile: () -> ByteArray?) {
+        if (isImporting) return
+        val currentJob = job.value ?: return
+        val tableId = currentJob.metadataTableId ?: return
+        viewModelScope.launch {
+            isImporting = true
+            val bytes = withContext(Dispatchers.IO) { runCatching { readFile() }.getOrNull() }
+            if (bytes == null) {
+                importMessage = "Could not read $fileName."
+                isImporting = false
+                return@launch
+            }
+            val instanceId = activeContext.value.instanceIdOrNull()
+            val scope = MetadataImportScope.effective(importScope, currentJob.canEditStaffOnlyColumns)
+            val queued = asyncTaskRepository.queueSdrfImport(
+                instanceId, tableId, fileName, bytes, replaceExistingOnImport, scope.wireValue
+            )
+            val response = queued.getOrElse { error ->
+                importMessage = (error as? ApiError)?.userFacingMessage ?: error.message
+                isImporting = false
+                return@launch
+            }
+            importMessage = "Import queued (task ${response.taskId}). The table refreshes when it finishes; Async Tasks shows its progress."
+            val finished = awaitTask(instanceId, response.taskId)
+            when (finished?.status) {
+                "SUCCESS" -> {
+                    reloadMetadata()
+                    reloadSamplePools()
+                }
+                "FAILURE" -> importMessage = "Import failed: ${finished.errorMessage ?: "the server could not import $fileName."}"
+            }
+            isImporting = false
+        }
+    }
+
+    private suspend fun awaitTask(instanceId: String?, taskId: String): AsyncTaskDto? {
+        repeat(IMPORT_POLL_ATTEMPTS) {
+            delay(IMPORT_POLL_INTERVAL_MS)
+            val task = asyncTaskRepository.listTasks(instanceId, limit = 50).getOrNull()?.tasks?.firstOrNull { it.id == taskId }
+            if (task != null && task.isTerminal) return task
+        }
+        return null
     }
 
     private fun submitExport(isExcel: Boolean) {

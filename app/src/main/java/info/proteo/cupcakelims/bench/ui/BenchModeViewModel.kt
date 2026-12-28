@@ -517,7 +517,7 @@ class BenchModeViewModel @AssistedInject constructor(
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())
 
     val allStoredReagents: StateFlow<List<StoredReagentEntity>> = activeContext
-        .flatMapLatest { ctx -> reagentRepository.observeAllStoredReagents(ctx.instanceIdOrNull()) }
+        .flatMapLatest { ctx -> reagentRepository.observeAllAvailableStoredReagents(ctx.instanceIdOrNull()) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     val allStorageLocations: StateFlow<List<StorageLocationEntity>> = activeContext

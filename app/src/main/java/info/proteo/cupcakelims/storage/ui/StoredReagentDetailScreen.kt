@@ -1,7 +1,5 @@
 package info.proteo.cupcakelims.storage.ui
 
-import info.proteo.cupcakelims.ui.restored.isEditableInContext
-import info.proteo.cupcakelims.ui.restored.RestoredReadOnlyNotice
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -68,6 +66,9 @@ import info.proteo.cupcakelims.storage.data.ReagentActionEntity
 import info.proteo.cupcakelims.storage.data.StoredReagentEntity
 import info.proteo.cupcakelims.tutorial.ui.TutorialScreenEffect
 import info.proteo.cupcakelims.tutorial.ui.tutorialAnchor
+import info.proteo.cupcakelims.ui.components.MissingResourceBadge
+import info.proteo.cupcakelims.ui.restored.RestoredReadOnlyNotice
+import info.proteo.cupcakelims.ui.restored.isEditableInContext
 import kotlinx.coroutines.launch
 
 private fun accessSummaryText(reagent: StoredReagentEntity): String {
@@ -116,6 +117,7 @@ fun StoredReagentDetailScreen(
                     }
                 },
                 actions = {
+                    if (reagent?.missingSince != null) return@TopAppBar
                     if (reagent != null && isEditableInContext(reagent?.serverId)) {
                         IconButton(onClick = viewModel::openEditDialog) {
                             Icon(Icons.Outlined.Edit, contentDescription = "Edit reagent")
@@ -187,6 +189,14 @@ fun StoredReagentDetailScreen(
                 if (current.serverId != null) {
                     RestoredReadOnlyNotice(kind = "stored reagent", modifier = Modifier.padding(bottom = 12.dp))
                 }
+                if (current.missingSince != null) {
+                    MissingResourceBadge(
+                        kind = "Stored reagent",
+                        name = current.reagentName,
+                        modifier = Modifier.padding(bottom = 12.dp).testTag("storedReagentMissing"),
+                        lookup = viewModel::lookupDeletion
+                    )
+                }
                 current.pngBase64?.takeIf { it.isNotBlank() }?.let { encoded ->
                     Base64ImagePreview(
                         pngBase64 = encoded,
@@ -241,13 +251,15 @@ fun StoredReagentDetailScreen(
                     ReagentActionRow(action, current.reagentUnit)
                     HorizontalDivider()
                 }
-                Button(
-                    onClick = viewModel::openActionDialog,
-                    modifier = Modifier
-                        .padding(top = 16.dp)
-                        .tutorialAnchor("reagent.recordAction")
-                ) {
-                    Text("Record Action")
+                if (current.missingSince == null) {
+                    Button(
+                        onClick = viewModel::openActionDialog,
+                        modifier = Modifier
+                            .padding(top = 16.dp)
+                            .tutorialAnchor("reagent.recordAction")
+                    ) {
+                        Text("Record Action")
+                    }
                 }
 
                 HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))

@@ -144,6 +144,7 @@ fun SessionDetailScreen(
     val session by viewModel.session.collectAsState()
     val protocolsWithSections by viewModel.protocolsWithSections.collectAsState()
     val missingProtocolCount by viewModel.missingProtocolCount.collectAsState()
+    val missingProtocolTitles by viewModel.missingProtocolTitles.collectAsState()
     val stepAnnotations by viewModel.stepAnnotations.collectAsState()
     val annotationAuthors by viewModel.annotationAuthors.collectAsState()
     val stepReagents by viewModel.stepReagents.collectAsState()
@@ -335,7 +336,11 @@ fun SessionDetailScreen(
                 if (missingProtocolCount > 0) {
                     MissingResourceBadge(
                         kind = "Protocol",
-                        name = if (missingProtocolCount == 1) "1 protocol" else "$missingProtocolCount protocols",
+                        name = when {
+                            missingProtocolCount == 1 && missingProtocolTitles.size == 1 -> missingProtocolTitles.first()
+                            missingProtocolCount == 1 -> "1 protocol"
+                            else -> "$missingProtocolCount protocols"
+                        },
                         detail = "This session used ${if (missingProtocolCount == 1) "a protocol that is" else "protocols that are"} no longer available to you. They may have been deleted, or you may no longer have access to them. Notes already in this session are kept.",
                         modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 12.dp).testTag("sessionMissingProtocols"),
                         lookup = viewModel::lookupMissingProtocols

@@ -70,12 +70,12 @@ class StorageLocationViewModel @AssistedInject constructor(
     val reagents: StateFlow<List<StoredReagentEntity>> = activeContext
         .flatMapLatest { ctx ->
             val locationId = parentServerId
-            if (locationId == null) flowOf(emptyList()) else reagentRepository.observeStoredReagents(ctx.instanceIdOrNull(), locationId)
+            if (locationId == null) flowOf(emptyList()) else reagentRepository.observeAvailableStoredReagents(ctx.instanceIdOrNull(), locationId)
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     val allReagents: StateFlow<List<StoredReagentEntity>> = activeContext
-        .flatMapLatest { ctx -> reagentRepository.observeAllStoredReagents(ctx.instanceIdOrNull()) }
+        .flatMapLatest { ctx -> reagentRepository.observeAllAvailableStoredReagents(ctx.instanceIdOrNull()) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     val labGroups: StateFlow<List<LabGroupEntity>> = activeContext

@@ -22,6 +22,12 @@ interface ProtocolApi {
         @Header("Authorization") authorization: String
     ): PaginatedResponse<ProtocolDto>
 
+    @GET("protocols/{id}/")
+    suspend fun getProtocol(
+        @Header("Authorization") authorization: String,
+        @Path("id") id: Long
+    ): ProtocolDto
+
     @POST("protocols/")
     suspend fun createProtocol(
         @Header("Authorization") authorization: String,

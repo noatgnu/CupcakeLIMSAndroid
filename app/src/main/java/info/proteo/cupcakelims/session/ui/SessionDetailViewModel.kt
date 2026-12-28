@@ -155,8 +155,10 @@ class SessionDetailViewModel @AssistedInject constructor(
     suspend fun lookupMissingProtocols(): List<DeletedResourceDto> {
         val current = session.value ?: return emptyList()
         val instanceId = activeContext.value.instanceIdOrNull()
-        val known = protocolRepository.observeProtocols(instanceId).first().mapNotNullTo(mutableSetOf()) { it.serverId }
-        val missing = current.protocolServerIds.filter { it !in known }
+        val available = protocolRepository.observeProtocols(instanceId).first()
+            .filter { it.missingSince == null }
+            .mapNotNullTo(mutableSetOf()) { it.serverId }
+        val missing = current.protocolServerIds.filter { it !in available }
         return backupReplayRepository.lookupDeletedResources(missing.map { DeletedResourceQuery("protocol", it) })
     }
 
@@ -165,12 +167,24 @@ class SessionDetailViewModel @AssistedInject constructor(
         activeContext.flatMapLatest { ctx -> protocolRepository.observeProtocols(ctx.instanceIdOrNull()) }
     ) { current, cached ->
         if (current == null) return@combine 0
-        val knownClientIds = cached.mapTo(mutableSetOf()) { it.clientId }
-        val knownServerIds = cached.mapNotNullTo(mutableSetOf()) { it.serverId }
-        val missingByClientId = current.protocolClientIds.count { it !in knownClientIds }
-        val missingByServerId = current.protocolServerIds.count { it !in knownServerIds }
+        val available = cached.filter { it.missingSince == null }
+        val availableClientIds = available.mapTo(mutableSetOf()) { it.clientId }
+        val availableServerIds = available.mapNotNullTo(mutableSetOf()) { it.serverId }
+        val missingByClientId = current.protocolClientIds.count { it !in availableClientIds }
+        val missingByServerId = current.protocolServerIds.count { it !in availableServerIds }
         maxOf(missingByClientId, missingByServerId)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 0)
+
+    val missingProtocolTitles: StateFlow<List<String>> = combine(
+        session,
+        activeContext.flatMapLatest { ctx -> protocolRepository.observeProtocols(ctx.instanceIdOrNull()) }
+    ) { current, cached ->
+        if (current == null) return@combine emptyList()
+        cached.filter { protocol ->
+            protocol.missingSince != null &&
+                (protocol.clientId in current.protocolClientIds || protocol.serverId?.let { it in current.protocolServerIds } == true)
+        }.map { it.protocolTitle }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     val stepAnnotations: StateFlow<Map<String, List<StepAnnotationEntity>>> = activeContext
         .flatMapLatest { ctx -> sessionRepository.observeStepAnnotations(ctx.instanceIdOrNull(), clientId) }
@@ -484,7 +498,7 @@ class SessionDetailViewModel @AssistedInject constructor(
     }
 
     val bookableInstruments: StateFlow<List<InstrumentEntity>> = activeContext
-        .flatMapLatest { ctx -> instrumentRepository.observeInstruments(ctx.instanceIdOrNull()) }
+        .flatMapLatest { ctx -> instrumentRepository.observeAvailableInstruments(ctx.instanceIdOrNull()) }
         .map { list -> list.filter { it.enabled && it.acceptsBookings } }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 

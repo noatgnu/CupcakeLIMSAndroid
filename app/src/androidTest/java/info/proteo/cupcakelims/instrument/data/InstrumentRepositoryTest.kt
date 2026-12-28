@@ -19,8 +19,10 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonNamingStrategy
 import okhttp3.OkHttpClient
+import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
+import okhttp3.mockwebserver.RecordedRequest
 import okhttp3.mockwebserver.SocketPolicy
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -182,5 +184,51 @@ class InstrumentRepositoryTest {
         val logs = result.getOrThrow()
         assertEquals(1, logs.size)
         assertEquals("pending", logs[0].status)
+    }
+
+    private fun jsonResponse(body: String, code: Int = 200) =
+        MockResponse().setResponseCode(code).setBody(body).setHeader("Content-Type", "application/json")
+
+    @Test
+    fun refetchFlagsOnlyInstrumentsWhoseOwnRequestReturns404AndKeepsTheirNames() = runTest {
+        every { secureTokenStore.deviceToken(instanceId) } returns "fake-device-token"
+        db.instrumentDao().upsert(InstrumentEntity(serverId = 1L, name = "Listed Exploris"))
+        db.instrumentDao().upsert(InstrumentEntity(serverId = 2L, name = "Retired Q Exactive"))
+        db.instrumentDao().upsert(InstrumentEntity(serverId = 3L, name = "Booked Orbitrap"))
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                val path = request.path.orEmpty()
+                return when {
+                    path.startsWith("/instruments/2/") -> jsonResponse("""{"detail": "Not found."}""", 404)
+                    path.startsWith("/instruments/3/") -> jsonResponse("""{"id": 3, "instrument_name": "Booked Orbitrap (renamed)"}""")
+                    path.startsWith("/instruments/") -> jsonResponse(
+                        """{"count": 1, "next": null, "previous": null, "results": [{"id": 1, "instrument_name": "Listed Exploris"}]}"""
+                    )
+                    else -> jsonResponse("{}", 500)
+                }
+            }
+        }
+
+        repository.refetchAll(instanceId)
+
+        assertNull(db.instrumentDao().getByServerId(1L)?.missingSince)
+        val retired = db.instrumentDao().getByServerId(2L)
+        assertNotNull(retired?.missingSince)
+        assertEquals("Retired Q Exactive", retired?.name)
+        val booked = db.instrumentDao().getByServerId(3L)
+        assertNull(booked?.missingSince)
+        assertEquals("Booked Orbitrap (renamed)", booked?.name)
+        assertEquals(setOf(1L, 3L), db.instrumentDao().observeAvailable().first().map { it.serverId }.toSet())
+    }
+
+    @Test
+    fun aFlaggedInstrumentBackInTheListIsAvailableAgain() = runTest {
+        every { secureTokenStore.deviceToken(instanceId) } returns "fake-device-token"
+        db.instrumentDao().upsert(InstrumentEntity(serverId = 5L, name = "Astral", missingSince = 1_700_000_000_000L))
+        server.enqueue(jsonResponse("""{"count": 1, "next": null, "previous": null, "results": [{"id": 5, "instrument_name": "Astral"}]}"""))
+
+        repository.refetchAll(instanceId)
+
+        assertNull(db.instrumentDao().getByServerId(5L)?.missingSince)
     }
 }

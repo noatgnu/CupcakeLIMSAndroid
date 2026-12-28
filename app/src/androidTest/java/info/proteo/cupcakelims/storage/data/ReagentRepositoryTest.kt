@@ -12,16 +12,21 @@ import info.proteo.cupcakelims.data.db.CupcakeDatabaseProvider
 import info.proteo.cupcakelims.data.sync.OutboxRepository
 import io.mockk.every
 import io.mockk.mockk
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonNamingStrategy
 import okhttp3.OkHttpClient
+import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
+import okhttp3.mockwebserver.RecordedRequest
 import okhttp3.mockwebserver.SocketPolicy
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -214,5 +219,49 @@ class ReagentRepositoryTest {
         val pending = db.outboxDao().fetchPending()
         assertEquals(1, pending.size)
         assertEquals(15.0, db.storedReagentDao().getByClientId("client-4")?.currentQuantity)
+    }
+
+    private fun jsonResponse(body: String, code: Int = 200) =
+        MockResponse().setResponseCode(code).setBody(body).setHeader("Content-Type", "application/json")
+
+    @Test
+    fun refetchFlagsDeletedStoredReagentsAndFollowsOnesMovedToAnotherCachedLocation() = runTest {
+        every { secureTokenStore.deviceToken(instanceId) } returns "fake-device-token"
+        db.storageLocationDao().upsert(StorageLocationEntity(serverId = 1L, name = "Shelf"))
+        db.storageLocationDao().upsert(StorageLocationEntity(serverId = 2L, name = "Freezer"))
+        fun stock(clientId: String, serverId: Long) = StoredReagentEntity(
+            clientId = clientId, serverId = serverId, storageLocationServerId = 1L,
+            reagentName = "Trypsin Gold", reagentUnit = "ug", quantity = 100.0, createdAt = 1L
+        )
+        db.storedReagentDao().upsert(stock("deleted", 55L))
+        db.storedReagentDao().upsert(stock("moved", 56L))
+        db.storedReagentDao().upsert(stock("moved-away", 57L))
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                val path = request.path.orEmpty()
+                return when {
+                    path.startsWith("/stored-reagents/55/") -> jsonResponse("""{"detail": "Not found."}""", 404)
+                    path.startsWith("/stored-reagents/56/") -> jsonResponse(
+                        """{"id": 56, "reagent_name": "Trypsin Gold", "reagent_unit": "ug", "storage_object": 2, "quantity": 100.0}"""
+                    )
+                    path.startsWith("/stored-reagents/57/") -> jsonResponse(
+                        """{"id": 57, "reagent_name": "Trypsin Gold", "reagent_unit": "ug", "storage_object": 99, "quantity": 100.0}"""
+                    )
+                    path.startsWith("/stored-reagents/") -> jsonResponse("""{"count": 0, "next": null, "previous": null, "results": []}""")
+                    else -> jsonResponse("{}", 500)
+                }
+            }
+        }
+
+        repository.refetchStoredReagents(instanceId, 1L)
+
+        val deleted = db.storedReagentDao().getByServerId(55L)
+        assertNotNull(deleted?.missingSince)
+        assertEquals("Trypsin Gold", deleted?.reagentName)
+        val moved = db.storedReagentDao().getByServerId(56L)
+        assertNull(moved?.missingSince)
+        assertEquals(2L, moved?.storageLocationServerId)
+        assertNull(db.storedReagentDao().getByServerId(57L))
+        assertTrue(db.storedReagentDao().observeAvailableForLocation(1L).first().isEmpty())
     }
 }

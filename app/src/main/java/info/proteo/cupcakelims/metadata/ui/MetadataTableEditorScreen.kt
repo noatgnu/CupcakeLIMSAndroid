@@ -1,5 +1,8 @@
 package info.proteo.cupcakelims.metadata.ui
 
+import android.provider.OpenableColumns
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -31,6 +34,7 @@ import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.PersonRemove
 import androidx.compose.material.icons.outlined.SelectAll
 import androidx.compose.material.icons.outlined.South
+import androidx.compose.material.icons.outlined.Upload
 import androidx.compose.material.icons.outlined.Warning
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -67,6 +71,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.dp
@@ -124,7 +129,19 @@ fun MetadataTableEditorScreen(
     var expandedUniqueColumnIds by remember { mutableStateOf<Set<Long>>(emptySet()) }
     var overviewZoomStep by remember { mutableIntStateOf(0) }
     var showSamplePoolsDialog by remember { mutableStateOf(false) }
+    var showImportDialog by remember { mutableStateOf(false) }
     val clipboardManager = LocalClipboardManager.current
+    val context = LocalContext.current
+    val importLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            val fileName = context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
+                ?.use { cursor -> if (cursor.moveToFirst()) cursor.getString(0) else null }
+                ?: "metadata.sdrf.tsv"
+            viewModel.importSdrf(fileName) {
+                context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+            }
+        }
+    }
 
     val currentJob = job
     val contextEditable = isEditableInContext(currentJob?.serverId)
@@ -381,6 +398,13 @@ fun MetadataTableEditorScreen(
                                             leadingIcon = { Icon(Icons.Outlined.Link, contentDescription = null) },
                                             onClick = { toolsMenuOpen = false; viewModel.openShareDialog() }
                                         )
+                                        DropdownMenuItem(
+                                            text = { Text("Import SDRF File…") },
+                                            enabled = !viewModel.isImporting,
+                                            leadingIcon = { Icon(Icons.Outlined.Upload, contentDescription = null) },
+                                            onClick = { toolsMenuOpen = false; showImportDialog = true },
+                                            modifier = Modifier.testTag("importSdrfMenuItem")
+                                        )
                                     }
                                     DropdownMenuItem(
                                         text = { Text("Export as Excel") },
@@ -410,6 +434,13 @@ fun MetadataTableEditorScreen(
                                     modifier = Modifier.testTag("shareMetadataTableButton")
                                 ) {
                                     Icon(Icons.Outlined.Link, contentDescription = "Share table")
+                                }
+                                IconButton(
+                                    onClick = { showImportDialog = true },
+                                    enabled = !viewModel.isImporting,
+                                    modifier = Modifier.testTag("importSdrfButton")
+                                ) {
+                                    Icon(Icons.Outlined.Upload, contentDescription = "Import")
                                 }
                             }
                             var exportMenuOpen by remember { mutableStateOf(false) }
@@ -924,6 +955,32 @@ fun MetadataTableEditorScreen(
             onUpdatePoolsChange = findReplaceViewModel::onUpdatePoolsChange,
             onDismiss = findReplaceViewModel::dismiss,
             onApply = { findReplaceViewModel.apply(viewModel::refreshMetadata) }
+        )
+    }
+
+    if (showImportDialog) {
+        ImportSdrfDialog(
+            replaceExisting = viewModel.replaceExistingOnImport,
+            onReplaceExistingChange = viewModel::updateReplaceExistingOnImport,
+            canImportStaffColumns = canEditStaffOnly,
+            scope = viewModel.importScope,
+            onScopeChange = viewModel::updateImportScope,
+            onChooseFile = {
+                showImportDialog = false
+                importLauncher.launch(arrayOf("text/tab-separated-values", "text/plain", "text/*", "application/octet-stream"))
+            },
+            onDismiss = { showImportDialog = false }
+        )
+    }
+
+    viewModel.importMessage?.let { message ->
+        AlertDialog(
+            onDismissRequest = viewModel::dismissImportMessage,
+            title = { Text("Import") },
+            text = { Text(message) },
+            confirmButton = {
+                TextButton(onClick = viewModel::dismissImportMessage) { Text("OK") }
+            }
         )
     }
 

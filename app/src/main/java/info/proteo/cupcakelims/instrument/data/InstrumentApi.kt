@@ -27,6 +27,12 @@ interface InstrumentApi {
         @Header("Authorization") authorization: String
     ): PaginatedResponse<InstrumentDto>
 
+    @GET("instruments/{id}/")
+    suspend fun getInstrument(
+        @Header("Authorization") authorization: String,
+        @Path("id") id: Long
+    ): InstrumentDto
+
     @POST("instruments/")
     suspend fun createInstrument(
         @Header("Authorization") authorization: String,

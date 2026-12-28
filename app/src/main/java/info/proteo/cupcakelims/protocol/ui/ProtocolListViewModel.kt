@@ -29,7 +29,7 @@ class ProtocolListViewModel @Inject constructor(
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), instanceRepository.currentContext())
 
     val protocols: StateFlow<List<ProtocolEntity>> = activeContext
-        .flatMapLatest { ctx -> protocolRepository.observeProtocols(ctx.instanceIdOrNull()) }
+        .flatMapLatest { ctx -> protocolRepository.observeAvailableProtocols(ctx.instanceIdOrNull()) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     val isSignedIn: StateFlow<Boolean> = activeContext

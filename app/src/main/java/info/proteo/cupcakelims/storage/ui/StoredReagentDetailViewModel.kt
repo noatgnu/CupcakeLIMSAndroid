@@ -16,17 +16,20 @@ import info.proteo.cupcakelims.core.network.userFacingMessage
 import info.proteo.cupcakelims.core.storage.ActiveContext
 import info.proteo.cupcakelims.core.storage.OntologyPreferencesStore
 import info.proteo.cupcakelims.core.storage.instanceIdOrNull
+import info.proteo.cupcakelims.data.backup.BackupReplayRepository
+import info.proteo.cupcakelims.data.backup.DeletedResourceDto
+import info.proteo.cupcakelims.data.backup.DeletedResourceQuery
 import info.proteo.cupcakelims.labgroup.data.LabGroupEntity
 import info.proteo.cupcakelims.labgroup.data.LabGroupRepository
 import info.proteo.cupcakelims.metadata.data.COLUMN_TEMPLATE_MIN_QUERY_LENGTH
 import info.proteo.cupcakelims.metadata.data.ColumnTemplateChoice
 import info.proteo.cupcakelims.metadata.data.GroupedColumnTemplateDto
+import info.proteo.cupcakelims.metadata.data.METADATA_COLUMN_TYPE_OPTIONS
 import info.proteo.cupcakelims.metadata.data.MetadataColumnDto
 import info.proteo.cupcakelims.metadata.data.MetadataColumnRepository
 import info.proteo.cupcakelims.metadata.data.MetadataColumnTemplateDto
 import info.proteo.cupcakelims.metadata.data.MetadataOntologySuggester
 import info.proteo.cupcakelims.metadata.data.MetadataValueSuggestion
-import info.proteo.cupcakelims.metadata.data.METADATA_COLUMN_TYPE_OPTIONS
 import info.proteo.cupcakelims.metadata.data.resolveColumnTemplateChoice
 import info.proteo.cupcakelims.metadata.ui.AddFieldMode
 import info.proteo.cupcakelims.ontology.data.ColumnTemplateStore
@@ -40,6 +43,7 @@ import info.proteo.cupcakelims.storage.data.StorageLocationEntity
 import info.proteo.cupcakelims.storage.data.StorageLocationRepository
 import info.proteo.cupcakelims.storage.data.StoredReagentAnnotationDto
 import info.proteo.cupcakelims.storage.data.StoredReagentEntity
+import javax.inject.Inject
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -49,7 +53,6 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
-import javax.inject.Inject
 
 @OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel(assistedFactory = StoredReagentDetailViewModel.Factory::class)
@@ -63,8 +66,14 @@ class StoredReagentDetailViewModel @AssistedInject constructor(
     private val metadataOntologySuggester: MetadataOntologySuggester,
     private val ontologyPreferencesStore: OntologyPreferencesStore,
     private val columnTemplateStore: ColumnTemplateStore,
-    val nfcController: CupcakeNFCController
+    val nfcController: CupcakeNFCController,
+    private val backupReplayRepository: BackupReplayRepository
 ) : ViewModel() {
+
+    suspend fun lookupDeletion(): List<DeletedResourceDto> {
+        val serverId = reagent.value?.serverId ?: return emptyList()
+        return backupReplayRepository.lookupDeletedResources(listOf(DeletedResourceQuery("stored_reagent", serverId)))
+    }
 
     @AssistedFactory
     interface Factory {

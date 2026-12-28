@@ -15,6 +15,12 @@ interface ProtocolDao {
     @Query("SELECT * FROM protocols ORDER BY createdAt DESC")
     fun observeAll(): Flow<List<ProtocolEntity>>
 
+    @Query("SELECT * FROM protocols WHERE missingSince IS NULL ORDER BY createdAt DESC")
+    fun observeAvailable(): Flow<List<ProtocolEntity>>
+
+    @Query("UPDATE protocols SET missingSince = :at WHERE serverId IN (:serverIds) AND missingSince IS NULL")
+    suspend fun markMissing(serverIds: List<Long>, at: Long)
+
     @Query("SELECT * FROM protocols")
     suspend fun all(): List<ProtocolEntity>
 

@@ -7,6 +7,7 @@ import info.proteo.cupcakelims.core.network.safeApiCall
 import info.proteo.cupcakelims.core.storage.KnownInstanceStore
 import info.proteo.cupcakelims.core.storage.SecureTokenStore
 import info.proteo.cupcakelims.data.db.CupcakeDatabaseProvider
+import info.proteo.cupcakelims.data.sync.MissingRecordCheck
 import info.proteo.cupcakelims.data.sync.OutboxOperationType
 import info.proteo.cupcakelims.data.sync.OutboxRepository
 import info.proteo.cupcakelims.data.sync.SyncDependencyException
@@ -17,10 +18,6 @@ import info.proteo.cupcakelims.metadata.data.MetadataTableDto
 import info.proteo.cupcakelims.metadata.data.QueuedAddMetadataColumnPayload
 import info.proteo.cupcakelims.metadata.data.QueuedMetadataValueUpdatePayload
 import info.proteo.cupcakelims.metadata.data.UpdateMetadataValueRequest
-import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.first
-import kotlinx.serialization.encodeToString
-import kotlinx.serialization.json.Json
 import java.io.IOException
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -29,6 +26,10 @@ import java.util.TimeZone
 import java.util.UUID
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
 
 @Singleton
 class InstrumentRepository @Inject constructor(
@@ -135,9 +136,17 @@ class InstrumentRepository @Inject constructor(
         for (dto in allInstruments) {
             dao.upsert(dtoToEntity(dto))
         }
-        val stale = dao.allServerIds().filter { it !in seenServerIds }
-        if (stale.isNotEmpty()) dao.deleteByServerIds(stale)
+        val candidates = dao.allServerIds().filter { it !in seenServerIds }
+        val missing = MissingRecordCheck.confirmMissing(
+            candidates = candidates,
+            fetch = { id -> api.getInstrument(auth, id) },
+            refresh = { dto -> dao.upsert(dtoToEntity(dto)) }
+        )
+        if (missing.isNotEmpty()) dao.markMissing(missing.toList(), System.currentTimeMillis())
     }
+
+    fun observeAvailableInstruments(instanceId: String?): Flow<List<InstrumentEntity>> =
+        instrumentDao(instanceId).observeAvailable()
 
     fun observeBookings(instanceId: String?, instrumentServerId: Long): Flow<List<BookingEntity>> =
         bookingDao(instanceId).observeForInstrument(instrumentServerId)

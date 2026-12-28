@@ -7,16 +7,17 @@ import info.proteo.cupcakelims.core.network.safeApiCall
 import info.proteo.cupcakelims.core.storage.KnownInstanceStore
 import info.proteo.cupcakelims.core.storage.SecureTokenStore
 import info.proteo.cupcakelims.data.db.CupcakeDatabaseProvider
+import info.proteo.cupcakelims.data.sync.MissingRecordCheck
 import info.proteo.cupcakelims.data.sync.OutboxOperationType
 import info.proteo.cupcakelims.data.sync.OutboxRepository
 import info.proteo.cupcakelims.data.sync.SyncDependencyException
-import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.first
 import java.io.IOException
 import java.time.Instant
 import java.util.UUID
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
 
 @Singleton
 class ProjectRepository @Inject constructor(
@@ -146,7 +147,7 @@ class ProjectRepository @Inject constructor(
         }
 
         val dao = projectDao(instanceId)
-        for (dto in all) {
+        val upsertFromServer: suspend (ProjectDto) -> Unit = { dto ->
             val existing = dao.getByServerId(dto.id)
             dao.upsert(
                 ProjectEntity(
@@ -161,7 +162,16 @@ class ProjectRepository @Inject constructor(
                 )
             )
         }
-        dao.deleteMissing(all.map { it.id })
+        for (dto in all) upsertFromServer(dto)
+        val seenServerIds = all.map { it.id }.toSet()
+        val missing = MissingRecordCheck.confirmMissing(
+            candidates = dao.allServerIds().filter { it !in seenServerIds },
+            fetch = { id -> api.getProject(auth, id) },
+            refresh = upsertFromServer
+        )
+        if (missing.isNotEmpty()) dao.markMissing(missing.toList(), System.currentTimeMillis())
         databaseProvider.databaseFor(instanceId).jobDao().relinkSyncedProjects()
     }
+
+    fun observeAvailableProjects(instanceId: String?): Flow<List<ProjectEntity>> = projectDao(instanceId).observeAvailable()
 }

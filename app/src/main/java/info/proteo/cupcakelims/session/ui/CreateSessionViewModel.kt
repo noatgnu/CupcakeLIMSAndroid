@@ -34,7 +34,7 @@ class CreateSessionViewModel @Inject constructor(
     protocolRepository: ProtocolRepository
 ) : ViewModel() {
     val availableProjects = instanceRepository.activeContext
-        .flatMapLatest { projectRepository.observeProjects(it.instanceIdOrNull()) }
+        .flatMapLatest { projectRepository.observeAvailableProjects(it.instanceIdOrNull()) }
         .map { projects -> projects.filter { it.serverId != null } }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
@@ -43,7 +43,7 @@ class CreateSessionViewModel @Inject constructor(
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), instanceRepository.currentContext())
 
     val availableProtocols: StateFlow<List<ProtocolEntity>> = activeContext
-        .flatMapLatest { ctx -> protocolRepository.observeProtocols(ctx.instanceIdOrNull()) }
+        .flatMapLatest { ctx -> protocolRepository.observeAvailableProtocols(ctx.instanceIdOrNull()) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     var selectedProjectIds by mutableStateOf<List<Long>>(emptyList())

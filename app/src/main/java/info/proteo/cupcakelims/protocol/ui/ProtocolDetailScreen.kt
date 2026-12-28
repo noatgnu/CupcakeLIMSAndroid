@@ -57,6 +57,7 @@ import info.proteo.cupcakelims.transcription.data.DictationTermParent
 import info.proteo.cupcakelims.transcription.ui.DictationTermsSection
 import info.proteo.cupcakelims.tutorial.ui.TutorialScreenEffect
 import info.proteo.cupcakelims.tutorial.ui.tutorialAnchor
+import info.proteo.cupcakelims.ui.components.MissingResourceBadge
 import info.proteo.cupcakelims.ui.restored.RestoredReadOnlyNotice
 import info.proteo.cupcakelims.ui.restored.isEditableInContext
 import info.proteo.cupcakelims.wear.shared.CupcakeDuration
@@ -78,6 +79,7 @@ fun ProtocolDetailScreen(
 ) {
     val protocolWithSections by viewModel.protocolWithSections.collectAsState()
     val isSignedIn by viewModel.isSignedIn.collectAsState()
+    val protocolMissing = protocolWithSections?.protocol?.missingSince != null
 
     TutorialScreenEffect("protocolDetail:${clientId.lowercase()}")
     var showDictationTerms by remember { mutableStateOf(false) }
@@ -92,13 +94,15 @@ fun ProtocolDetailScreen(
                     }
                 },
                 actions = {
-                    IconButton(
-                        onClick = viewModel::openAddSectionDialog,
-                        modifier = Modifier.tutorialAnchor("protocol.addSection")
-                    ) {
-                        Icon(Icons.Outlined.Add, contentDescription = "Add section")
+                    if (!protocolMissing) {
+                        IconButton(
+                            onClick = viewModel::openAddSectionDialog,
+                            modifier = Modifier.tutorialAnchor("protocol.addSection")
+                        ) {
+                            Icon(Icons.Outlined.Add, contentDescription = "Add section")
+                        }
                     }
-                    val protocolLocked = !isEditableInContext(protocolWithSections?.protocol?.serverId)
+                    val protocolLocked = protocolMissing || !isEditableInContext(protocolWithSections?.protocol?.serverId)
                     if (!protocolLocked) {
                         IconButton(onClick = onEdit) {
                             Icon(Icons.Outlined.Edit, contentDescription = "Edit protocol")
@@ -160,12 +164,20 @@ fun ProtocolDetailScreen(
         }
     ) { padding ->
         Column(modifier = Modifier.fillMaxSize().padding(padding)) {
+            protocolWithSections?.protocol?.takeIf { protocolMissing }?.let { missing ->
+                MissingResourceBadge(
+                    kind = "Protocol",
+                    name = missing.protocolTitle,
+                    modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp).testTag("protocolMissing"),
+                    lookup = viewModel::lookupDeletion
+                )
+            }
             protocolWithSections?.protocol?.protocolDescription?.takeIf { it.isNotBlank() }?.let {
                 Text(it, modifier = Modifier.padding(16.dp))
             }
             Button(
                 onClick = viewModel::openStartSessionDialog,
-                enabled = protocolWithSections != null,
+                enabled = protocolWithSections != null && !protocolMissing,
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 16.dp, vertical = 8.dp)
@@ -184,6 +196,7 @@ fun ProtocolDetailScreen(
                     SectionRow(
                         section,
                         isSignedIn,
+                        protocolMissing,
                         onClick = { onOpenSection(section.clientId) },
                         onEdit = { viewModel.openEditSectionDialog(section) },
                         onDelete = { viewModel.deleteSection(section.clientId) }
@@ -367,6 +380,7 @@ fun ProtocolDetailScreen(
 private fun SectionRow(
     section: ProtocolSectionEntity,
     isSignedIn: Boolean,
+    protocolMissing: Boolean,
     onClick: () -> Unit,
     onEdit: () -> Unit,
     onDelete: () -> Unit
@@ -381,7 +395,7 @@ private fun SectionRow(
         )
         section.sectionDuration?.let { append(" · ${CupcakeDuration.compact(it)}") }
     }
-    val sectionEditable = isEditableInContext(section.serverId)
+    val sectionEditable = !protocolMissing && isEditableInContext(section.serverId)
     val rowActions = buildList {
         if (sectionEditable) {
             add(CustomAccessibilityAction("Edit section") { onEdit(); true })

@@ -16,7 +16,8 @@ data class ProtocolEntity(
     val enabled: Boolean = false,
     val isLocallyAuthored: Boolean = false,
     val createdAt: Long,
-    val updatedAt: Long
+    val updatedAt: Long,
+    val missingSince: Long? = null
 )
 
 @Entity(

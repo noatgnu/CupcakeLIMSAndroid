@@ -15,7 +15,8 @@ data class ProjectEntity(
     val projectName: String,
     val projectDescription: String? = null,
     val sessionCount: Int = 0,
-    val createdAt: Long
+    val createdAt: Long,
+    val missingSince: Long? = null
 )
 
 @Dao
@@ -41,6 +42,12 @@ interface ProjectDao {
     @Query("DELETE FROM projects WHERE clientId = :clientId")
     suspend fun deleteByClientId(clientId: String)
 
-    @Query("DELETE FROM projects WHERE serverId NOT IN (:serverIds) AND serverId IS NOT NULL")
-    suspend fun deleteMissing(serverIds: List<Long>)
+    @Query("SELECT * FROM projects WHERE missingSince IS NULL ORDER BY createdAt DESC")
+    fun observeAvailable(): Flow<List<ProjectEntity>>
+
+    @Query("SELECT serverId FROM projects WHERE serverId IS NOT NULL")
+    suspend fun allServerIds(): List<Long>
+
+    @Query("UPDATE projects SET missingSince = :at WHERE serverId IN (:serverIds) AND missingSince IS NULL")
+    suspend fun markMissing(serverIds: List<Long>, at: Long)
 }

@@ -8,6 +8,7 @@ import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
 import info.proteo.cupcakelims.auth.data.InstanceRepository
 import info.proteo.cupcakelims.core.storage.ActiveContext
+import info.proteo.cupcakelims.data.backup.BackupReplayRepository
 import info.proteo.cupcakelims.protocol.data.ProtocolEntity
 import info.proteo.cupcakelims.protocol.data.ProtocolRepository
 import info.proteo.cupcakelims.protocol.data.ProtocolWithSections
@@ -52,7 +53,8 @@ class ProtocolDetailStartSessionTest {
                     flowOf(ProtocolWithSections(protocol, emptyList()))
             },
             protocolsIORepository = mockk<ProtocolsIORepository>(relaxed = true),
-            sessionRepository = sessionRepository
+            sessionRepository = sessionRepository,
+            backupReplayRepository = mockk<BackupReplayRepository>(relaxed = true)
         )
         var opened: String? = null
         composeRule.setContent {

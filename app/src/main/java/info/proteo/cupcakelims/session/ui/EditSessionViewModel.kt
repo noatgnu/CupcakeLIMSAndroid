@@ -31,7 +31,7 @@ class EditSessionViewModel @Inject constructor(
     projectRepository: ProjectRepository
 ) : ViewModel() {
     val availableProjects = instanceRepository.activeContext
-        .flatMapLatest { projectRepository.observeProjects(it.instanceIdOrNull()) }
+        .flatMapLatest { projectRepository.observeAvailableProjects(it.instanceIdOrNull()) }
         .map { projects -> projects.filter { it.serverId != null } }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 

@@ -14,16 +14,20 @@ import info.proteo.cupcakelims.core.network.ApiError
 import info.proteo.cupcakelims.core.network.userFacingMessage
 import info.proteo.cupcakelims.core.storage.ActiveContext
 import info.proteo.cupcakelims.core.storage.instanceIdOrNull
+import info.proteo.cupcakelims.data.backup.BackupReplayRepository
+import info.proteo.cupcakelims.data.backup.DeletedResourceDto
+import info.proteo.cupcakelims.data.backup.DeletedResourceQuery
 import info.proteo.cupcakelims.protocol.data.ProtocolRatingEntity
 import info.proteo.cupcakelims.protocol.data.ProtocolRepository
-import info.proteo.cupcakelims.protocol.data.ProtocolWithSections
 import info.proteo.cupcakelims.protocol.data.ProtocolSectionEntity
+import info.proteo.cupcakelims.protocol.data.ProtocolWithSections
 import info.proteo.cupcakelims.protocolsio.data.ProtocolsIOExportDto
 import info.proteo.cupcakelims.protocolsio.data.ProtocolsIORepository
 import info.proteo.cupcakelims.session.data.SessionRepository
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
+import javax.inject.Inject
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -32,7 +36,6 @@ import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
-import javax.inject.Inject
 
 @OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel(assistedFactory = ProtocolDetailViewModel.Factory::class)
@@ -41,8 +44,14 @@ class ProtocolDetailViewModel @AssistedInject constructor(
     private val instanceRepository: InstanceRepository,
     private val protocolRepository: ProtocolRepository,
     private val protocolsIORepository: ProtocolsIORepository,
-    private val sessionRepository: SessionRepository
+    private val sessionRepository: SessionRepository,
+    private val backupReplayRepository: BackupReplayRepository
 ) : ViewModel() {
+
+    suspend fun lookupDeletion(): List<DeletedResourceDto> {
+        val serverId = protocolWithSections.value?.protocol?.serverId ?: return emptyList()
+        return backupReplayRepository.lookupDeletedResources(listOf(DeletedResourceQuery("protocol", serverId)))
+    }
 
     @AssistedFactory
     interface Factory {

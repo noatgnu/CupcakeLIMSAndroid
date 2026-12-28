@@ -42,7 +42,8 @@ data class StoredReagentEntity(
     val lowStockThreshold: Double? = null,
     val notifyOnLowStock: Boolean = false,
     val metadataTableId: Long? = null,
-    val createdAt: Long
+    val createdAt: Long,
+    val missingSince: Long? = null
 )
 
 @Dao
@@ -82,4 +83,13 @@ interface StoredReagentDao {
 
     @Query("DELETE FROM stored_reagents WHERE clientId IN (:clientIds)")
     suspend fun deleteByClientIds(clientIds: List<String>)
+
+    @Query("SELECT * FROM stored_reagents WHERE storageLocationServerId = :locationServerId AND missingSince IS NULL ORDER BY reagentName ASC")
+    fun observeAvailableForLocation(locationServerId: Long): Flow<List<StoredReagentEntity>>
+
+    @Query("SELECT * FROM stored_reagents WHERE missingSince IS NULL ORDER BY reagentName ASC")
+    fun observeAvailable(): Flow<List<StoredReagentEntity>>
+
+    @Query("UPDATE stored_reagents SET missingSince = :at WHERE serverId IN (:serverIds) AND missingSince IS NULL")
+    suspend fun markMissing(serverIds: List<Long>, at: Long)
 }

@@ -13,5 +13,6 @@ data class InstrumentEntity(
     val allowOverlappingBookings: Boolean = false,
     val maintenanceOverdue: Boolean = false,
     val ownerUsername: String? = null,
-    val metadataTableId: Long? = null
+    val metadataTableId: Long? = null,
+    val missingSince: Long? = null
 )
