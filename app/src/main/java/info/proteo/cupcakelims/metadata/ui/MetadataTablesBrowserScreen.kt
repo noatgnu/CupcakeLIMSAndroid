@@ -65,6 +65,8 @@ import info.proteo.cupcakelims.ui.search.ListSearchField
 fun MetadataTablesBrowserScreen(
     onBack: () -> Unit,
     onOpenTable: (Long) -> Unit,
+    onOpenTableTemplates: () -> Unit = {},
+    onOpenColumnTemplates: () -> Unit = {},
     viewModel: MetadataTablesBrowserViewModel = hiltViewModel()
 ) {
     val labGroups by viewModel.labGroups.collectAsState()
@@ -82,6 +84,26 @@ fun MetadataTablesBrowserScreen(
                 navigationIcon = {
                     IconButton(onClick = onBack) {
                         Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Back")
+                    }
+                },
+                actions = {
+                    var templatesMenuOpen by remember { mutableStateOf(false) }
+                    Box {
+                        IconButton(onClick = { templatesMenuOpen = true }, modifier = Modifier.testTag("metadataTemplatesMenuButton")) {
+                            Icon(Icons.Outlined.MoreVert, contentDescription = "Templates")
+                        }
+                        DropdownMenu(expanded = templatesMenuOpen, onDismissRequest = { templatesMenuOpen = false }) {
+                            DropdownMenuItem(
+                                text = { Text("Table Templates") },
+                                onClick = { templatesMenuOpen = false; onOpenTableTemplates() },
+                                modifier = Modifier.testTag("tableTemplatesMenuItem")
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Column Templates") },
+                                onClick = { templatesMenuOpen = false; onOpenColumnTemplates() },
+                                modifier = Modifier.testTag("columnTemplatesMenuItem")
+                            )
+                        }
                     }
                 }
             )

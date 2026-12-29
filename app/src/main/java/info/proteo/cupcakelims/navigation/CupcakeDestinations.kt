@@ -66,6 +66,15 @@ data class MetadataTableEditorRoute(val jobClientId: String)
 data object MetadataTablesBrowserRoute
 
 @Serializable
+data object TableTemplatesRoute
+
+@Serializable
+data class TableTemplateEditorRoute(val templateId: Long)
+
+@Serializable
+data object ColumnTemplatesRoute
+
+@Serializable
 data object LocalSdrfBrowserRoute
 
 @Serializable

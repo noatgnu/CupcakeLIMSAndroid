@@ -50,7 +50,10 @@ import info.proteo.cupcakelims.metadata.ui.LocalSdrfBrowserScreen
 import info.proteo.cupcakelims.metadata.ui.LocalSdrfEditorScreen
 import info.proteo.cupcakelims.metadata.ui.MetadataTableEditorScreen
 import info.proteo.cupcakelims.metadata.ui.MetadataTableEditorViewModel
+import info.proteo.cupcakelims.metadata.ui.ColumnTemplatesScreen
 import info.proteo.cupcakelims.metadata.ui.MetadataTablesBrowserScreen
+import info.proteo.cupcakelims.metadata.ui.TableTemplateEditorScreen
+import info.proteo.cupcakelims.metadata.ui.TableTemplatesScreen
 import info.proteo.cupcakelims.ontology.ui.OfflineOntologyDataScreen
 import info.proteo.cupcakelims.ontology.ui.OfflineOntologyDataViewModel
 import info.proteo.cupcakelims.ontology.ui.ReferenceDataImportErrorDialog
@@ -356,8 +359,26 @@ fun CupcakeNavHost(
                 onBack = { navController.popBackStack() },
                 onOpenTable = { tableId ->
                     navController.navigate(MetadataTableEditorRoute(MetadataTableEditorViewModel.standaloneKey(tableId)))
-                }
+                },
+                onOpenTableTemplates = { navController.navigate(TableTemplatesRoute) },
+                onOpenColumnTemplates = { navController.navigate(ColumnTemplatesRoute) }
             )
+        }
+
+        composable<TableTemplatesRoute> {
+            TableTemplatesScreen(
+                onBack = { navController.popBackStack() },
+                onOpenTemplate = { templateId -> navController.navigate(TableTemplateEditorRoute(templateId)) }
+            )
+        }
+
+        composable<TableTemplateEditorRoute> { backStackEntry ->
+            val route = backStackEntry.toRoute<TableTemplateEditorRoute>()
+            TableTemplateEditorScreen(templateId = route.templateId, onBack = { navController.popBackStack() })
+        }
+
+        composable<ColumnTemplatesRoute> {
+            ColumnTemplatesScreen(onBack = { navController.popBackStack() })
         }
 
         composable<CreateJobRoute> {

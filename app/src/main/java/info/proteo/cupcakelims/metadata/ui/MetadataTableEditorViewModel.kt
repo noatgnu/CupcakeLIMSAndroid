@@ -37,6 +37,7 @@ import info.proteo.cupcakelims.metadata.data.MetadataEditableColumn
 import info.proteo.cupcakelims.metadata.data.MetadataEditableModifier
 import info.proteo.cupcakelims.metadata.data.MetadataEditorColumnRules
 import info.proteo.cupcakelims.metadata.data.AdvancedAutofillDraft
+import info.proteo.cupcakelims.metadata.data.MetadataColumnSettingsDraft
 import info.proteo.cupcakelims.metadata.data.MetadataEditorEngine
 import info.proteo.cupcakelims.metadata.data.MetadataEditorPreferences
 import info.proteo.cupcakelims.metadata.data.SdrfAnnotationTool
@@ -1366,6 +1367,44 @@ class MetadataTableEditorViewModel @AssistedInject constructor(
                     }
                 }
             )
+        }
+    }
+
+    var columnSettingsDraft by mutableStateOf<MetadataColumnSettingsDraft?>(null)
+        private set
+    var isSavingColumnSettings by mutableStateOf(false)
+        private set
+    var columnSettingsError by mutableStateOf<String?>(null)
+        private set
+
+    fun openColumnSettings(column: MetadataColumnDto) {
+        columnSettingsError = null
+        columnSettingsDraft = MetadataColumnSettingsDraft.from(column)
+    }
+
+    fun updateColumnSettings(transform: (MetadataColumnSettingsDraft) -> MetadataColumnSettingsDraft) {
+        columnSettingsDraft = columnSettingsDraft?.let(transform)
+    }
+
+    fun dismissColumnSettings() {
+        columnSettingsDraft = null
+        columnSettingsError = null
+    }
+
+    fun saveColumnSettings() {
+        val draft = columnSettingsDraft ?: return
+        if (isSavingColumnSettings || !draft.canSave) return
+        isSavingColumnSettings = true
+        columnSettingsError = null
+        viewModelScope.launch {
+            jobRepository.updateMetadataColumnSettings(activeContext.value.instanceIdOrNull(), draft.columnId, draft.toRequest()).fold(
+                onSuccess = {
+                    columnSettingsDraft = null
+                    reloadMetadata()
+                },
+                onFailure = { error -> columnSettingsError = (error as? ApiError)?.userFacingMessage ?: error.message }
+            )
+            isSavingColumnSettings = false
         }
     }
 

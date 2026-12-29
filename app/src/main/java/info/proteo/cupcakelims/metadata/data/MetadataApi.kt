@@ -7,6 +7,7 @@ import okhttp3.RequestBody
 import retrofit2.http.Body
 import retrofit2.http.DELETE
 import retrofit2.http.GET
+import retrofit2.http.HTTP
 import retrofit2.http.Header
 import retrofit2.http.Multipart
 import retrofit2.http.PATCH
@@ -50,7 +51,7 @@ interface MetadataApi {
     ): MetadataTableDto
 
     @Multipart
-    @POST("metadata-tables/import_sdrf_file/")
+    @POST("metadata-management/import_sdrf_file/")
     suspend fun importSdrfFileSync(
         @Header("Authorization") authorization: String,
         @Part file: MultipartBody.Part,
@@ -107,6 +108,13 @@ interface MetadataApi {
         @Body body: PatchMetadataColumnValueRequest
     ): MetadataColumnDto
 
+    @PATCH("metadata-columns/{id}/")
+    suspend fun updateMetadataColumnSettings(
+        @Header("Authorization") authorization: String,
+        @Path("id") id: Long,
+        @Body body: UpdateMetadataColumnSettingsRequest
+    ): MetadataColumnDto
+
     @POST("metadata-columns/{id}/update_column_value/")
     suspend fun updateColumnValue(
         @Header("Authorization") authorization: String,
@@ -161,6 +169,143 @@ interface MetadataApi {
         @Url absoluteUrl: String,
         @Header("Authorization") authorization: String
     ): PaginatedResponse<MetadataTableTemplateDto>
+
+    @GET("metadata-table-templates/{id}/")
+    suspend fun getMetadataTableTemplate(
+        @Header("Authorization") authorization: String,
+        @Path("id") id: Long
+    ): MetadataTableTemplateDto
+
+    @POST("metadata-table-templates/")
+    suspend fun saveNewMetadataTableTemplate(
+        @Header("Authorization") authorization: String,
+        @Body body: SaveMetadataTableTemplateRequest
+    ): MetadataTableTemplateDto
+
+    @POST("metadata-table-templates/")
+    suspend fun duplicateMetadataTableTemplate(
+        @Header("Authorization") authorization: String,
+        @Body body: DuplicateMetadataTableTemplateRequest
+    ): MetadataTableTemplateDto
+
+    @POST("metadata-table-templates/create_from_schema/")
+    suspend fun createMetadataTableTemplateFromSchema(
+        @Header("Authorization") authorization: String,
+        @Body body: CreateTableTemplateFromSchemaRequest
+    ): MetadataTableTemplateDto
+
+    @PATCH("metadata-table-templates/{id}/")
+    suspend fun updateMetadataTableTemplate(
+        @Header("Authorization") authorization: String,
+        @Path("id") id: Long,
+        @Body body: SaveMetadataTableTemplateRequest
+    ): MetadataTableTemplateDto
+
+    @DELETE("metadata-table-templates/{id}/")
+    suspend fun deleteMetadataTableTemplate(
+        @Header("Authorization") authorization: String,
+        @Path("id") id: Long
+    )
+
+    @POST("metadata-table-templates/{id}/add_column/")
+    suspend fun addTemplateColumn(
+        @Header("Authorization") authorization: String,
+        @Path("id") id: Long,
+        @Body body: AddTemplateColumnRequest
+    ): AddTemplateColumnResponse
+
+    @POST("metadata-table-templates/{id}/add_column_with_auto_reorder/")
+    suspend fun addTemplateColumnWithAutoReorder(
+        @Header("Authorization") authorization: String,
+        @Path("id") id: Long,
+        @Body body: AddTemplateColumnRequest
+    ): AddTemplateColumnResponse
+
+    @POST("metadata-table-templates/{id}/remove_column/")
+    suspend fun removeTemplateColumn(
+        @Header("Authorization") authorization: String,
+        @Path("id") id: Long,
+        @Body body: TemplateColumnIdRequest
+    ): TemplateMessageResponse
+
+    @POST("metadata-table-templates/{id}/reorder_column/")
+    suspend fun reorderTemplateColumn(
+        @Header("Authorization") authorization: String,
+        @Path("id") id: Long,
+        @Body body: ReorderTemplateColumnRequest
+    ): TemplateMessageResponse
+
+    @POST("metadata-table-templates/{id}/duplicate_column/")
+    suspend fun duplicateTemplateColumn(
+        @Header("Authorization") authorization: String,
+        @Path("id") id: Long,
+        @Body body: DuplicateTemplateColumnRequest
+    ): DuplicateTemplateColumnResponse
+
+    @POST("metadata-table-templates/{id}/sync_from_schemas/")
+    suspend fun syncTemplateFromSchemas(
+        @Header("Authorization") authorization: String,
+        @Path("id") id: Long,
+        @Body body: SyncTemplateFromSchemasRequest
+    ): SyncTemplateFromSchemasResponse
+
+    @POST("metadata-table-templates/{id}/bulk_delete_columns/")
+    suspend fun bulkDeleteTemplateColumns(
+        @Header("Authorization") authorization: String,
+        @Path("id") id: Long,
+        @Body body: TemplateColumnIdsRequest
+    ): TemplateMessageResponse
+
+    @POST("metadata-table-templates/{id}/bulk_update_staff_only/")
+    suspend fun bulkUpdateTemplateStaffOnly(
+        @Header("Authorization") authorization: String,
+        @Path("id") id: Long,
+        @Body body: BulkUpdateTemplateStaffOnlyRequest
+    ): TemplateMessageResponse
+
+    @GET("column-templates/my_templates/")
+    suspend fun myColumnTemplates(
+        @Header("Authorization") authorization: String
+    ): List<MetadataColumnTemplateDto>
+
+    @POST("column-templates/")
+    suspend fun createColumnTemplate(
+        @Header("Authorization") authorization: String,
+        @Body body: SaveColumnTemplateRequest
+    ): MetadataColumnTemplateDto
+
+    @PATCH("column-templates/{id}/")
+    suspend fun updateColumnTemplate(
+        @Header("Authorization") authorization: String,
+        @Path("id") id: Long,
+        @Body body: SaveColumnTemplateRequest
+    ): MetadataColumnTemplateDto
+
+    @DELETE("column-templates/{id}/")
+    suspend fun deleteColumnTemplate(
+        @Header("Authorization") authorization: String,
+        @Path("id") id: Long
+    )
+
+    @GET("template-shares/")
+    suspend fun columnTemplateShares(
+        @Header("Authorization") authorization: String,
+        @Query("template_id") templateId: Long
+    ): PaginatedResponse<ColumnTemplateShareDto>
+
+    @POST("column-templates/{id}/share_template/")
+    suspend fun shareColumnTemplate(
+        @Header("Authorization") authorization: String,
+        @Path("id") id: Long,
+        @Body body: ShareColumnTemplateRequest
+    ): TemplateMessageResponse
+
+    @HTTP(method = "DELETE", path = "column-templates/{id}/unshare_template/", hasBody = true)
+    suspend fun unshareColumnTemplate(
+        @Header("Authorization") authorization: String,
+        @Path("id") id: Long,
+        @Body body: UnshareColumnTemplateRequest
+    ): TemplateMessageResponse
 
     @GET("column-templates/grouped_by_column/")
     suspend fun groupedColumnTemplates(

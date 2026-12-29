@@ -197,7 +197,8 @@ data class MetadataTableTemplateDto(
     val columnCount: Int = 0,
     val schemaNames: List<String> = emptyList(),
     val canEdit: Boolean = false,
-    val canDelete: Boolean = false
+    val canDelete: Boolean = false,
+    val userColumns: List<MetadataColumnDto>? = null
 )
 
 @Serializable
@@ -230,7 +231,12 @@ data class MetadataColumnTemplateDto(
     val tags: List<String> = emptyList(),
     val category: String? = null,
     val canEdit: Boolean = false,
-    val canDelete: Boolean = false
+    val canDelete: Boolean = false,
+    val labGroup: Long? = null,
+    val isSystemTemplate: Boolean = false,
+    val enableTypeahead: Boolean = true,
+    val notAvailable: Boolean = false,
+    val excelValidation: Boolean = true
 )
 
 @Serializable
@@ -311,4 +317,15 @@ data class AdvancedAutofillResponseDto(
     val columnsModified: Int? = null,
     val variationsCombinations: Int? = null,
     val strategy: String? = null
+)
+
+@Serializable
+data class UpdateMetadataColumnSettingsRequest(
+    val name: String,
+    val type: String,
+    val mandatory: Boolean,
+    val hidden: Boolean,
+    val readonly: Boolean,
+    val staffOnly: Boolean,
+    val ontologyType: String
 )

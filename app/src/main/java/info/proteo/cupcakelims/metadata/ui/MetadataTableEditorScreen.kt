@@ -148,6 +148,8 @@ fun MetadataTableEditorScreen(
     val contextEditable = isEditableInContext(currentJob?.serverId)
     val tableEditable = viewModel.canEditMetadata && !viewModel.isTableLocked && contextEditable
     val canEditStaffOnly = currentJob?.canEditStaffOnlyColumns ?: false
+    val columnSettingsAction: ((MetadataColumnDto) -> Unit)? = if (tableEditable) viewModel::openColumnSettings else null
+    val canOpenColumnSettings: (MetadataColumnDto) -> Boolean = { column -> column.id > 0 && (canEditStaffOnly || !column.staffOnly) }
 
     val allSortedColumns = remember(viewModel.metadataColumns) {
         viewModel.metadataColumns.filter { !it.hidden }.sortedBy { it.columnPosition }
@@ -745,7 +747,9 @@ fun MetadataTableEditorScreen(
                             onUndo = { viewModel.undo(editableColumns) },
                             onRedo = { viewModel.redo(editableColumns) },
                             onFindReplace = { findReplaceViewModel.open(it) },
-                            onDeleteColumn = if (tableEditable) viewModel::deleteMetadataField else null
+                            onDeleteColumn = if (tableEditable) viewModel::deleteMetadataField else null,
+                            onOpenColumnSettings = columnSettingsAction,
+                            canOpenColumnSettings = canOpenColumnSettings
                         )
                     } else {
                         Column(
@@ -774,7 +778,9 @@ fun MetadataTableEditorScreen(
                                 },
                                 onEditGroup = { col, indices -> viewModel.openEditFieldDialog(col, indices) },
                                 onFindReplace = { findReplaceViewModel.open(it) },
-                                onDeleteColumn = if (tableEditable) viewModel::deleteMetadataField else null
+                                onDeleteColumn = if (tableEditable) viewModel::deleteMetadataField else null,
+                                onOpenColumnSettings = columnSettingsAction,
+                                canOpenColumnSettings = canOpenColumnSettings
                             )
                             HorizontalDivider()
                             SamplePoolsSection(
@@ -818,7 +824,9 @@ fun MetadataTableEditorScreen(
                                     },
                                     onEditGroup = { col, indices -> viewModel.openEditFieldDialog(col, indices) },
                                     onFindReplace = { findReplaceViewModel.open(it) },
-                                    onDeleteColumn = if (tableEditable) viewModel::deleteMetadataField else null
+                                    onDeleteColumn = if (tableEditable) viewModel::deleteMetadataField else null,
+                                    onOpenColumnSettings = columnSettingsAction,
+                                    canOpenColumnSettings = canOpenColumnSettings
                                 )
                                 if (tableEditable) {
                                     Button(
@@ -878,6 +886,16 @@ fun MetadataTableEditorScreen(
         }
     }
 
+    viewModel.columnSettingsDraft?.let { draft ->
+        MetadataColumnSettingsDialog(
+            draft = draft,
+            isSaving = viewModel.isSavingColumnSettings,
+            errorMessage = viewModel.columnSettingsError,
+            onChange = viewModel::updateColumnSettings,
+            onSave = viewModel::saveColumnSettings,
+            onDismiss = viewModel::dismissColumnSettings
+        )
+    }
     viewModel.advancedAutofillDraft?.let { draft ->
         AdvancedAutofillDialog(
             draft = draft,

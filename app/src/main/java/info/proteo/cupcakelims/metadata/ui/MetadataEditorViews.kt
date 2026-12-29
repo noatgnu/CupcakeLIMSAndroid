@@ -38,6 +38,7 @@ import androidx.compose.material.icons.outlined.FindReplace
 import androidx.compose.material.icons.outlined.List
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.MoreVert
+import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.RadioButtonUnchecked
 import androidx.compose.material.icons.outlined.RemoveCircleOutline
 import androidx.compose.material.icons.outlined.Sync
@@ -180,7 +181,9 @@ fun MetadataEditorGridView(
     onUndo: () -> Unit,
     onRedo: () -> Unit,
     onFindReplace: (MetadataColumnDto) -> Unit,
-    onDeleteColumn: ((MetadataColumnDto) -> Unit)?
+    onDeleteColumn: ((MetadataColumnDto) -> Unit)?,
+    onOpenColumnSettings: ((MetadataColumnDto) -> Unit)? = null,
+    canOpenColumnSettings: (MetadataColumnDto) -> Boolean = { true }
 ) {
     if (columns.isEmpty()) {
         Box(modifier = Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
@@ -389,6 +392,14 @@ fun MetadataEditorGridView(
                                     )
                                 }
                                 DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                                    if (onOpenColumnSettings != null && canOpenColumnSettings(column)) {
+                                        DropdownMenuItem(
+                                            text = { Text("Settings") },
+                                            leadingIcon = { Icon(Icons.Outlined.Settings, contentDescription = null) },
+                                            onClick = { menuOpen = false; onOpenColumnSettings(column) },
+                                            modifier = Modifier.testTag("columnSettingsMenuItem_${column.name}")
+                                        )
+                                    }
                                     DropdownMenuItem(
                                         text = { Text("Find & Replace") },
                                         leadingIcon = { Icon(Icons.Outlined.FindReplace, contentDescription = null) },
@@ -612,7 +623,9 @@ fun MetadataEditorGroupedView(
     onToggleExpandUnique: (Long) -> Unit,
     onEditGroup: (MetadataColumnDto, List<Int>?) -> Unit,
     onFindReplace: (MetadataColumnDto) -> Unit,
-    onDeleteColumn: ((MetadataColumnDto) -> Unit)?
+    onDeleteColumn: ((MetadataColumnDto) -> Unit)?,
+    onOpenColumnSettings: ((MetadataColumnDto) -> Unit)? = null,
+    canOpenColumnSettings: (MetadataColumnDto) -> Boolean = { true }
 ) {
     if (columns.isEmpty()) {
         Text(
@@ -716,6 +729,14 @@ fun MetadataEditorGroupedView(
                                 Icon(Icons.Outlined.MoreVert, contentDescription = "Column actions for $columnTitle")
                             }
                             DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                                if (onOpenColumnSettings != null && canOpenColumnSettings(column)) {
+                                    DropdownMenuItem(
+                                        text = { Text("Settings") },
+                                        leadingIcon = { Icon(Icons.Outlined.Settings, contentDescription = null) },
+                                        onClick = { menuOpen = false; onOpenColumnSettings(column) },
+                                        modifier = Modifier.testTag("columnSettingsMenuItem_${column.name}")
+                                    )
+                                }
                                 DropdownMenuItem(
                                     text = { Text("Find & Replace") },
                                     leadingIcon = { Icon(Icons.Outlined.FindReplace, contentDescription = null) },

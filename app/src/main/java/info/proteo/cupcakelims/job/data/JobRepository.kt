@@ -32,6 +32,7 @@ import info.proteo.cupcakelims.metadata.data.RemoveSamplesRequestDto
 import info.proteo.cupcakelims.metadata.data.SamplePoolDto
 import info.proteo.cupcakelims.metadata.data.SamplesRemovedResponseDto
 import info.proteo.cupcakelims.metadata.data.UpdateColumnValueRequest
+import info.proteo.cupcakelims.metadata.data.UpdateMetadataColumnSettingsRequest
 import info.proteo.cupcakelims.metadata.data.UpdateSamplePoolRequest
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
@@ -767,6 +768,18 @@ class JobRepository @Inject constructor(
             metadataTableCacheStore.saveTable(instanceId, MetadataTableCacheStore.tableKey(tableId), table)
         }
         return result
+    }
+
+    suspend fun updateMetadataColumnSettings(
+        instanceId: String?,
+        columnId: Long,
+        request: UpdateMetadataColumnSettingsRequest
+    ): Result<MetadataColumnDto> {
+        val baseUrl = resolveBaseUrl(instanceId)
+        val auth = authHeader(instanceId)
+        if (baseUrl == null || auth == null) return Result.failure(ApiError.Transport(IOException("Not signed in")))
+
+        return safeApiCall { apiClientProvider.metadataApi(baseUrl).updateMetadataColumnSettings(auth, columnId, request) }
     }
 
     suspend fun removeMetadataColumn(instanceId: String?, columnId: Long): Result<Unit> {
