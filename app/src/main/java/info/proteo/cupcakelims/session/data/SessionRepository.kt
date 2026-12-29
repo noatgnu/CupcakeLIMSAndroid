@@ -17,10 +17,12 @@ import info.proteo.cupcakelims.data.sync.OutboxRepository
 import info.proteo.cupcakelims.data.sync.SyncDependencyException
 import info.proteo.cupcakelims.instrument.data.CreateBookingRequest
 import info.proteo.cupcakelims.instrument.data.bookingEntityFrom
+import info.proteo.cupcakelims.instrument.data.instrumentEntityFrom
 import info.proteo.cupcakelims.protocol.data.ProtocolEntity
 import info.proteo.cupcakelims.protocol.data.ProtocolRepository
 import info.proteo.cupcakelims.transcription.queue.TranscriptionQueue
 import androidx.room.withTransaction
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
@@ -416,13 +418,45 @@ class SessionRepository @Inject constructor(
                         translation = dto.translation ?: existing?.translation,
                         scratched = dto.scratched,
                         order = dto.order,
-                        createdAt = existing?.createdAt ?: System.currentTimeMillis()
+                        createdAt = existing?.createdAt ?: System.currentTimeMillis(),
+                        instrumentUsageServerId = existing?.instrumentUsageServerId
                     )
                 )
             }
         }
         val stale = syncedBeforeFetch.filter { it.serverId !in seenServerIds }
         if (stale.isNotEmpty()) dao.deleteByClientIds(stale.map { it.clientId })
+        linkBookingAnnotations(instanceId, sessionClientId, baseUrl, auth)
+    }
+
+    internal suspend fun linkBookingAnnotations(instanceId: String?, sessionClientId: String, baseUrl: String, auth: String) {
+        val dao = stepAnnotationDao(instanceId)
+        val database = databaseProvider.databaseFor(instanceId)
+        val bookingDao = database.bookingDao()
+        val instrumentDao = database.instrumentDao()
+        val unlinked = dao.allSyncedForSession(sessionClientId)
+            .filter { it.annotationType == "booking" && it.instrumentUsageServerId == null }
+        for (annotation in unlinked) {
+            val annotationServerId = annotation.serverId ?: continue
+            try {
+                val link = apiClientProvider.sessionApi(baseUrl)
+                    .listInstrumentUsageStepAnnotations(auth, annotationServerId)
+                    .results.firstOrNull() ?: continue
+                val instrumentApi = apiClientProvider.instrumentApi(baseUrl)
+                val usage = instrumentApi.getBooking(auth, link.instrumentUsage)
+                if (instrumentDao.getByServerId(usage.instrument) == null) {
+                    instrumentDao.upsert(instrumentEntityFrom(instrumentApi.getInstrument(auth, usage.instrument)))
+                }
+                bookingDao.upsert(bookingEntityFrom(usage, bookingDao.getByServerId(usage.id)?.clientId))
+                dao.getByClientId(annotation.clientId)?.let { dao.upsert(it.copy(instrumentUsageServerId = usage.id)) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: IOException) {
+                return
+            } catch (e: Exception) {
+                continue
+            }
+        }
     }
 
     private fun textPart(value: String): RequestBody = value.toRequestBody("text/plain".toMediaTypeOrNull())

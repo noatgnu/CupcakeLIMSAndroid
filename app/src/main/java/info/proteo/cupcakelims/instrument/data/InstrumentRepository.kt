@@ -58,18 +58,6 @@ class InstrumentRepository @Inject constructor(
     private fun authHeader(instanceId: String?): String? =
         secureTokenStore.deviceToken(instanceId)?.let { AuthHeaders.deviceToken(it) }
 
-    private fun dtoToEntity(dto: InstrumentDto) = InstrumentEntity(
-        serverId = dto.id,
-        name = dto.instrumentName,
-        description = dto.instrumentDescription,
-        enabled = dto.enabled,
-        acceptsBookings = dto.acceptsBookings,
-        allowOverlappingBookings = dto.allowOverlappingBookings,
-        maintenanceOverdue = dto.maintenanceOverdue,
-        ownerUsername = dto.ownerUsername,
-        metadataTableId = dto.metadataTableId
-    )
-
     suspend fun createInstrument(
         instanceId: String?,
         name: String,
@@ -88,7 +76,7 @@ class InstrumentRepository @Inject constructor(
             )
         }
         return result.fold(
-            onSuccess = { dto -> instrumentDao(instanceId).upsert(dtoToEntity(dto)); Result.success(Unit) },
+            onSuccess = { dto -> instrumentDao(instanceId).upsert(instrumentEntityFrom(dto)); Result.success(Unit) },
             onFailure = { Result.failure(it) }
         )
     }
@@ -112,7 +100,7 @@ class InstrumentRepository @Inject constructor(
             )
         }
         return result.fold(
-            onSuccess = { dto -> instrumentDao(instanceId).upsert(dtoToEntity(dto)); Result.success(Unit) },
+            onSuccess = { dto -> instrumentDao(instanceId).upsert(instrumentEntityFrom(dto)); Result.success(Unit) },
             onFailure = { Result.failure(it) }
         )
     }
@@ -134,13 +122,13 @@ class InstrumentRepository @Inject constructor(
         val dao = instrumentDao(instanceId)
         val seenServerIds = allInstruments.map { it.id }.toSet()
         for (dto in allInstruments) {
-            dao.upsert(dtoToEntity(dto))
+            dao.upsert(instrumentEntityFrom(dto))
         }
         val candidates = dao.allServerIds().filter { it !in seenServerIds }
         val missing = MissingRecordCheck.confirmMissing(
             candidates = candidates,
             fetch = { id -> api.getInstrument(auth, id) },
-            refresh = { dto -> dao.upsert(dtoToEntity(dto)) }
+            refresh = { dto -> dao.upsert(instrumentEntityFrom(dto)) }
         )
         if (missing.isNotEmpty()) dao.markMissing(missing.toList(), System.currentTimeMillis())
     }

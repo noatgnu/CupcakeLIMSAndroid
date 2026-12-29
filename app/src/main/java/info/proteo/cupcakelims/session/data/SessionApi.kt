@@ -191,6 +191,12 @@ interface SessionApi {
         @Path("id") id: Long
     )
 
+    @GET("instrument-usage-step-annotations/")
+    suspend fun listInstrumentUsageStepAnnotations(
+        @Header("Authorization") authorization: String,
+        @Query("step_annotation") stepAnnotationId: Long
+    ): PaginatedResponse<InstrumentUsageStepAnnotationDto>
+
     @POST("instrument-usage-step-annotations/")
     suspend fun linkInstrumentUsageStepAnnotation(
         @Header("Authorization") authorization: String,

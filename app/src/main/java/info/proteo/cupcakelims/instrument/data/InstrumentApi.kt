@@ -52,6 +52,12 @@ interface InstrumentApi {
         @Query("instrument") instrumentId: Long
     ): PaginatedResponse<BookingDto>
 
+    @GET("instrument-usage/{id}/")
+    suspend fun getBooking(
+        @Header("Authorization") authorization: String,
+        @Path("id") id: Long
+    ): BookingDto
+
     @POST("instrument-usage/")
     suspend fun createBooking(
         @Header("Authorization") authorization: String,

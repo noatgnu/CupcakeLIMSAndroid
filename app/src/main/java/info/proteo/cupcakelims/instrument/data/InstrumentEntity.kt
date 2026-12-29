@@ -16,3 +16,15 @@ data class InstrumentEntity(
     val metadataTableId: Long? = null,
     val missingSince: Long? = null
 )
+
+internal fun instrumentEntityFrom(dto: InstrumentDto) = InstrumentEntity(
+    serverId = dto.id,
+    name = dto.instrumentName,
+    description = dto.instrumentDescription,
+    enabled = dto.enabled,
+    acceptsBookings = dto.acceptsBookings,
+    allowOverlappingBookings = dto.allowOverlappingBookings,
+    maintenanceOverdue = dto.maintenanceOverdue,
+    ownerUsername = dto.ownerUsername,
+    metadataTableId = dto.metadataTableId
+)

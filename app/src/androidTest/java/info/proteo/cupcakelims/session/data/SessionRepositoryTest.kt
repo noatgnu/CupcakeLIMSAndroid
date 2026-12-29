@@ -11,6 +11,8 @@ import info.proteo.cupcakelims.data.db.CupcakeDatabase
 import info.proteo.cupcakelims.data.db.CupcakeDatabaseProvider
 import info.proteo.cupcakelims.data.sync.OutboxRepository
 import info.proteo.cupcakelims.protocol.data.ProtocolEntity
+import info.proteo.cupcakelims.protocol.data.ProtocolSectionEntity
+import info.proteo.cupcakelims.protocol.data.ProtocolStepEntity
 import info.proteo.cupcakelims.protocol.data.ProtocolRepository
 import io.mockk.every
 import io.mockk.mockk
@@ -20,8 +22,10 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonNamingStrategy
 import okhttp3.OkHttpClient
+import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
+import okhttp3.mockwebserver.RecordedRequest
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -178,5 +182,77 @@ class SessionRepositoryTest {
         assertTrue(result.isSuccess)
         assertEquals(1, server.requestCount)
         assertNull(db.sessionDao().getByClientId("client-y"))
+    }
+
+    @Test
+    fun refreshingAnnotationsLinksOlderBookingsAndKeepsExistingLinks() = runTest {
+        every { secureTokenStore.deviceToken(instanceId) } returns "fake-device-token"
+        db.sessionDao().upsert(SessionEntity(clientId = "session", serverId = 8L, name = "Rab10", isLocallyAuthored = false, createdAt = 0L))
+        db.protocolDao().upsert(protocol("protocol", 42L))
+        db.protocolSectionDao().upsert(ProtocolSectionEntity(clientId = "section", serverId = 91L, protocolClientId = "protocol"))
+        db.protocolStepDao().upsert(ProtocolStepEntity(clientId = "step", serverId = 911L, sectionClientId = "section", stepDescription = "Run"))
+        db.stepAnnotationDao().upsert(
+            StepAnnotationEntity(
+                clientId = "linked", serverId = 62L, sessionClientId = "session", stepClientId = "step",
+                annotationText = "Instrument booking: Exploris 480", annotationType = "booking", createdAt = 1L, instrumentUsageServerId = 71L
+            )
+        )
+        val served = java.util.Collections.synchronizedList(mutableListOf<String>())
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse = when (request.path.also { served += it.orEmpty() }) {
+                "/step-annotations/?session=8" -> MockResponse().setBody(
+                    """{"count": 2, "results": [
+                        {"id": 61, "session": 8, "step": 911, "annotation_type": "booking", "annotation_text": "Instrument booking: Retired Q Exactive"},
+                        {"id": 62, "session": 8, "step": 911, "annotation_type": "booking", "annotation_text": "Instrument booking: Exploris 480"}
+                    ]}"""
+                )
+                "/instrument-usage-step-annotations/?step_annotation=61" -> MockResponse().setBody(
+                    """{"count": 1, "results": [{"id": 5, "step_annotation": 61, "instrument_usage": 70}]}"""
+                )
+                "/instruments/4/" -> MockResponse().setBody(
+                    """{"id": 4, "instrument_name": "Retired Q Exactive", "enabled": true, "accepts_bookings": true}"""
+                )
+                "/instrument-usage/70/" -> MockResponse().setBody(
+                    """{"id": 70, "instrument": 4, "time_started": "2026-12-20T09:00:00Z", "time_ended": "2026-12-20T11:00:00Z", "description": "LC-MS run"}"""
+                )
+                else -> MockResponse().setResponseCode(404)
+            }
+        }
+
+        repository.refetchStepAnnotations(instanceId, "session", 8L)
+
+        val annotations = db.stepAnnotationDao().allSyncedForSession("session").associateBy { it.serverId }
+        assertEquals(served.toString(), 70L, annotations.getValue(61L).instrumentUsageServerId)
+        assertEquals(71L, annotations.getValue(62L).instrumentUsageServerId)
+        assertEquals(4L, db.bookingDao().getByServerId(70L)?.instrumentServerId)
+        assertEquals("Retired Q Exactive", db.instrumentDao().getByServerId(4L)?.name)
+        assertEquals(4, server.requestCount)
+    }
+
+    @Test
+    fun aBookingWithNoServerLinkStaysUnlinkedAndTheRefreshStillSucceeds() = runTest {
+        every { secureTokenStore.deviceToken(instanceId) } returns "fake-device-token"
+        db.sessionDao().upsert(SessionEntity(clientId = "session", serverId = 8L, name = "Rab10", isLocallyAuthored = false, createdAt = 0L))
+        db.protocolDao().upsert(protocol("protocol", 42L))
+        db.protocolSectionDao().upsert(ProtocolSectionEntity(clientId = "section", serverId = 91L, protocolClientId = "protocol"))
+        db.protocolStepDao().upsert(ProtocolStepEntity(clientId = "step", serverId = 911L, sectionClientId = "section", stepDescription = "Run"))
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse = when (request.path) {
+                "/step-annotations/?session=8" -> MockResponse().setBody(
+                    """{"count": 2, "results": [
+                        {"id": 61, "session": 8, "step": 911, "annotation_type": "booking", "annotation_text": "Instrument booking: Retired Q Exactive"},
+                        {"id": 63, "session": 8, "step": 911, "annotation_type": "booking", "annotation_text": "Instrument booking: Orbitrap"}
+                    ]}"""
+                )
+                "/instrument-usage-step-annotations/?step_annotation=61" -> MockResponse().setBody("""{"count": 0, "results": []}""")
+                else -> MockResponse().setResponseCode(500)
+            }
+        }
+
+        repository.refetchStepAnnotations(instanceId, "session", 8L)
+
+        val annotations = db.stepAnnotationDao().allSyncedForSession("session")
+        assertEquals(2, annotations.size)
+        assertTrue(annotations.all { it.instrumentUsageServerId == null })
     }
 }
