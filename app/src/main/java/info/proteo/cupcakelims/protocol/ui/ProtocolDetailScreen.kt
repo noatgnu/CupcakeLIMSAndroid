@@ -1,5 +1,6 @@
 package info.proteo.cupcakelims.protocol.ui
 
+import android.content.Intent
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -22,6 +23,7 @@ import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.People
 import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.RecordVoiceOver
+import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.outlined.StarBorder
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -46,6 +48,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.customActions
@@ -77,6 +80,7 @@ fun ProtocolDetailScreen(
         creationCallback = { factory -> factory.create(clientId) }
     )
 ) {
+    val context = LocalContext.current
     val protocolWithSections by viewModel.protocolWithSections.collectAsState()
     val isSignedIn by viewModel.isSignedIn.collectAsState()
     val protocolMissing = protocolWithSections?.protocol?.missingSince != null
@@ -122,6 +126,27 @@ fun ProtocolDetailScreen(
                                 onClick = { overflowOpen = false; showDictationTerms = true },
                                 modifier = Modifier.testTag("protocolDictationTermsButton")
                             )
+                            if (protocolWithSections?.protocol?.serverId != null) {
+                                DropdownMenuItem(
+                                    text = { Text("Export as HTML") },
+                                    leadingIcon = {
+                                        Icon(Icons.Outlined.Share, contentDescription = null)
+                                    },
+                                    enabled = !viewModel.isExporting,
+                                    onClick = {
+                                        overflowOpen = false
+                                        viewModel.exportHtml { url ->
+                                            val send = Intent(Intent.ACTION_SEND).apply {
+                                                type = "text/plain"
+                                                putExtra(Intent.EXTRA_SUBJECT, protocolWithSections?.protocol?.protocolTitle ?: "Protocol")
+                                                putExtra(Intent.EXTRA_TEXT, url)
+                                            }
+                                            context.startActivity(Intent.createChooser(send, "Export protocol"))
+                                        }
+                                    },
+                                    modifier = Modifier.testTag("exportProtocolHtmlButton")
+                                )
+                            }
                             val protocolServerId = protocolWithSections?.protocol?.serverId
                             if (protocolServerId != null && !protocolLocked) {
                                 DropdownMenuItem(

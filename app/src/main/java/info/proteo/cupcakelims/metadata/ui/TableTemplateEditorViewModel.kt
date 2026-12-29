@@ -184,6 +184,10 @@ class TableTemplateEditorViewModel @AssistedInject constructor(
         }
     }
 
+    fun refreshColumns() {
+        viewModelScope.launch { reload() }
+    }
+
     fun syncFromSchemas() {
         if (isBusy) return
         isBusy = true

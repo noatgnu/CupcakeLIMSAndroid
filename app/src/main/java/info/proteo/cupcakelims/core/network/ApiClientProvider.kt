@@ -6,6 +6,7 @@ import info.proteo.cupcakelims.asynctask.data.AsyncTaskApi
 import info.proteo.cupcakelims.auth.data.AuthApi
 import info.proteo.cupcakelims.data.backup.BackupReplayApi
 import info.proteo.cupcakelims.instrument.data.InstrumentApi
+import info.proteo.cupcakelims.instrument.data.InstrumentManagementApi
 import info.proteo.cupcakelims.job.data.JobApi
 import info.proteo.cupcakelims.project.data.ProjectApi
 import info.proteo.cupcakelims.labgroup.data.LabGroupApi
@@ -64,6 +65,7 @@ class ApiClientProvider @Inject constructor(
     fun labGroupApi(baseUrl: String): LabGroupApi = retrofitFor(baseUrl).create(LabGroupApi::class.java)
 
     fun instrumentApi(baseUrl: String): InstrumentApi = retrofitFor(baseUrl).create(InstrumentApi::class.java)
+    fun instrumentManagementApi(baseUrl: String): InstrumentManagementApi = retrofitFor(baseUrl).create(InstrumentManagementApi::class.java)
 
     fun storageLocationApi(baseUrl: String): StorageLocationApi = retrofitFor(baseUrl).create(StorageLocationApi::class.java)
 

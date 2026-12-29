@@ -18,6 +18,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Link
+import androidx.compose.material.icons.outlined.ManageAccounts
 import androidx.compose.material.icons.outlined.Nfc
 import androidx.compose.material.icons.outlined.QrCode2
 import androidx.compose.material3.AlertDialog
@@ -81,6 +82,11 @@ fun InstrumentDetailScreen(
         creationCallback = { factory -> factory.create(serverId) }
     )
 ) {
+    val management = hiltViewModel<InstrumentManagementViewModel, InstrumentManagementViewModel.Factory>(
+        key = "instrument-management-$serverId",
+        creationCallback = { factory -> factory.create(serverId) }
+    )
+    var showAccessDialog by remember { mutableStateOf(false) }
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
@@ -120,6 +126,11 @@ fun InstrumentDetailScreen(
                     if (viewModel.nfcController.isNfcAvailable) {
                         IconButton(onClick = { showNfcWriteDialog = true }) {
                             Icon(Icons.Outlined.Nfc, contentDescription = "Write NFC tag")
+                        }
+                    }
+                    if (management.canManageAccess) {
+                        IconButton(onClick = { showAccessDialog = true }, modifier = Modifier.testTag("instrumentAccessButton")) {
+                            Icon(Icons.Outlined.ManageAccounts, contentDescription = "Manage access")
                         }
                     }
                     IconButton(onClick = { onEdit(viewModel.serverId) }) {
@@ -194,7 +205,13 @@ fun InstrumentDetailScreen(
                 Text("No maintenance logs.", color = MaterialTheme.colorScheme.secondary, modifier = Modifier.padding(bottom = 8.dp))
             }
             viewModel.maintenanceLogs.forEach { log ->
-                MaintenanceLogRow(log, dateFormat, isoParseFormat, onComplete = { viewModel.completeLog(log.id) })
+                MaintenanceLogRow(
+                    log,
+                    dateFormat,
+                    isoParseFormat,
+                    onComplete = { viewModel.completeLog(log.id) },
+                    onAttachments = { management.openAttachments(log.id) }
+                )
                 HorizontalDivider()
             }
             Button(
@@ -203,6 +220,9 @@ fun InstrumentDetailScreen(
             ) {
                 Text("Log Maintenance")
             }
+
+            HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
+            SupportInformationSection(management)
 
             HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
             MetadataFieldsSection(
@@ -218,6 +238,17 @@ fun InstrumentDetailScreen(
             )
         }
         }
+    }
+
+    SupportInformationDialog(management)
+    ContactDialog(management)
+    MaintenanceAttachmentsDialog(
+        management,
+        title = viewModel.maintenanceLogs.firstOrNull { it.id == management.openLogId }
+            ?.let { log -> log.maintenanceDescription?.takeIf { it.isNotBlank() } ?: "Maintenance" } ?: "Maintenance"
+    )
+    if (showAccessDialog) {
+        InstrumentAccessDialog(management, onDismiss = { showAccessDialog = false })
     }
 
     if (showQrLabelDialog) {
@@ -474,7 +505,8 @@ private fun MaintenanceLogRow(
     log: MaintenanceLogDto,
     dateFormat: SimpleDateFormat,
     isoParseFormat: SimpleDateFormat,
-    onComplete: () -> Unit
+    onComplete: () -> Unit,
+    onAttachments: () -> Unit
 ) {
     val title = log.maintenanceDescription?.takeIf { it.isNotBlank() } ?: log.maintenanceType.replaceFirstChar { it.uppercase() }
     val dateLabel = log.maintenanceDate?.let {
@@ -487,6 +519,7 @@ private fun MaintenanceLogRow(
     val statusLabel = log.status.replace('_', ' ').replaceFirstChar { it.uppercase() }
 
     val logActions = buildList {
+        add(CustomAccessibilityAction("Notes and files") { onAttachments(); true })
         if (log.status != "completed") {
             add(CustomAccessibilityAction("Complete") { onComplete(); true })
         }
@@ -505,6 +538,7 @@ private fun MaintenanceLogRow(
             Text(title)
             Text("$dateLabel · $statusLabel", color = MaterialTheme.colorScheme.secondary)
         }
+        TextButton(onClick = onAttachments, modifier = Modifier.testTag("maintenanceLogFiles_${log.id}")) { Text("Notes & Files") }
         if (log.status != "completed") {
             TextButton(onClick = onComplete) { Text("Complete") }
         }

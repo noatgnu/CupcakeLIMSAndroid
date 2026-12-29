@@ -140,4 +140,10 @@ interface ProtocolApi {
         @Header("Authorization") authorization: String,
         @Body body: RateProtocolRequest
     ): RateProtocolResponse
+
+    @GET("protocols/{id}/get_export_url/")
+    suspend fun exportUrl(
+        @Header("Authorization") authorization: String,
+        @Path("id") id: Long
+    ): ProtocolExportUrlResponse
 }

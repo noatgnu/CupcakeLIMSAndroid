@@ -27,6 +27,7 @@ import androidx.compose.material.icons.outlined.AutoFixHigh
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.ContentPaste
 import androidx.compose.material.icons.outlined.Download
+import androidx.compose.material.icons.outlined.FactCheck
 import androidx.compose.material.icons.outlined.FindReplace
 import androidx.compose.material.icons.outlined.FormatListNumbered
 import androidx.compose.material.icons.outlined.Link
@@ -35,7 +36,9 @@ import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.PersonRemove
 import androidx.compose.material.icons.outlined.SelectAll
 import androidx.compose.material.icons.outlined.South
+import androidx.compose.material.icons.outlined.Reorder
 import androidx.compose.material.icons.outlined.Upload
+import androidx.compose.material.icons.outlined.UploadFile
 import androidx.compose.material.icons.outlined.Warning
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -131,6 +134,9 @@ fun MetadataTableEditorScreen(
     var overviewZoomStep by remember { mutableIntStateOf(0) }
     var showSamplePoolsDialog by remember { mutableStateOf(false) }
     var showImportDialog by remember { mutableStateOf(false) }
+    var showValidationDialog by remember { mutableStateOf(false) }
+    var showColumnOverrideDialog by remember { mutableStateOf(false) }
+    var showReorderBySchemaDialog by remember { mutableStateOf(false) }
     val clipboardManager = LocalClipboardManager.current
     val context = LocalContext.current
     val importLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -414,6 +420,24 @@ fun MetadataTableEditorScreen(
                                             onClick = { toolsMenuOpen = false; showImportDialog = true },
                                             modifier = Modifier.testTag("importSdrfMenuItem")
                                         )
+                                        DropdownMenuItem(
+                                            text = { Text("Validate SDRF…") },
+                                            leadingIcon = { Icon(Icons.Outlined.FactCheck, contentDescription = null) },
+                                            onClick = { toolsMenuOpen = false; showValidationDialog = true },
+                                            modifier = Modifier.testTag("validateSdrfMenuItem")
+                                        )
+                                        DropdownMenuItem(
+                                            text = { Text("Override Columns from File…") },
+                                            leadingIcon = { Icon(Icons.Outlined.UploadFile, contentDescription = null) },
+                                            onClick = { toolsMenuOpen = false; showColumnOverrideDialog = true },
+                                            modifier = Modifier.testTag("columnOverrideMenuItem")
+                                        )
+                                        DropdownMenuItem(
+                                            text = { Text("Reorder by Schema…") },
+                                            leadingIcon = { Icon(Icons.Outlined.Reorder, contentDescription = null) },
+                                            onClick = { toolsMenuOpen = false; showReorderBySchemaDialog = true },
+                                            modifier = Modifier.testTag("reorderBySchemaMenuItem")
+                                        )
                                     }
                                     DropdownMenuItem(
                                         text = { Text("Export as Excel") },
@@ -456,6 +480,35 @@ fun MetadataTableEditorScreen(
                                     modifier = Modifier.testTag("importSdrfButton")
                                 ) {
                                     Icon(Icons.Outlined.Upload, contentDescription = "Import")
+                                }
+                                IconButton(
+                                    onClick = { showValidationDialog = true },
+                                    modifier = Modifier.testTag("validateSdrfButton")
+                                ) {
+                                    Icon(Icons.Outlined.FactCheck, contentDescription = "Validate SDRF")
+                                }
+                                var wideToolsOpen by remember { mutableStateOf(false) }
+                                Box {
+                                    IconButton(
+                                        onClick = { wideToolsOpen = true },
+                                        modifier = Modifier.testTag("wideTableToolsMenuButton")
+                                    ) {
+                                        Icon(Icons.Outlined.MoreVert, contentDescription = "More table tools")
+                                    }
+                                    DropdownMenu(expanded = wideToolsOpen, onDismissRequest = { wideToolsOpen = false }) {
+                                        DropdownMenuItem(
+                                            text = { Text("Override Columns from File…") },
+                                            leadingIcon = { Icon(Icons.Outlined.UploadFile, contentDescription = null) },
+                                            onClick = { wideToolsOpen = false; showColumnOverrideDialog = true },
+                                            modifier = Modifier.testTag("columnOverrideMenuItem")
+                                        )
+                                        DropdownMenuItem(
+                                            text = { Text("Reorder by Schema…") },
+                                            leadingIcon = { Icon(Icons.Outlined.Reorder, contentDescription = null) },
+                                            onClick = { wideToolsOpen = false; showReorderBySchemaDialog = true },
+                                            modifier = Modifier.testTag("reorderBySchemaMenuItem")
+                                        )
+                                    }
                                 }
                             }
                             var exportMenuOpen by remember { mutableStateOf(false) }
@@ -1009,6 +1062,32 @@ fun MetadataTableEditorScreen(
             onDismiss = findReplaceViewModel::dismiss,
             onApply = { findReplaceViewModel.apply(viewModel::refreshMetadata) }
         )
+    }
+
+    if (showColumnOverrideDialog) {
+        job?.metadataTableId?.let { tableId ->
+            ColumnOverrideDialog(
+                tableId = tableId,
+                onApplied = viewModel::refreshMetadata,
+                onDismiss = { showColumnOverrideDialog = false }
+            )
+        }
+    }
+
+    if (showReorderBySchemaDialog) {
+        job?.metadataTableId?.let { tableId ->
+            ReorderBySchemaDialog(
+                target = ReorderTarget.Table(tableId),
+                onReordered = viewModel::refreshMetadata,
+                onDismiss = { showReorderBySchemaDialog = false }
+            )
+        }
+    }
+
+    if (showValidationDialog) {
+        job?.metadataTableId?.let { tableId ->
+            TableValidationDialog(tableId = tableId, taskId = null, onDismiss = { showValidationDialog = false })
+        }
     }
 
     if (showImportDialog) {

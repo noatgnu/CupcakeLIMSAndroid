@@ -62,4 +62,21 @@ interface AsyncTaskApi {
         @Part("validate_ontologies") validateOntologies: RequestBody,
         @Part("apply_schema_templates") applySchemaTemplates: RequestBody
     ): TaskCreateResponseDto
+
+    @GET("async-tasks/{id}/")
+    suspend fun getTask(
+        @Header("Authorization") authorization: String,
+        @Path("id") id: String
+    ): AsyncTaskDetailDto
+
+    @GET("async-validation/available_schemas/")
+    suspend fun availableValidationSchemas(
+        @Header("Authorization") authorization: String
+    ): List<ValidationSchemaDto>
+
+    @POST("async-validation/metadata_table/")
+    suspend fun queueTableValidation(
+        @Header("Authorization") authorization: String,
+        @Body request: TableValidationRequestDto
+    ): TaskCreateResponseDto
 }

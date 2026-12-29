@@ -17,6 +17,7 @@ import androidx.compose.material.icons.outlined.Cancel
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.DeleteSweep
 import androidx.compose.material.icons.outlined.Download
+import androidx.compose.material.icons.outlined.FactCheck
 import androidx.compose.material.icons.outlined.FilterList
 import androidx.compose.material.icons.outlined.Pause
 import androidx.compose.material.icons.outlined.PlayArrow
@@ -58,6 +59,7 @@ import androidx.core.content.FileProvider
 import androidx.hilt.navigation.compose.hiltViewModel
 import info.proteo.cupcakelims.asynctask.data.AsyncTaskDto
 import info.proteo.cupcakelims.downloads.DeviceDownload
+import info.proteo.cupcakelims.metadata.ui.TableValidationDialog
 import info.proteo.cupcakelims.downloads.DeviceDownloadState
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -68,6 +70,7 @@ fun AsyncTaskCenterScreen(
 ) {
     val context = LocalContext.current
     var filterExpanded by remember { mutableStateOf(false) }
+    var reportTaskId by remember { mutableStateOf<String?>(null) }
     val visible = viewModel.visibleTasks
     val deviceDownloads by viewModel.deviceDownloads.collectAsState()
 
@@ -153,13 +156,18 @@ fun AsyncTaskCenterScreen(
                             isDownloading = viewModel.downloadingTaskId == task.id,
                             downloadEnabled = viewModel.downloadingTaskId == null,
                             onCancelOrDelete = { viewModel.cancelOrDelete(task) },
-                            onDownload = { viewModel.download(task) }
+                            onDownload = { viewModel.download(task) },
+                            onViewReport = { reportTaskId = task.id }
                         )
                         HorizontalDivider()
                     }
                 }
             }
         }
+    }
+
+    reportTaskId?.let { taskId ->
+        TableValidationDialog(tableId = null, taskId = taskId, onDismiss = { reportTaskId = null })
     }
 
     viewModel.errorMessage?.let { message ->
@@ -290,10 +298,14 @@ private fun AsyncTaskRow(
     isDownloading: Boolean,
     downloadEnabled: Boolean,
     onCancelOrDelete: () -> Unit,
-    onDownload: () -> Unit
+    onDownload: () -> Unit,
+    onViewReport: () -> Unit
 ) {
+    val isValidation = isValidationTask(task)
     val taskActions = buildList {
-        if (task.status == "SUCCESS" && !isDownloading && downloadEnabled) {
+        if (isValidation && task.status == "SUCCESS") {
+            add(CustomAccessibilityAction("View report") { onViewReport(); true })
+        } else if (task.status == "SUCCESS" && !isDownloading && downloadEnabled) {
             add(CustomAccessibilityAction("Download result") { onDownload(); true })
         }
         add(CustomAccessibilityAction(if (task.isTerminal) "Delete task" else "Cancel task") {
@@ -350,7 +362,11 @@ private fun AsyncTaskRow(
         },
         trailingContent = {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                if (task.status == "SUCCESS") {
+                if (isValidation && task.status == "SUCCESS") {
+                    IconButton(onClick = onViewReport, modifier = Modifier.testTag("viewValidationReport_${task.id}")) {
+                        Icon(Icons.Outlined.FactCheck, contentDescription = "View report")
+                    }
+                } else if (task.status == "SUCCESS") {
                     if (isDownloading) {
                         CircularProgressIndicator(modifier = Modifier.padding(12.dp))
                     } else {

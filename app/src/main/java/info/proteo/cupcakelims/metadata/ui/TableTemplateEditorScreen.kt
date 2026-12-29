@@ -28,6 +28,7 @@ import androidx.compose.material.icons.outlined.KeyboardArrowDown
 import androidx.compose.material.icons.outlined.KeyboardArrowUp
 import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.RadioButtonUnchecked
+import androidx.compose.material.icons.outlined.Reorder
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material3.AlertDialog
@@ -74,6 +75,7 @@ fun TableTemplateEditorScreen(
     val labGroups by viewModel.labGroups.collectAsState()
     val template = viewModel.template
     val details = viewModel.details
+    var showReorderBySchema by remember { mutableStateOf(false) }
 
     Scaffold(
         topBar = {
@@ -81,6 +83,16 @@ fun TableTemplateEditorScreen(
                 title = { Text(template?.name ?: "Template") },
                 navigationIcon = {
                     IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Back") }
+                },
+                actions = {
+                    if (template?.canEdit != false) {
+                        IconButton(
+                            onClick = { showReorderBySchema = true },
+                            modifier = Modifier.testTag("reorderTemplateBySchemaButton")
+                        ) {
+                            Icon(Icons.Outlined.Reorder, contentDescription = "Reorder by schema")
+                        }
+                    }
                 }
             )
         }
@@ -243,6 +255,14 @@ fun TableTemplateEditorScreen(
             confirmButton = { TextButton(onClick = viewModel::dismissNotice) { Text("OK") } }
         )
     }
+    if (showReorderBySchema) {
+        ReorderBySchemaDialog(
+            target = ReorderTarget.Template(viewModel.templateId),
+            onReordered = viewModel::refreshColumns,
+            onDismiss = { showReorderBySchema = false }
+        )
+    }
+
     TemplateErrorDialog(viewModel.errorTitle, viewModel.errorMessage, viewModel::dismissError)
 }
 

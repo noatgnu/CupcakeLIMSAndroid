@@ -212,6 +212,20 @@ class LabGroupRepository @Inject constructor(
         return safeApiCall { apiClientProvider.labGroupApi(baseUrl).myPendingInvitations(auth) }
     }
 
+    suspend fun fetchPendingGroupInvitations(instanceId: String?, labGroupId: Long): Result<List<LabGroupInvitationDto>> {
+        val baseUrl = resolveBaseUrl(instanceId)
+        val auth = authHeader(instanceId)
+        if (baseUrl == null || auth == null) return Result.failure(ApiError.Transport(IOException("Not signed in")))
+        return safeApiCall { apiClientProvider.labGroupApi(baseUrl).groupInvitations(auth, labGroupId, "pending", 100).results }
+    }
+
+    suspend fun cancelInvitation(instanceId: String?, invitationId: Long): Result<Unit> {
+        val baseUrl = resolveBaseUrl(instanceId)
+        val auth = authHeader(instanceId)
+        if (baseUrl == null || auth == null) return Result.failure(ApiError.Transport(IOException("Not signed in")))
+        return safeApiCall { apiClientProvider.labGroupApi(baseUrl).cancelInvitation(auth, invitationId) }
+    }
+
     suspend fun acceptInvitation(instanceId: String?, invitationId: Long): Result<Unit> {
         val baseUrl = resolveBaseUrl(instanceId)
         val auth = authHeader(instanceId)

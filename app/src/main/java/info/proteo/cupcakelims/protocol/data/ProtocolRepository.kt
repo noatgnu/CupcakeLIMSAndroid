@@ -64,6 +64,13 @@ class ProtocolRepository @Inject constructor(
     private fun authHeader(instanceId: String?): String? =
         secureTokenStore.deviceToken(instanceId)?.let { AuthHeaders.deviceToken(it) }
 
+    suspend fun exportUrl(instanceId: String?, protocolServerId: Long): Result<String> {
+        val baseUrl = resolveBaseUrl(instanceId)
+        val auth = authHeader(instanceId)
+        if (baseUrl == null || auth == null) return Result.failure(ApiError.Transport(IOException("Not signed in")))
+        return safeApiCall { apiClientProvider.protocolApi(baseUrl).exportUrl(auth, protocolServerId).downloadUrl }
+    }
+
     suspend fun createProtocol(instanceId: String?, title: String, description: String?, enabled: Boolean): Result<Unit> {
         val now = System.currentTimeMillis()
         val entity = ProtocolEntity(

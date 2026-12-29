@@ -150,6 +150,22 @@ class ProtocolDetailViewModel @AssistedInject constructor(
         newSectionDescription = value
     }
 
+    var isExporting by mutableStateOf(false)
+        private set
+
+    fun exportHtml(onReady: (String) -> Unit) {
+        val serverId = protocolWithSections.value?.protocol?.serverId ?: return
+        viewModelScope.launch {
+            isExporting = true
+            errorMessage = null
+            protocolRepository.exportUrl(activeContext.value.instanceIdOrNull(), serverId).fold(
+                onSuccess = onReady,
+                onFailure = { error -> errorMessage = (error as? ApiError)?.userFacingMessage ?: error.message }
+            )
+            isExporting = false
+        }
+    }
+
     fun saveSection() {
         if (newSectionDescription.isBlank()) return
         viewModelScope.launch {

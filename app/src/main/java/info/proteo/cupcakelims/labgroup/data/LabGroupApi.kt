@@ -110,4 +110,18 @@ interface LabGroupApi {
         @Header("Authorization") authorization: String,
         @Path("id") id: Long
     )
+
+    @GET("lab-group-invitations/")
+    suspend fun groupInvitations(
+        @Header("Authorization") authorization: String,
+        @Query("lab_group") labGroupId: Long,
+        @Query("status") status: String,
+        @Query("limit") limit: Int
+    ): PaginatedResponse<LabGroupInvitationDto>
+
+    @POST("lab-group-invitations/{id}/cancel_invitation/")
+    suspend fun cancelInvitation(
+        @Header("Authorization") authorization: String,
+        @Path("id") id: Long
+    )
 }

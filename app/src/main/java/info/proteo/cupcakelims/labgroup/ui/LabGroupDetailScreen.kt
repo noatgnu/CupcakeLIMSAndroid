@@ -33,6 +33,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -150,6 +151,32 @@ fun LabGroupDetailScreen(
             }
 
             if (current.canManage) {
+                LaunchedEffect(viewModel.serverId) { viewModel.loadPendingInvitations() }
+                if (viewModel.pendingInvitations.isNotEmpty()) {
+                    Text(
+                        "Pending Invitations",
+                        style = MaterialTheme.typography.titleMedium,
+                        modifier = Modifier.padding(top = 16.dp, bottom = 8.dp)
+                    )
+                    viewModel.pendingInvitations.forEach { invitation ->
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp).testTag("pendingInvitation_${invitation.invitedEmail}")
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(invitation.invitedEmail)
+                                invitation.inviterName?.takeIf { it.isNotBlank() }?.let {
+                                    Text("Invited by $it", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                            }
+                            TextButton(
+                                onClick = { viewModel.requestCancelInvitation(invitation) },
+                                modifier = Modifier.testTag("cancelInvitation_${invitation.invitedEmail}")
+                            ) { Text("Cancel Invite") }
+                        }
+                        HorizontalDivider()
+                    }
+                }
                 OutlinedButton(
                     onClick = { onManagePermissions(viewModel.serverId) },
                     modifier = Modifier.padding(top = 8.dp).testTag("manageLabGroupPermissionsButton")
@@ -228,6 +255,24 @@ fun LabGroupDetailScreen(
             },
             dismissButton = {
                 TextButton(onClick = viewModel::dismissInviteDialog) { Text("Cancel") }
+            }
+        )
+    }
+
+    viewModel.invitationPendingCancel?.let { invitation ->
+        AlertDialog(
+            onDismissRequest = viewModel::dismissCancelInvitation,
+            title = { Text("Cancel Invitation?") },
+            text = { Text("${invitation.invitedEmail} will no longer be able to join with this invitation.") },
+            confirmButton = {
+                TextButton(
+                    onClick = viewModel::confirmCancelInvitation,
+                    enabled = !viewModel.isCancellingInvitation,
+                    modifier = Modifier.testTag("confirmCancelInvitationButton")
+                ) { Text("Cancel Invitation", color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = {
+                TextButton(onClick = viewModel::dismissCancelInvitation) { Text("Keep") }
             }
         )
     }

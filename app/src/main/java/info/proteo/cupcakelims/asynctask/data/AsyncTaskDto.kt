@@ -1,6 +1,7 @@
 package info.proteo.cupcakelims.asynctask.data
 
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.JsonElement
 
 @Serializable
 data class AsyncTaskDto(
@@ -45,4 +46,40 @@ data class MetadataExportRequestDto(
 data class TaskCreateResponseDto(
     val taskId: String,
     val message: String? = null
+)
+
+@Serializable
+data class AsyncTaskDetailDto(
+    val id: String,
+    val taskType: String,
+    val status: String,
+    val metadataTableId: Long? = null,
+    val metadataTableName: String? = null,
+    val progressPercentage: Double = 0.0,
+    val progressDescription: String? = null,
+    val errorMessage: String? = null,
+    val result: JsonElement? = null
+) {
+    val isTerminal: Boolean
+        get() = status == "SUCCESS" || status == "FAILURE" || status == "CANCELLED"
+}
+
+@Serializable
+data class ValidationSchemaDto(
+    val name: String,
+    val displayName: String? = null,
+    val description: String? = null,
+    val columnCount: Int = 0,
+    val usableAlone: Boolean = true,
+    val layer: String? = null,
+    val status: String? = null
+)
+
+@Serializable
+data class TableValidationRequestDto(
+    val metadataTableId: Long,
+    val schemaNames: List<String>,
+    val skipOntology: Boolean,
+    val includePools: Boolean,
+    val validateSdrfFormat: Boolean
 )

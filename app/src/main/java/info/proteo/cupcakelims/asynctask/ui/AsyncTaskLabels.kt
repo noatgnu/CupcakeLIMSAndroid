@@ -14,6 +14,8 @@ internal fun taskTypeLabel(task: AsyncTaskDto): String {
         .ifEmpty { "Task" }
 }
 
+internal fun isValidationTask(task: AsyncTaskDto): Boolean = task.taskType == "VALIDATE_TABLE"
+
 internal fun statusLabel(task: AsyncTaskDto): String {
     val display = task.statusDisplay?.trim()
     if (!display.isNullOrEmpty()) return display

@@ -138,3 +138,6 @@ data class RateProtocolResponse(
     val message: String? = null,
     val rating: ProtocolRatingDto
 )
+
+@Serializable
+data class ProtocolExportUrlResponse(val downloadUrl: String)

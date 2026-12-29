@@ -19,6 +19,7 @@ import info.proteo.cupcakelims.core.storage.instanceIdOrNull
 import info.proteo.cupcakelims.data.db.CupcakeDatabaseProvider
 import info.proteo.cupcakelims.data.db.InstanceMetadataEntity
 import info.proteo.cupcakelims.labgroup.data.LabGroupEntity
+import info.proteo.cupcakelims.labgroup.data.LabGroupInvitationDto
 import info.proteo.cupcakelims.labgroup.data.LabGroupRepository
 import info.proteo.cupcakelims.labgroup.data.MemberDto
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -83,6 +84,14 @@ class LabGroupDetailViewModel @AssistedInject constructor(
 
     val canSaveInvite: Boolean
         get() = inviteEmail.isNotBlank()
+
+    var pendingInvitations by mutableStateOf<List<LabGroupInvitationDto>>(emptyList())
+        private set
+    var invitationPendingCancel by mutableStateOf<LabGroupInvitationDto?>(null)
+        private set
+    var isCancellingInvitation by mutableStateOf(false)
+        private set
+    private var invitationsRequested = false
 
     var memberPendingRemoval by mutableStateOf<MemberDto?>(null)
         private set
@@ -153,8 +162,50 @@ class LabGroupDetailViewModel @AssistedInject constructor(
             )
             isInviting = false
             result.fold(
-                onSuccess = { showInviteDialog = false },
+                onSuccess = {
+                    showInviteDialog = false
+                    if (invitationsRequested) reloadPendingInvitations()
+                },
                 onFailure = { error -> inviteError = (error as? ApiError)?.userFacingMessage ?: error.message }
+            )
+        }
+    }
+
+    fun loadPendingInvitations() {
+        if (invitationsRequested) return
+        invitationsRequested = true
+        reloadPendingInvitations()
+    }
+
+    private fun reloadPendingInvitations() {
+        viewModelScope.launch {
+            val instanceId = activeContext.first { it is ActiveContext.Instance }.instanceIdOrNull()
+            labGroupRepository.fetchPendingGroupInvitations(instanceId, serverId).fold(
+                onSuccess = { pendingInvitations = it.filter { invitation -> invitation.status == "pending" } },
+                onFailure = { error -> errorMessage = (error as? ApiError)?.userFacingMessage ?: error.message }
+            )
+        }
+    }
+
+    fun requestCancelInvitation(invitation: LabGroupInvitationDto) {
+        invitationPendingCancel = invitation
+    }
+
+    fun dismissCancelInvitation() {
+        invitationPendingCancel = null
+    }
+
+    fun confirmCancelInvitation() {
+        val invitation = invitationPendingCancel ?: return
+        viewModelScope.launch {
+            isCancellingInvitation = true
+            val instanceId = activeContext.value.instanceIdOrNull()
+            val result = labGroupRepository.cancelInvitation(instanceId, invitation.id)
+            isCancellingInvitation = false
+            invitationPendingCancel = null
+            result.fold(
+                onSuccess = { pendingInvitations = pendingInvitations.filterNot { it.id == invitation.id } },
+                onFailure = { error -> errorMessage = (error as? ApiError)?.userFacingMessage ?: error.message }
             )
         }
     }

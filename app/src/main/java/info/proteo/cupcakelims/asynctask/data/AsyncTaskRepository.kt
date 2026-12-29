@@ -109,6 +109,17 @@ class AsyncTaskRepository @Inject constructor(
         )
     }
 
+    suspend fun task(instanceId: String?, taskId: String): Result<AsyncTaskDetailDto> =
+        withApi(instanceId) { api, auth -> api.getTask(auth, taskId) }
+
+    suspend fun availableValidationSchemas(instanceId: String?): Result<List<ValidationSchemaDto>> =
+        withApi(instanceId) { api, auth -> api.availableValidationSchemas(auth) }
+
+    suspend fun queueTableValidation(
+        instanceId: String?,
+        request: TableValidationRequestDto
+    ): Result<TaskCreateResponseDto> = withApi(instanceId) { api, auth -> api.queueTableValidation(auth, request) }
+
     suspend fun downloadResult(instanceId: String?, taskId: String, targetDir: File): Result<File> {
         val info = downloadUrl(instanceId, taskId).getOrElse { return Result.failure(it) }
         val fileName = sanitizeFileName(info.filename, taskId)

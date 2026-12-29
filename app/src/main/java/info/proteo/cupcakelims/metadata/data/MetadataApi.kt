@@ -4,6 +4,7 @@ import info.proteo.cupcakelims.ontology.data.OntologySuggestionsResponse
 import info.proteo.cupcakelims.protocol.data.PaginatedResponse
 import okhttp3.MultipartBody
 import okhttp3.RequestBody
+import okhttp3.ResponseBody
 import retrofit2.http.Body
 import retrofit2.http.DELETE
 import retrofit2.http.GET
@@ -388,4 +389,58 @@ interface MetadataApi {
         @Header("Authorization") authorization: String,
         @Path("id") id: Long
     )
+
+    @GET("schemas/")
+    suspend fun listServerSchemas(
+        @Header("Authorization") authorization: String,
+        @Query("limit") limit: Int,
+        @Query("is_active") isActive: Boolean
+    ): PaginatedResponse<ServerSchemaDto>
+
+    @POST("metadata-tables/{id}/reorder_columns_by_schema_async/")
+    suspend fun reorderTableColumnsBySchema(
+        @Header("Authorization") authorization: String,
+        @Path("id") tableId: Long,
+        @Body request: ReorderBySchemaRequest
+    ): ReorderBySchemaResponse
+
+    @POST("metadata-table-templates/{id}/reorder_columns_by_schema_async/")
+    suspend fun reorderTemplateColumnsBySchema(
+        @Header("Authorization") authorization: String,
+        @Path("id") templateId: Long,
+        @Body request: ReorderBySchemaRequest
+    ): ReorderBySchemaResponse
+
+    @Multipart
+    @POST("metadata-tables/{id}/suggest_column_mapping/")
+    suspend fun suggestColumnMapping(
+        @Header("Authorization") authorization: String,
+        @Path("id") tableId: Long,
+        @Part file: MultipartBody.Part,
+        @Part("algorithm") algorithm: RequestBody
+    ): ResponseBody
+
+    @Multipart
+    @POST("metadata-tables/{id}/preview_column_override/")
+    suspend fun previewColumnOverride(
+        @Header("Authorization") authorization: String,
+        @Path("id") tableId: Long,
+        @Part file: MultipartBody.Part,
+        @Part("column_mapping") columnMapping: RequestBody,
+        @Part("update_value") updateValue: RequestBody,
+        @Part("update_modifiers") updateModifiers: RequestBody,
+        @Part("normalize_ontology") normalizeOntology: RequestBody
+    ): ResponseBody
+
+    @Multipart
+    @POST("metadata-tables/{id}/commit_column_override/")
+    suspend fun commitColumnOverride(
+        @Header("Authorization") authorization: String,
+        @Path("id") tableId: Long,
+        @Part file: MultipartBody.Part,
+        @Part("column_mapping") columnMapping: RequestBody,
+        @Part("update_value") updateValue: RequestBody,
+        @Part("update_modifiers") updateModifiers: RequestBody,
+        @Part("normalize_ontology") normalizeOntology: RequestBody
+    ): ResponseBody
 }
