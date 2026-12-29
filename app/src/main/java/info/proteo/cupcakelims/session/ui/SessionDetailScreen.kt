@@ -100,6 +100,8 @@ import coil.compose.AsyncImage
 import info.proteo.cupcakelims.bench.data.AccessibleTapTargetMetrics
 import info.proteo.cupcakelims.bench.data.BenchCommandTrigger
 import info.proteo.cupcakelims.bench.data.BenchOCRStreamRecorder
+import info.proteo.cupcakelims.data.backup.DeletedResourceDto
+import info.proteo.cupcakelims.instrument.data.InstrumentEntity
 import info.proteo.cupcakelims.session.data.CalculatorHistoryEntry
 import info.proteo.cupcakelims.session.data.MolarityHistoryEntry
 import info.proteo.cupcakelims.session.data.StepAnnotationEntity
@@ -146,6 +148,7 @@ fun SessionDetailScreen(
     val missingProtocolCount by viewModel.missingProtocolCount.collectAsState()
     val missingProtocolTitles by viewModel.missingProtocolTitles.collectAsState()
     val stepAnnotations by viewModel.stepAnnotations.collectAsState()
+    val missingBookingInstruments by viewModel.missingBookingInstruments.collectAsState()
     val annotationAuthors by viewModel.annotationAuthors.collectAsState()
     val stepReagents by viewModel.stepReagents.collectAsState()
     val keepScreenOnEnabled by viewModel.keepScreenOnEnabled.collectAsState()
@@ -379,7 +382,9 @@ fun SessionDetailScreen(
                                 transcribingServerIds.contains(annotation.serverId),
                             deviceTranscriptionJob = transcriptionJobs[annotation.clientId],
                             onCancelDeviceTranscription = { viewModel.cancelDeviceTranscription(annotation) },
-                            addedBy = viewModel.addedBy(annotation, annotationAuthors)
+                            addedBy = viewModel.addedBy(annotation, annotationAuthors),
+                            missingInstrument = missingBookingInstruments[annotation.clientId],
+                            lookupInstrumentDeletion = viewModel::lookupInstrumentDeletion
                         )
                     }
                     TextButton(
@@ -591,7 +596,9 @@ fun SessionDetailScreen(
                                         transcribingServerIds.contains(annotation.serverId),
                                     deviceTranscriptionJob = transcriptionJobs[annotation.clientId],
                                     onCancelDeviceTranscription = { viewModel.cancelDeviceTranscription(annotation) },
-                                    addedBy = viewModel.addedBy(annotation, annotationAuthors)
+                                    addedBy = viewModel.addedBy(annotation, annotationAuthors),
+                                    missingInstrument = missingBookingInstruments[annotation.clientId],
+                                    lookupInstrumentDeletion = viewModel::lookupInstrumentDeletion
                                 )
                             }
                             step.serverId?.let { stepServerId -> stepVariations[stepServerId] }.orEmpty().forEach { variation ->
@@ -905,7 +912,9 @@ private fun StepAnnotationRow(
     isServerTranscribing: Boolean = false,
     deviceTranscriptionJob: TranscriptionJobEntity? = null,
     onCancelDeviceTranscription: () -> Unit = {},
-    addedBy: String? = null
+    addedBy: String? = null,
+    missingInstrument: InstrumentEntity? = null,
+    lookupInstrumentDeletion: suspend (Long) -> List<DeletedResourceDto> = { emptyList() }
 ) {
     val context = LocalContext.current
     val presentation = presentationFor(annotation)
@@ -991,6 +1000,14 @@ private fun StepAnnotationRow(
         headlineContent = { Text(headline) },
         supportingContent = {
             Column {
+                if (missingInstrument != null) {
+                    MissingResourceBadge(
+                        kind = "Instrument",
+                        name = missingInstrument.name,
+                        lookup = { lookupInstrumentDeletion(missingInstrument.serverId) },
+                        modifier = Modifier.padding(top = 4.dp).testTag("bookingInstrumentMissing")
+                    )
+                }
                 when {
                     annotation.annotationType == "image" && annotation.fileUrl != null -> {
                         AsyncImage(

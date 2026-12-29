@@ -31,7 +31,7 @@ class ProjectMembershipMigrationTest {
         context.deleteDatabase(databaseName)
         try {
             helper.createDatabase(databaseName, 30).use { db ->
-                db.execSQL("PRAGMA user_version = 33")
+                db.execSQL("PRAGMA user_version = 34")
                 db.execSQL(
                     "INSERT INTO outbox (id, operationType, relatedClientId, status, retryCount, createdAt, sequence) " +
                         "VALUES ('operation', 'CREATE_JOB', 'job', 'pending', 0, 1, 1)"
@@ -50,7 +50,7 @@ class ProjectMembershipMigrationTest {
                 null,
                 SQLiteDatabase.OPEN_READONLY
             ).use { db ->
-                assertEquals(33, db.version)
+                assertEquals(34, db.version)
                 db.rawQuery("SELECT relatedClientId FROM outbox WHERE id = 'operation'", null).use { row ->
                     assertTrue(row.moveToFirst())
                     assertEquals("job", row.getString(0))
@@ -90,7 +90,7 @@ class ProjectMembershipMigrationTest {
                 val room = CupcakeDatabaseProvider(context).databaseFor(instanceId)
                 try {
                     val db = room.openHelper.writableDatabase
-                    assertEquals("Schema starting at $version", 32, db.version)
+                    assertEquals("Schema starting at $version", 33, db.version)
                     db.query("SELECT username, isForceOffline FROM instance_metadata WHERE id = 0").use { row ->
                         assertTrue("Metadata starting at $version", row.moveToFirst())
                         assertEquals("offline-user", row.getString(0))
@@ -133,7 +133,7 @@ class ProjectMembershipMigrationTest {
             val first = CupcakeDatabaseProvider(context).databaseFor(instanceId)
             try {
                 val database = first.openHelper.writableDatabase
-                assertEquals(32, database.version)
+                assertEquals(33, database.version)
                 database.execSQL("UPDATE sessions SET name = 'Edited after upgrade' WHERE clientId = 'session'")
                 database.execSQL("UPDATE step_annotations SET pendingFileName = NULL WHERE clientId = 'annotation'")
             } finally {
@@ -199,19 +199,19 @@ class ProjectMembershipMigrationTest {
             val generations = original.resolveSibling("${original.name}.generations")
 
             assertThrows(IOException::class.java) {
-                NotebookMigrationStorage(context).prepare(original, 32) { staged ->
+                NotebookMigrationStorage(context).prepare(original, 33) { staged ->
                     staged.writeText("interrupted migration")
                     throw IOException("Simulated interrupted migration")
                 }
             }
 
             assertOriginalSession(original)
-            assertFalse(generations.resolve("32").exists())
+            assertFalse(generations.resolve("33").exists())
             assertArrayEquals(bytes, generations.resolve("recovery-24").resolve(sourceAttachment.name).readBytes())
 
             val retry = CupcakeDatabaseProvider(context).databaseFor(instanceId)
             try {
-                assertEquals(32, retry.openHelper.writableDatabase.version)
+                assertEquals(33, retry.openHelper.writableDatabase.version)
             } finally {
                 retry.close()
             }
@@ -227,10 +227,10 @@ class ProjectMembershipMigrationTest {
                     room.openHelper.writableDatabase
                 }
                 assertOriginalSession(original)
-                assertFalse(original.resolveSibling("${original.name}.generations").resolve("32").exists())
+                assertFalse(original.resolveSibling("${original.name}.generations").resolve("33").exists())
 
                 sourceAttachment.writeBytes(bytes)
-                assertEquals(32, room.openHelper.writableDatabase.version)
+                assertEquals(33, room.openHelper.writableDatabase.version)
             } finally {
                 room.close()
             }
@@ -398,6 +398,26 @@ class ProjectMembershipMigrationTest {
                     assertTrue(row.moveToFirst())
                     assertEquals("HEp-3 dormancy", row.getString(0))
                     assertEquals(1700000000000L, row.getLong(1))
+                }
+            }
+        } finally {
+            InstrumentationRegistry.getInstrumentation().targetContext.deleteDatabase(name)
+        }
+    }
+
+    @Test
+    fun bookingAnnotationUsageMigrationAddsTheUsageLinkAndKeepsAnnotations() {
+        val name = "booking-usage-${UUID.randomUUID()}.db"
+        helper.createDatabase(name, 32).use { db ->
+            db.execSQL("INSERT INTO sessions (clientId, serverId, name, enabled, status, protocolServerIds, protocolClientIds, isLocallyAuthored, createdAt) VALUES ('session', 8, 'Rab10', 1, 'active', '[]', '[]', 0, 1)")
+            db.execSQL("INSERT INTO step_annotations (clientId, serverId, sessionClientId, stepClientId, annotationText, annotationType, scratched, `order`, createdAt) VALUES ('booking', 31, 'session', 'step', 'Instrument booking: Exploris 480', 'booking', 0, 0, 1)")
+        }
+        try {
+            helper.runMigrationsAndValidate(name, 33, true, bookingAnnotationUsageMigration).use { db ->
+                db.query("SELECT annotationText, instrumentUsageServerId FROM step_annotations WHERE clientId = 'booking'").use { row ->
+                    assertTrue(row.moveToFirst())
+                    assertEquals("Instrument booking: Exploris 480", row.getString(0))
+                    assertTrue(row.isNull(1))
                 }
             }
         } finally {

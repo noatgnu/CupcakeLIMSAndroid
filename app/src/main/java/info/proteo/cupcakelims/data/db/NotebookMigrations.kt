@@ -91,6 +91,12 @@ internal val missingSinceMigration = object : Migration(31, 32) {
     }
 }
 
+internal val bookingAnnotationUsageMigration = object : Migration(32, 33) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE step_annotations ADD COLUMN instrumentUsageServerId INTEGER")
+    }
+}
+
 internal val notebookMigrations = arrayOf(
     migration(6, 7,
         "ALTER TABLE jobs ADD COLUMN labGroupId INTEGER",
@@ -132,7 +138,8 @@ internal val notebookMigrations = arrayOf(
     transcriptionJobsMigration,
     stepVariationsMigration,
     jobNotesMigration,
-    missingSinceMigration
+    missingSinceMigration,
+    bookingAnnotationUsageMigration
 )
 
 private fun migration(from: Int, to: Int, vararg statements: String): Migration = object : Migration(from, to) {

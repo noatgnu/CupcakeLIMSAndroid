@@ -52,6 +52,7 @@ fun JobListScreen(
 ) {
     val jobs by viewModel.jobs.collectAsState()
     val isSignedIn by viewModel.isSignedIn.collectAsState()
+    val projectLabels by viewModel.projectLabels.collectAsState()
     var filterMenuExpanded by remember { mutableStateOf(false) }
 
     TutorialScreenEffect("jobList")
@@ -117,7 +118,7 @@ fun JobListScreen(
                     .tutorialAnchor("jobs.list")
             ) {
                 items(jobs, key = { it.clientId }) { job ->
-                    JobRow(job, isSignedIn, onClick = { onOpenJob(job.clientId) })
+                    JobRow(job, isSignedIn, projectLabels[job.clientId], onClick = { onOpenJob(job.clientId) })
                     HorizontalDivider()
                 }
             }
@@ -126,14 +127,14 @@ fun JobListScreen(
 }
 
 @Composable
-private fun JobRow(job: JobEntity, isSignedIn: Boolean, onClick: () -> Unit) {
+private fun JobRow(job: JobEntity, isSignedIn: Boolean, projectLabel: String?, onClick: () -> Unit) {
     val syncBadge = when {
         job.serverId != null -> null
         isSignedIn -> "Pending sync"
         else -> "Local only"
     }
     val statusLabel = job.status.replace('_', ' ').replaceFirstChar { it.uppercase() }
-    val subtitle = listOfNotNull(statusLabel, syncBadge).joinToString(" · ")
+    val subtitle = listOfNotNull(statusLabel, projectLabel, syncBadge).joinToString(" · ")
     ListItem(
         headlineContent = { Text(job.jobName?.takeIf { it.isNotBlank() } ?: "Untitled Job") },
         leadingContent = { Icon(Icons.Outlined.Assignment, contentDescription = null) },

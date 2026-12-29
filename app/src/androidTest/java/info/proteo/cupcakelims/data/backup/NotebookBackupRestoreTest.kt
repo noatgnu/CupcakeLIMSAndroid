@@ -311,6 +311,19 @@ class NotebookBackupRestoreTest {
             sourceDb.stepAnnotationDao().upsert(
                 StepAnnotationEntity(noteId, null, sessionId, "", "Bench values", "text", null, null, null, false, 0, 1_700_000_001_000L)
             )
+            val bookingId = UUID.randomUUID().toString()
+            sourceDb.stepAnnotationDao().upsert(
+                StepAnnotationEntity(
+                    clientId = bookingId,
+                    serverId = 61L,
+                    sessionClientId = sessionId,
+                    stepClientId = "",
+                    annotationText = "Instrument booking: Exploris 480",
+                    annotationType = "booking",
+                    createdAt = 1_700_000_001_500L,
+                    instrumentUsageServerId = 70L
+                )
+            )
             val table = MetadataTableDto(
                 id = -1L,
                 name = "Bench values",
@@ -353,6 +366,7 @@ class NotebookBackupRestoreTest {
             try {
                 val note = restoredDb.stepAnnotationDao().getByClientId(noteId)!!
                 assertEquals("", note.stepClientId)
+                assertEquals(70L, restoredDb.stepAnnotationDao().getByClientId(bookingId)!!.instrumentUsageServerId)
                 val restoredTable = restoredDb.cachedMetadataTableDao().getByKey(MetadataTableCacheStore.sessionAnnotationKey(noteId))!!
                 val dto = json.decodeFromString<MetadataTableDto>(restoredTable.payloadJson)
                 assertTrue(dto.id < 0)

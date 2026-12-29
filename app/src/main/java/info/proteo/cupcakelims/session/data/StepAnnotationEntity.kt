@@ -35,7 +35,8 @@ data class StepAnnotationEntity(
     val order: Int = 0,
     val createdAt: Long,
     val transcriptionLanguage: String? = null,
-    val translation: String? = null
+    val translation: String? = null,
+    val instrumentUsageServerId: Long? = null
 )
 
 @Dao

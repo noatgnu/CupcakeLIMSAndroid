@@ -16,6 +16,7 @@ import info.proteo.cupcakelims.data.sync.OutboxOperationType
 import info.proteo.cupcakelims.data.sync.OutboxRepository
 import info.proteo.cupcakelims.data.sync.SyncDependencyException
 import info.proteo.cupcakelims.instrument.data.CreateBookingRequest
+import info.proteo.cupcakelims.instrument.data.bookingEntityFrom
 import info.proteo.cupcakelims.protocol.data.ProtocolEntity
 import info.proteo.cupcakelims.protocol.data.ProtocolRepository
 import info.proteo.cupcakelims.transcription.queue.TranscriptionQueue
@@ -339,6 +340,8 @@ class SessionRepository @Inject constructor(
                 auth,
                 CreateInstrumentUsageStepAnnotationRequest(stepAnnotation = annotationDto.id, instrumentUsage = usage.id)
             )
+            val bookingDao = databaseProvider.databaseFor(instanceId).bookingDao()
+            bookingDao.upsert(bookingEntityFrom(usage, bookingDao.getByServerId(usage.id)?.clientId))
             stepAnnotationDao(instanceId).upsert(
                 StepAnnotationEntity(
                     clientId = UUID.randomUUID().toString(),
@@ -347,7 +350,8 @@ class SessionRepository @Inject constructor(
                     stepClientId = stepClientId,
                     annotationText = annotationText,
                     annotationType = "booking",
-                    createdAt = System.currentTimeMillis()
+                    createdAt = System.currentTimeMillis(),
+                    instrumentUsageServerId = usage.id
                 )
             )
         }

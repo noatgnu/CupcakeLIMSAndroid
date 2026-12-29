@@ -148,6 +148,8 @@ class InstrumentRepository @Inject constructor(
     fun observeAvailableInstruments(instanceId: String?): Flow<List<InstrumentEntity>> =
         instrumentDao(instanceId).observeAvailable()
 
+    fun observeSyncedBookings(instanceId: String?): Flow<List<BookingEntity>> = bookingDao(instanceId).observeSynced()
+
     fun observeBookings(instanceId: String?, instrumentServerId: Long): Flow<List<BookingEntity>> =
         bookingDao(instanceId).observeForInstrument(instrumentServerId)
 
@@ -156,31 +158,6 @@ class InstrumentRepository @Inject constructor(
         sdf.timeZone = TimeZone.getTimeZone("UTC")
         return sdf.format(Date(millis))
     }
-
-    private fun parseIso8601(value: String): Long {
-        val patterns = listOf("yyyy-MM-dd'T'HH:mm:ss.SSSSSS'Z'", "yyyy-MM-dd'T'HH:mm:ss'Z'")
-        for (pattern in patterns) {
-            try {
-                val sdf = SimpleDateFormat(pattern, Locale.US)
-                sdf.timeZone = TimeZone.getTimeZone("UTC")
-                return sdf.parse(value)?.time ?: continue
-            } catch (e: Exception) {
-            }
-        }
-        return System.currentTimeMillis()
-    }
-
-    private fun bookingDtoToEntity(dto: BookingDto, existingClientId: String?) = BookingEntity(
-        clientId = existingClientId ?: UUID.randomUUID().toString(),
-        serverId = dto.id,
-        instrumentServerId = dto.instrument,
-        timeStarted = dto.timeStarted?.let { parseIso8601(it) } ?: System.currentTimeMillis(),
-        timeEnded = dto.timeEnded?.let { parseIso8601(it) },
-        description = dto.description.orEmpty(),
-        maintenance = dto.maintenance,
-        approved = dto.approved,
-        createdAt = System.currentTimeMillis()
-    )
 
     suspend fun createBooking(
         instanceId: String?,
@@ -213,7 +190,7 @@ class InstrumentRepository @Inject constructor(
         }
         return result.fold(
             onSuccess = { dto ->
-                bookingDao(instanceId).upsert(bookingDtoToEntity(dto, entity.clientId))
+                bookingDao(instanceId).upsert(bookingEntityFrom(dto, entity.clientId))
                 Result.success(Unit)
             },
             onFailure = { error ->
@@ -242,7 +219,7 @@ class InstrumentRepository @Inject constructor(
                 entity.maintenance
             )
         )
-        bookingDao(instanceId).upsert(bookingDtoToEntity(dto, entity.clientId))
+        bookingDao(instanceId).upsert(bookingEntityFrom(dto, entity.clientId))
     }
 
     suspend fun refetchBookings(instanceId: String?, instrumentServerId: Long) {
@@ -255,7 +232,7 @@ class InstrumentRepository @Inject constructor(
         val seenServerIds = page.results.map { it.id }.toSet()
         for (dto in page.results) {
             val existing = dao.getByServerId(dto.id)
-            dao.upsert(bookingDtoToEntity(dto, existing?.clientId))
+            dao.upsert(bookingEntityFrom(dto, existing?.clientId))
         }
         val stale = dao.allSyncedForInstrument(instrumentServerId).filter { it.serverId !in seenServerIds }
         if (stale.isNotEmpty()) dao.deleteByClientIds(stale.map { it.clientId })

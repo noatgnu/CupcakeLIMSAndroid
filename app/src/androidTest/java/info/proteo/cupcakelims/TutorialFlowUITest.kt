@@ -446,7 +446,7 @@ class TutorialFlowUITest {
         composeRule.onNodeWithText("Save").await().performClick()
 
         awaitStepTitle("Save a Molarity calculation")
-        composeRule.onNodeWithTag("session.addTextNote").await().performClick()
+        composeRule.onNodeWithTag("session.addTextNote").await().performScrollTo().performClick()
         composeRule.onNodeWithText("Molarity calculator").await().performClick()
         composeRule.onNode(hasSetTextAction() and hasText("Concentration")).await().performTextInput("50")
         composeRule.onNode(hasSetTextAction() and hasText("Volume")).await().performTextInput("100")

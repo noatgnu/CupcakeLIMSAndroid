@@ -191,6 +191,28 @@ class SessionDetailViewModel @AssistedInject constructor(
         .map { list -> list.groupBy { it.stepClientId } }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())
 
+    val missingBookingInstruments: StateFlow<Map<String, InstrumentEntity>> = activeContext
+        .flatMapLatest { ctx ->
+            val instanceId = ctx.instanceIdOrNull()
+            combine(
+                sessionRepository.observeStepAnnotations(instanceId, clientId),
+                instrumentRepository.observeSyncedBookings(instanceId),
+                instrumentRepository.observeInstruments(instanceId)
+            ) { annotations, bookings, instruments ->
+                val bookingsByServerId = bookings.associateBy { it.serverId }
+                val missingInstruments = instruments.filter { it.missingSince != null }.associateBy { it.serverId }
+                annotations.mapNotNull { annotation ->
+                    val usageId = annotation.instrumentUsageServerId ?: return@mapNotNull null
+                    val booking = bookingsByServerId[usageId] ?: return@mapNotNull null
+                    missingInstruments[booking.instrumentServerId]?.let { annotation.clientId to it }
+                }.toMap()
+            }
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())
+
+    suspend fun lookupInstrumentDeletion(instrumentServerId: Long): List<DeletedResourceDto> =
+        backupReplayRepository.lookupDeletedResources(listOf(DeletedResourceQuery("instrument", instrumentServerId)))
+
     val transcriptionJobs: StateFlow<Map<String, TranscriptionJobEntity>> = activeContext
         .flatMapLatest { ctx -> transcriptionQueue.observe(ctx.instanceIdOrNull()) }
         .map { jobs -> jobs.associateBy { it.annotationClientId } }

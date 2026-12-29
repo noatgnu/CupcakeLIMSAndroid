@@ -35,7 +35,7 @@ class ProtocolListScreenTest {
             every { currentContext() } returns ActiveContext.Standalone
         }
         val protocolRepository = mockk<ProtocolRepository> {
-            every { observeProtocols(any()) } returns flowOf(protocols)
+            every { observeAvailableProtocols(any()) } returns flowOf(protocols)
         }
         val syncTrigger = mockk<SyncTrigger>(relaxed = true)
         return ProtocolListViewModel(instanceRepository, protocolRepository, syncTrigger)

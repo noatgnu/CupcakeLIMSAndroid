@@ -48,6 +48,7 @@ fun SessionListScreen(
     var searchQuery by rememberSaveable { mutableStateOf("") }
     val visibleSessions = filterBySearch(sessions, searchQuery) { listOf(it.name, it.status) }
     val isSignedIn by viewModel.isSignedIn.collectAsState()
+    val protocolTitles by viewModel.protocolTitles.collectAsState()
     TutorialScreenEffect("sessionList")
 
     Scaffold(
@@ -88,7 +89,7 @@ fun SessionListScreen(
             }
             LazyColumn(modifier = Modifier.fillMaxWidth().weight(1f)) {
                 items(visibleSessions, key = { it.clientId }) { session ->
-                    SessionRow(session, isSignedIn, onClick = { onOpenSession(session.clientId) })
+                    SessionRow(session, isSignedIn, protocolTitles[session.clientId].orEmpty(), onClick = { onOpenSession(session.clientId) })
                     HorizontalDivider()
                 }
             }
@@ -97,7 +98,7 @@ fun SessionListScreen(
 }
 
 @Composable
-private fun SessionRow(session: SessionEntity, isSignedIn: Boolean, onClick: () -> Unit) {
+private fun SessionRow(session: SessionEntity, isSignedIn: Boolean, protocolTitles: List<String>, onClick: () -> Unit) {
     val subtitle = buildString {
         append(
             when {
@@ -106,7 +107,9 @@ private fun SessionRow(session: SessionEntity, isSignedIn: Boolean, onClick: () 
                 else -> "Local only"
             }
         )
-        if (session.protocolClientIds.isNotEmpty()) {
+        if (protocolTitles.isNotEmpty()) {
+            append(" · ${protocolTitles.joinToString(", ")}")
+        } else if (session.protocolClientIds.isNotEmpty()) {
             append(" · ${session.protocolClientIds.size} protocol(s)")
         }
     }

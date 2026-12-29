@@ -991,7 +991,8 @@ internal object NotebookBackupRestore {
                     translation = annotation.translation,
                     scratched = annotation.scratched,
                     order = annotation.order,
-                    createdAt = annotation.createdAtUnixMs
+                    createdAt = annotation.createdAtUnixMs,
+                    instrumentUsageServerId = annotation.sourceInstrumentUsageId?.toLongOrNull()
                 )
             )
         }

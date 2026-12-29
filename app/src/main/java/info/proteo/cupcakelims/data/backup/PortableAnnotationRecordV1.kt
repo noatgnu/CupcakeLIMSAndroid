@@ -95,6 +95,7 @@ internal data class PortableAnnotationRecordV1(
                 transcription = entity.transcription,
                 language = entity.transcriptionLanguage,
                 translation = entity.translation,
+                sourceInstrumentUsageId = entity.instrumentUsageServerId?.toString(),
                 attachment = attachment
             ).also { it.validate() }
         }

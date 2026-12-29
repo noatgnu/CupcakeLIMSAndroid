@@ -12,6 +12,7 @@ import info.proteo.cupcakelims.core.storage.instanceIdOrNull
 import info.proteo.cupcakelims.data.sync.SyncTrigger
 import info.proteo.cupcakelims.job.data.JobEntity
 import info.proteo.cupcakelims.job.data.JobRepository
+import info.proteo.cupcakelims.project.data.ProjectRepository
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -36,6 +37,7 @@ enum class JobStatusFilter(val label: String, val wireValue: String?) {
 class JobListViewModel @Inject constructor(
     instanceRepository: InstanceRepository,
     private val jobRepository: JobRepository,
+    projectRepository: ProjectRepository,
     private val syncTrigger: SyncTrigger
 ) : ViewModel() {
 
@@ -59,6 +61,18 @@ class JobListViewModel @Inject constructor(
             .filter { status.wireValue == null || it.status == status.wireValue }
             .filter { query.isBlank() || it.jobName.orEmpty().contains(query, ignoreCase = true) }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    val projectLabels: StateFlow<Map<String, String>> = activeContext
+        .flatMapLatest { ctx -> combine(allJobs, projectRepository.observeProjects(ctx.instanceIdOrNull())) { jobs, projects -> jobs to projects } }
+        .map { (jobs, projects) ->
+            val byClientId = projects.associateBy { it.clientId }
+            val byServerId = projects.filter { it.serverId != null }.associateBy { it.serverId }
+            jobs.mapNotNull { job ->
+                val project = job.projectClientId?.let(byClientId::get) ?: job.projectId?.let(byServerId::get)
+                project?.let { job.clientId to if (it.missingSince != null) "${it.projectName} · Missing" else it.projectName }
+            }.toMap()
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())
 
     val isSignedIn: StateFlow<Boolean> = activeContext
         .map { it is ActiveContext.Instance }

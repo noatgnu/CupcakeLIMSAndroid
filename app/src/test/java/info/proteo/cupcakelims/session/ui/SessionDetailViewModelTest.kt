@@ -7,10 +7,13 @@ import info.proteo.cupcakelims.core.network.NotificationSocket
 import info.proteo.cupcakelims.core.network.TimeKeeperEvent
 import info.proteo.cupcakelims.core.storage.ActiveContext
 import info.proteo.cupcakelims.core.storage.KnownInstance
+import info.proteo.cupcakelims.instrument.data.BookingEntity
+import info.proteo.cupcakelims.instrument.data.InstrumentEntity
 import info.proteo.cupcakelims.instrument.data.InstrumentRepository
 import info.proteo.cupcakelims.protocol.data.ProtocolRepository
 import info.proteo.cupcakelims.session.data.SessionEntity
 import info.proteo.cupcakelims.session.data.SessionRepository
+import info.proteo.cupcakelims.session.data.StepAnnotationEntity
 import info.proteo.cupcakelims.storage.data.ReagentRepository
 import info.proteo.cupcakelims.transcription.data.TranscriptionCoordinator
 import info.proteo.cupcakelims.transcription.data.OnDeviceTranslator
@@ -32,6 +35,7 @@ import info.proteo.cupcakelims.session.data.StepVariationRepository
 import info.proteo.cupcakelims.ui.components.DurationFieldValues
 import io.mockk.coEvery
 import kotlinx.coroutines.launch
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -63,7 +67,9 @@ class SessionDetailViewModelTest {
         events: MutableSharedFlow<TimeKeeperEvent> = MutableSharedFlow(),
         stepVariationRepository: StepVariationRepository = mockk(relaxed = true) {
             every { observeForSession(any(), any()) } returns flowOf(emptyList())
-        }
+        },
+        annotations: List<StepAnnotationEntity> = emptyList(),
+        instrumentRepository: InstrumentRepository = mockk(relaxed = true)
     ): Fixture {
         val instance = KnownInstance("inst-1", "Lab", "https://example.test/api/v1/")
         val instanceRepository = mockk<InstanceRepository> {
@@ -75,7 +81,7 @@ class SessionDetailViewModelTest {
         val sessionRepository = mockk<SessionRepository>(relaxed = true) {
             every { observeSession("inst-1", "sess-1") } returns flowOf(session)
             every { observeTimeKeepers("inst-1", "sess-1") } returns flowOf(emptyList())
-            every { observeStepAnnotations("inst-1", "sess-1") } returns flowOf(emptyList())
+            every { observeStepAnnotations("inst-1", "sess-1") } returns flowOf(annotations)
         }
 
         val notificationSocket = mockk<NotificationSocket> {
@@ -88,7 +94,7 @@ class SessionDetailViewModelTest {
             instanceRepository = instanceRepository,
             sessionRepository = sessionRepository,
             protocolRepository = mockk<ProtocolRepository>(relaxed = true),
-            instrumentRepository = mockk<InstrumentRepository>(relaxed = true),
+            instrumentRepository = instrumentRepository,
             reagentRepository = mockk<ReagentRepository>(relaxed = true),
             transcriptionCoordinator = mockk<TranscriptionCoordinator>(relaxed = true),
             notificationSocket = notificationSocket,
@@ -110,6 +116,31 @@ class SessionDetailViewModelTest {
             appearanceStore = mockk<AppearanceStore>(relaxed = true)
         )
         return Fixture(viewModel, sessionRepository, stepVariationRepository)
+    }
+
+    @Test
+    fun `a booking note is flagged only when its booked instrument is missing`() = runTest(testDispatcher) {
+        val annotations = listOf(
+            StepAnnotationEntity(clientId = "gone", sessionClientId = "sess-1", stepClientId = "step", annotationText = "Instrument booking: Retired Q Exactive", annotationType = "booking", createdAt = 1, instrumentUsageServerId = 70),
+            StepAnnotationEntity(clientId = "kept", sessionClientId = "sess-1", stepClientId = "step", annotationText = "Instrument booking: Exploris 480", annotationType = "booking", createdAt = 1, instrumentUsageServerId = 71),
+            StepAnnotationEntity(clientId = "unlinked", sessionClientId = "sess-1", stepClientId = "step", annotationText = "Instrument booking: Retired Q Exactive", annotationType = "booking", createdAt = 1)
+        )
+        val retired = InstrumentEntity(serverId = 4, name = "Retired Q Exactive", missingSince = 1_700_000_000_000)
+        val instrumentRepository = mockk<InstrumentRepository>(relaxed = true) {
+            every { observeSyncedBookings("inst-1") } returns flowOf(
+                listOf(
+                    BookingEntity(clientId = "b70", serverId = 70, instrumentServerId = 4, timeStarted = 1, description = "", createdAt = 1),
+                    BookingEntity(clientId = "b71", serverId = 71, instrumentServerId = 5, timeStarted = 1, description = "", createdAt = 1)
+                )
+            )
+            every { observeInstruments("inst-1") } returns flowOf(listOf(retired, InstrumentEntity(serverId = 5, name = "Exploris 480")))
+        }
+        val viewModel = fixture(annotations = annotations, instrumentRepository = instrumentRepository).viewModel
+        val collector = launch { viewModel.missingBookingInstruments.collect {} }
+        advanceUntilIdle()
+
+        assertEquals(mapOf("gone" to retired), viewModel.missingBookingInstruments.value)
+        collector.cancel()
     }
 
     @Test
