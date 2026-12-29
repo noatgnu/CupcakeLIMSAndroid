@@ -78,6 +78,7 @@ fun MainTabsScreen(
     onCreateJob: () -> Unit,
     onOpenMetadataEditor: (String) -> Unit = {},
     onOpenLocalSdrf: () -> Unit = {},
+    onOpenMetadataTables: () -> Unit = {},
     onOpenPendingLocalSdrfEditor: (String) -> Unit = {},
     onOpenStorageLocation: (Long) -> Unit,
     onCreateStorageLocation: (Long?) -> Unit,
@@ -201,6 +202,7 @@ fun MainTabsScreen(
                         onCreateJob = onCreateJob,
                         onOpenMetadataEditor = onOpenMetadataEditor,
                         onOpenLocalSdrf = onOpenLocalSdrf,
+                        onOpenMetadataTables = onOpenMetadataTables,
                         onOpenPendingLocalSdrfEditor = onOpenPendingLocalSdrfEditor
                     )
                     MainTab.STORAGE -> StorageTwoPane(

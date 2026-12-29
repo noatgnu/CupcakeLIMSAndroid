@@ -13,6 +13,14 @@ import info.proteo.cupcakelims.auth.data.InstanceRepository
 import info.proteo.cupcakelims.core.network.ApiError
 import info.proteo.cupcakelims.core.network.userFacingMessage
 import info.proteo.cupcakelims.core.storage.instanceIdOrNull
+import info.proteo.cupcakelims.data.backup.BackupReplayRepository
+import info.proteo.cupcakelims.data.backup.DeletedResourceDto
+import info.proteo.cupcakelims.data.backup.DeletedResourceQuery
+import info.proteo.cupcakelims.instrument.data.BookingEntity
+import info.proteo.cupcakelims.instrument.data.InstrumentEntity
+import info.proteo.cupcakelims.instrument.data.InstrumentRepository
+import info.proteo.cupcakelims.job.data.JobBookingEntity
+import info.proteo.cupcakelims.job.data.JobBookingRepository
 import info.proteo.cupcakelims.job.data.JobEntity
 import info.proteo.cupcakelims.job.data.JobRepository
 import info.proteo.cupcakelims.labgroup.data.LabGroupEntity
@@ -46,7 +54,10 @@ class JobDetailViewModel @AssistedInject constructor(
     private val jobRepository: JobRepository,
     projectRepository: ProjectRepository,
     private val labGroupRepository: LabGroupRepository,
-    localSdrfDocumentStore: LocalSdrfDocumentStore
+    localSdrfDocumentStore: LocalSdrfDocumentStore,
+    private val jobBookingRepository: JobBookingRepository,
+    instrumentRepository: InstrumentRepository,
+    private val backupReplayRepository: BackupReplayRepository
 ) : ViewModel() {
 
     @AssistedFactory
@@ -169,6 +180,77 @@ class JobDetailViewModel @AssistedInject constructor(
     private var tableTemplateSearchJob: Job? = null
 
     private var refreshedTableId: Long? = null
+    private var refreshedBookingsJobServerId: Long? = null
+
+    private val instruments: StateFlow<List<InstrumentEntity>> = activeContext
+        .flatMapLatest { ctx -> instrumentRepository.observeInstruments(ctx.instanceIdOrNull()) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    val jobInstrument: StateFlow<InstrumentEntity?> = combine(job, instruments) { current, all ->
+        current?.instrumentServerId?.let { id -> all.firstOrNull { it.serverId == id } }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
+    val bookingRows: StateFlow<List<JobBookingRow>> = activeContext
+        .flatMapLatest { ctx ->
+            val instanceId = ctx.instanceIdOrNull()
+            combine(
+                jobBookingRepository.observeBookings(instanceId, clientId),
+                instrumentRepository.observeSyncedBookings(instanceId),
+                instruments
+            ) { bookings, usages, all ->
+                val usagesByServerId = usages.associateBy { it.serverId }
+                val instrumentsByServerId = all.associateBy { it.serverId }
+                bookings.map { booking ->
+                    val usage = booking.instrumentUsageServerId?.let(usagesByServerId::get)
+                    JobBookingRow(booking, usage, usage?.let { instrumentsByServerId[it.instrumentServerId] })
+                }
+            }
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    val bookableInstruments: StateFlow<List<InstrumentEntity>> = activeContext
+        .flatMapLatest { ctx -> instrumentRepository.observeAvailableInstruments(ctx.instanceIdOrNull()) }
+        .map { list -> list.filter { it.enabled && it.acceptsBookings } }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    var showBookingDialog by mutableStateOf(false)
+        private set
+    var isSavingBooking by mutableStateOf(false)
+        private set
+    var bookingErrorMessage by mutableStateOf<String?>(null)
+        private set
+
+    fun openBookingDialog() {
+        bookingErrorMessage = null
+        showBookingDialog = true
+    }
+
+    fun dismissBookingDialog() {
+        showBookingDialog = false
+    }
+
+    fun clearBookingError() {
+        bookingErrorMessage = null
+    }
+
+    fun saveBooking(instrumentServerId: Long, instrumentName: String, timeStarted: String, timeEnded: String?, description: String) {
+        if (isSavingBooking) return
+        isSavingBooking = true
+        bookingErrorMessage = null
+        viewModelScope.launch {
+            val result = jobBookingRepository.book(
+                activeContext.value.instanceIdOrNull(), clientId, instrumentServerId, instrumentName, timeStarted, timeEnded, description
+            )
+            isSavingBooking = false
+            result.fold(
+                onSuccess = { showBookingDialog = false },
+                onFailure = { error -> bookingErrorMessage = (error as? ApiError)?.userFacingMessage ?: error.message }
+            )
+        }
+    }
+
+    suspend fun lookupInstrumentDeletion(instrumentServerId: Long): List<DeletedResourceDto> =
+        backupReplayRepository.lookupDeletedResources(listOf(DeletedResourceQuery("instrument", instrumentServerId)))
 
     init {
         viewModelScope.launch {
@@ -177,6 +259,11 @@ class JobDetailViewModel @AssistedInject constructor(
                     funder = current.funder.orEmpty()
                     costCenter = current.costCenter.orEmpty()
                     fundingSeeded = true
+                }
+                val jobServerId = current?.serverId
+                if (jobServerId != null && jobServerId != refreshedBookingsJobServerId) {
+                    refreshedBookingsJobServerId = jobServerId
+                    launch { jobBookingRepository.refresh(activeContext.value.instanceIdOrNull(), clientId) }
                 }
                 val tableId = current?.metadataTableId
                 if (tableId != null && tableId != refreshedTableId) {
@@ -399,3 +486,10 @@ class JobDetailViewModel @AssistedInject constructor(
         }
     }
 }
+
+data class JobBookingRow(
+    val booking: JobBookingEntity,
+    val usage: BookingEntity?,
+    val instrument: InstrumentEntity?
+)
+

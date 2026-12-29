@@ -15,6 +15,7 @@ import info.proteo.cupcakelims.data.sync.OutboxEntity
 import info.proteo.cupcakelims.data.sync.OutboxOperationType
 import info.proteo.cupcakelims.instrument.data.BookingEntity
 import info.proteo.cupcakelims.instrument.data.InstrumentEntity
+import info.proteo.cupcakelims.job.data.JobBookingEntity
 import info.proteo.cupcakelims.job.data.JobEntity
 import info.proteo.cupcakelims.labgroup.data.LabGroupEntity
 import info.proteo.cupcakelims.metadata.data.BulkSampleValueEntry
@@ -139,8 +140,9 @@ class NotebookBackupRestoreTest {
             )
             val jobId = UUID.randomUUID().toString()
             sourceDb.jobDao().upsert(
-                JobEntity(jobId, 303L, "Run 1", "analysis", "submitted", labGroupId = 11L, metadataTableId = 400L, createdAt = 1_700_000_000_000L, updatedAt = 1_700_000_000_000L, projectId = 7L)
+                JobEntity(jobId, 303L, "Run 1", "analysis", "submitted", labGroupId = 11L, metadataTableId = 400L, createdAt = 1_700_000_000_000L, updatedAt = 1_700_000_000_000L, projectId = 7L, instrumentServerId = 300L)
             )
+            sourceDb.jobBookingDao().upsert(JobBookingEntity(UUID.randomUUID().toString(), 330L, jobId, "Instrument booking for Analytical Balance A", 0, 301L))
 
             val metadataDto = MetadataTableDto(
                 id = 400L,
@@ -235,6 +237,11 @@ class NotebookBackupRestoreTest {
                 assertEquals(1, restoredDb.instrumentDao().all().size)
                 assertEquals(1, restoredDb.bookingDao().all().size)
                 assertEquals(1, restoredDb.jobDao().all().size)
+                assertEquals(300L, restoredDb.jobDao().all().single().instrumentServerId)
+                val restoredBooking = restoredDb.jobBookingDao().all().single()
+                assertEquals(330L, restoredBooking.serverId)
+                assertEquals(301L, restoredBooking.instrumentUsageServerId)
+                assertEquals(jobId, restoredBooking.jobClientId)
                 assertEquals(1, restoredDb.protocolDao().allWithSectionsAndSteps().size)
                 assertEquals(1, restoredDb.protocolRatingDao().all().size)
                 assertEquals(

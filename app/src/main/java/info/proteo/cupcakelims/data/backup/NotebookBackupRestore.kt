@@ -12,6 +12,7 @@ import info.proteo.cupcakelims.data.db.CupcakeDatabase
 import info.proteo.cupcakelims.data.db.InstanceMetadataEntity
 import info.proteo.cupcakelims.instrument.data.BookingEntity
 import info.proteo.cupcakelims.instrument.data.InstrumentEntity
+import info.proteo.cupcakelims.job.data.JobBookingEntity
 import info.proteo.cupcakelims.job.data.JobEntity
 import info.proteo.cupcakelims.labgroup.data.LabGroupEntity
 import info.proteo.cupcakelims.metadata.data.CachedMetadataTableEntity
@@ -768,7 +769,22 @@ internal object NotebookBackupRestore {
                     updatedAt = job.updatedAtUnixMs,
                     projectId = job.projectServerId?.toLongOrNull(),
                     projectClientId = job.projectId,
-                    ownerUsername = job.ownerUsername
+                    ownerUsername = job.ownerUsername,
+                    instrumentServerId = job.instrumentServerId?.toLongOrNull()
+                )
+            )
+        }
+
+        for (annotation in decoded.instrumentJobAnnotations) {
+            if (annotation.type != "booking") continue
+            db.jobBookingDao().upsert(
+                JobBookingEntity(
+                    clientId = annotation.id,
+                    serverId = annotation.sourceServerId.toLong(),
+                    jobClientId = annotation.instrumentJobId,
+                    annotationText = annotation.text.orEmpty(),
+                    order = annotation.order,
+                    instrumentUsageServerId = annotation.instrumentUsageServerId?.toLongOrNull()
                 )
             )
         }

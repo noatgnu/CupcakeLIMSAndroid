@@ -17,7 +17,7 @@ import info.proteo.cupcakelims.data.sync.OutboxRepository
 import info.proteo.cupcakelims.data.sync.SyncDependencyException
 import info.proteo.cupcakelims.instrument.data.CreateBookingRequest
 import info.proteo.cupcakelims.instrument.data.bookingEntityFrom
-import info.proteo.cupcakelims.instrument.data.instrumentEntityFrom
+import info.proteo.cupcakelims.instrument.data.cacheBookingWithInstrument
 import info.proteo.cupcakelims.protocol.data.ProtocolEntity
 import info.proteo.cupcakelims.protocol.data.ProtocolRepository
 import info.proteo.cupcakelims.transcription.queue.TranscriptionQueue
@@ -432,8 +432,6 @@ class SessionRepository @Inject constructor(
     internal suspend fun linkBookingAnnotations(instanceId: String?, sessionClientId: String, baseUrl: String, auth: String) {
         val dao = stepAnnotationDao(instanceId)
         val database = databaseProvider.databaseFor(instanceId)
-        val bookingDao = database.bookingDao()
-        val instrumentDao = database.instrumentDao()
         val unlinked = dao.allSyncedForSession(sessionClientId)
             .filter { it.annotationType == "booking" && it.instrumentUsageServerId == null }
         for (annotation in unlinked) {
@@ -444,10 +442,7 @@ class SessionRepository @Inject constructor(
                     .results.firstOrNull() ?: continue
                 val instrumentApi = apiClientProvider.instrumentApi(baseUrl)
                 val usage = instrumentApi.getBooking(auth, link.instrumentUsage)
-                if (instrumentDao.getByServerId(usage.instrument) == null) {
-                    instrumentDao.upsert(instrumentEntityFrom(instrumentApi.getInstrument(auth, usage.instrument)))
-                }
-                bookingDao.upsert(bookingEntityFrom(usage, bookingDao.getByServerId(usage.id)?.clientId))
+                cacheBookingWithInstrument(database, instrumentApi, auth, usage)
                 dao.getByClientId(annotation.clientId)?.let { dao.upsert(it.copy(instrumentUsageServerId = usage.id)) }
             } catch (e: CancellationException) {
                 throw e

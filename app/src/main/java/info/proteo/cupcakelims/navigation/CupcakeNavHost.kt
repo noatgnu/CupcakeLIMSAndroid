@@ -31,6 +31,7 @@ import info.proteo.cupcakelims.job.ui.JobDetailScreen
 import info.proteo.cupcakelims.job.ui.JobListScreen
 import info.proteo.cupcakelims.labgroup.ui.CreateLabGroupScreen
 import info.proteo.cupcakelims.labgroup.ui.LabGroupDetailScreen
+import info.proteo.cupcakelims.labgroup.ui.LabGroupPermissionsScreen
 import info.proteo.cupcakelims.labgroup.ui.LabGroupListScreen
 import info.proteo.cupcakelims.labgroup.ui.LabGroupsTwoPane
 import info.proteo.cupcakelims.labgroup.ui.PendingInvitationsScreen
@@ -48,6 +49,8 @@ import info.proteo.cupcakelims.metadata.ui.FavouritesManagementScreen
 import info.proteo.cupcakelims.metadata.ui.LocalSdrfBrowserScreen
 import info.proteo.cupcakelims.metadata.ui.LocalSdrfEditorScreen
 import info.proteo.cupcakelims.metadata.ui.MetadataTableEditorScreen
+import info.proteo.cupcakelims.metadata.ui.MetadataTableEditorViewModel
+import info.proteo.cupcakelims.metadata.ui.MetadataTablesBrowserScreen
 import info.proteo.cupcakelims.ontology.ui.OfflineOntologyDataScreen
 import info.proteo.cupcakelims.ontology.ui.OfflineOntologyDataViewModel
 import info.proteo.cupcakelims.ontology.ui.ReferenceDataImportErrorDialog
@@ -180,6 +183,7 @@ fun CupcakeNavHost(
                 onCreateJob = { navController.navigate(CreateJobRoute) },
                 onOpenMetadataEditor = { clientId -> navController.navigate(MetadataTableEditorRoute(clientId)) },
                 onOpenLocalSdrf = { navController.navigate(LocalSdrfBrowserRoute) },
+                onOpenMetadataTables = { navController.navigate(MetadataTablesBrowserRoute) },
                 onOpenPendingLocalSdrfEditor = { docId ->
                     navController.navigate(LocalSdrfEditorRoute(docId, isPendingJobTable = true))
                 },
@@ -342,7 +346,17 @@ fun CupcakeNavHost(
                 onBack = { navController.popBackStack() },
                 onCreateJob = { navController.navigate(CreateJobRoute) },
                 onOpenJob = { clientId -> navController.navigate(JobDetailRoute(clientId)) },
-                onOpenLocalSdrf = { navController.navigate(LocalSdrfBrowserRoute) }
+                onOpenLocalSdrf = { navController.navigate(LocalSdrfBrowserRoute) },
+                onOpenMetadataTables = { navController.navigate(MetadataTablesBrowserRoute) }
+            )
+        }
+
+        composable<MetadataTablesBrowserRoute> {
+            MetadataTablesBrowserScreen(
+                onBack = { navController.popBackStack() },
+                onOpenTable = { tableId ->
+                    navController.navigate(MetadataTableEditorRoute(MetadataTableEditorViewModel.standaloneKey(tableId)))
+                }
             )
         }
 
@@ -394,7 +408,8 @@ fun CupcakeNavHost(
                 onBack = { navController.popBackStack() },
                 onCreateLabGroup = { navController.navigate(CreateLabGroupRoute()) },
                 onOpenPendingInvitations = { navController.navigate(LabGroupPendingInvitationsRoute) },
-                onEditLabGroup = { serverId -> navController.navigate(CreateLabGroupRoute(serverId)) }
+                onEditLabGroup = { serverId -> navController.navigate(CreateLabGroupRoute(serverId)) },
+                onManagePermissions = { serverId -> navController.navigate(LabGroupPermissionsRoute(serverId)) }
             )
         }
 
@@ -411,7 +426,16 @@ fun CupcakeNavHost(
                 serverId = route.serverId,
                 onBack = { navController.popBackStack() },
                 onEdit = { serverId -> navController.navigate(CreateLabGroupRoute(serverId)) },
+                onManagePermissions = { serverId -> navController.navigate(LabGroupPermissionsRoute(serverId)) },
                 onLeft = { navController.popBackStack() }
+            )
+        }
+
+        composable<LabGroupPermissionsRoute> { backStackEntry ->
+            val route = backStackEntry.toRoute<LabGroupPermissionsRoute>()
+            LabGroupPermissionsScreen(
+                labGroupId = route.labGroupId,
+                onBack = { navController.popBackStack() }
             )
         }
 

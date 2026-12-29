@@ -44,6 +44,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import info.proteo.cupcakelims.labgroup.data.LabGroupEntity
@@ -51,10 +53,13 @@ import info.proteo.cupcakelims.metadata.data.LocalSdrfDocument
 import info.proteo.cupcakelims.metadata.data.MetadataTableSummary
 import info.proteo.cupcakelims.metadata.data.MetadataTableTemplateDto
 import info.proteo.cupcakelims.project.ui.ProjectClientPicker
+import info.proteo.cupcakelims.session.ui.BookInstrumentAnnotationDialog
 import info.proteo.cupcakelims.tutorial.ui.TutorialScreenEffect
 import info.proteo.cupcakelims.ui.components.MissingResourceBadge
 import info.proteo.cupcakelims.ui.restored.RestoredReadOnlyNotice
 import info.proteo.cupcakelims.ui.restored.isEditableInContext
+import java.text.DateFormat
+import java.util.Date
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -149,6 +154,22 @@ fun JobDetailScreen(
                         detail = "This job's project is no longer available to you. It may have been deleted, or you may no longer have access to it. Choose another project above to relink the job.",
                         modifier = Modifier.padding(bottom = 8.dp).testTag("jobMissingProject")
                     )
+                }
+                val jobInstrument by viewModel.jobInstrument.collectAsState()
+                jobInstrument?.let { instrument ->
+                    if (instrument.missingSince != null) {
+                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(bottom = 8.dp)) {
+                            Text("Instrument: ", modifier = Modifier.padding(end = 4.dp))
+                            MissingResourceBadge(
+                                kind = "Instrument",
+                                name = instrument.name,
+                                lookup = { viewModel.lookupInstrumentDeletion(instrument.serverId) },
+                                modifier = Modifier.testTag("jobInstrumentMissing")
+                            )
+                        }
+                    } else {
+                        Text("Instrument: ${instrument.name}", modifier = Modifier.padding(bottom = 4.dp).testTag("jobInstrumentRow"))
+                    }
                 }
                 if (current.serverId == null) {
                     Text(
@@ -264,9 +285,62 @@ fun JobDetailScreen(
                     Text("Submit")
                 }
                 HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
+                val bookingRows by viewModel.bookingRows.collectAsState()
+                Text("Bookings", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(bottom = 8.dp).semantics { heading() })
+                bookingRows.forEach { row ->
+                    Column(modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp).testTag("jobBookingRow_${row.booking.serverId}")) {
+                        val instrument = row.instrument
+                        when {
+                            row.usage == null -> Text(row.booking.annotationText.ifBlank { "Booking" })
+                            instrument?.missingSince != null -> MissingResourceBadge(
+                                kind = "Instrument",
+                                name = instrument.name,
+                                lookup = { viewModel.lookupInstrumentDeletion(instrument.serverId) },
+                                modifier = Modifier.testTag("jobBookingInstrumentMissing")
+                            )
+                            else -> Text(instrument?.name ?: row.booking.annotationText.ifBlank { "Booking" })
+                        }
+                        row.usage?.let { usage ->
+                            Text(
+                                DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(usage.timeStarted)),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.secondary
+                            )
+                        }
+                    }
+                }
+                val canBookInstrument = current.serverId != null && current.metadataTableId != null &&
+                    assignableLabGroups.any { it.serverId == current.labGroupId }
+                OutlinedButton(
+                    onClick = viewModel::openBookingDialog,
+                    enabled = canBookInstrument && jobEditable,
+                    modifier = Modifier.testTag("bookInstrumentForJobButton")
+                ) {
+                    Text("Book Instrument")
+                }
+                HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
                 JobNotesSection(jobClientId = current.clientId)
             }
         }
+    }
+
+    if (viewModel.showBookingDialog) {
+        val bookableInstruments by viewModel.bookableInstruments.collectAsState()
+        BookInstrumentAnnotationDialog(
+            instruments = bookableInstruments,
+            onSave = { instrumentServerId, instrumentName, timeStarted, timeEnded, description ->
+                viewModel.saveBooking(instrumentServerId, instrumentName, timeStarted, timeEnded, description)
+            },
+            onDismiss = viewModel::dismissBookingDialog
+        )
+    }
+    viewModel.bookingErrorMessage?.let { message ->
+        AlertDialog(
+            onDismissRequest = viewModel::clearBookingError,
+            title = { Text("Couldn't book instrument") },
+            text = { Text(message) },
+            confirmButton = { TextButton(onClick = viewModel::clearBookingError) { Text("OK") } }
+        )
     }
 
     if (viewModel.showCancelDialog) {

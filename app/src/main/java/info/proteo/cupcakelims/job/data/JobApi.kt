@@ -101,6 +101,25 @@ interface JobApi {
         @Body body: CreateMetadataFromTemplateRequest
     ): CreateMetadataFromTemplateResponse
 
+    @PATCH("instrument-jobs/{id}/")
+    suspend fun updateInstrument(
+        @Header("Authorization") authorization: String,
+        @Path("id") id: Long,
+        @Body body: UpdateJobInstrumentRequest
+    ): JobDto
+
+    @GET("instrument-usage-job-annotations/")
+    suspend fun listInstrumentUsageJobAnnotations(
+        @Header("Authorization") authorization: String,
+        @Query("instrument_job_annotation") jobAnnotationId: Long
+    ): PaginatedResponse<InstrumentUsageJobAnnotationDto>
+
+    @POST("instrument-usage-job-annotations/")
+    suspend fun linkInstrumentUsageJobAnnotation(
+        @Header("Authorization") authorization: String,
+        @Body body: CreateInstrumentUsageJobAnnotationRequest
+    ): InstrumentUsageJobAnnotationDto
+
     @GET("instrument-job-annotations/")
     suspend fun listJobNotes(
         @Header("Authorization") authorization: String,

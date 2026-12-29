@@ -97,6 +97,15 @@ internal val bookingAnnotationUsageMigration = object : Migration(32, 33) {
     }
 }
 
+internal val jobBookingsMigration = object : Migration(33, 34) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE jobs ADD COLUMN instrumentServerId INTEGER")
+        db.execSQL("CREATE TABLE IF NOT EXISTS `job_bookings` (`clientId` TEXT NOT NULL, `serverId` INTEGER NOT NULL, `jobClientId` TEXT NOT NULL, `annotationText` TEXT NOT NULL, `order` INTEGER NOT NULL, `instrumentUsageServerId` INTEGER, PRIMARY KEY(`clientId`), FOREIGN KEY(`jobClientId`) REFERENCES `jobs`(`clientId`) ON UPDATE NO ACTION ON DELETE CASCADE )")
+        db.execSQL("CREATE INDEX IF NOT EXISTS `index_job_bookings_jobClientId` ON `job_bookings` (`jobClientId`)")
+        db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS `index_job_bookings_serverId` ON `job_bookings` (`serverId`)")
+    }
+}
+
 internal val notebookMigrations = arrayOf(
     migration(6, 7,
         "ALTER TABLE jobs ADD COLUMN labGroupId INTEGER",
@@ -139,7 +148,8 @@ internal val notebookMigrations = arrayOf(
     stepVariationsMigration,
     jobNotesMigration,
     missingSinceMigration,
-    bookingAnnotationUsageMigration
+    bookingAnnotationUsageMigration,
+    jobBookingsMigration
 )
 
 private fun migration(from: Int, to: Int, vararg statements: String): Migration = object : Migration(from, to) {

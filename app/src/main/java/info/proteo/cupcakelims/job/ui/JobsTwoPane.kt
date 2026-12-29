@@ -19,6 +19,7 @@ fun JobsTwoPane(
     onCreateJob: () -> Unit,
     onOpenMetadataEditor: (String) -> Unit = {},
     onOpenLocalSdrf: () -> Unit = {},
+    onOpenMetadataTables: () -> Unit = {},
     onOpenPendingLocalSdrfEditor: (String) -> Unit = {}
 ) {
     var selected by rememberSaveable { mutableStateOf<String?>(null) }
@@ -31,7 +32,8 @@ fun JobsTwoPane(
                 onBack = onBack,
                 onCreateJob = onCreateJob,
                 onOpenJob = onSelect,
-                onOpenLocalSdrf = onOpenLocalSdrf
+                onOpenLocalSdrf = onOpenLocalSdrf,
+                onOpenMetadataTables = onOpenMetadataTables
             )
         },
         detailPane = { clientId ->

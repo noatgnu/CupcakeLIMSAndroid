@@ -11,6 +11,8 @@ import info.proteo.cupcakelims.data.db.CupcakeDatabaseProvider
 import info.proteo.cupcakelims.data.sync.OutboxOperationType
 import info.proteo.cupcakelims.data.sync.OutboxRepository
 import info.proteo.cupcakelims.data.sync.SyncDependencyException
+import info.proteo.cupcakelims.metadata.data.AdvancedAutofillRequestDto
+import info.proteo.cupcakelims.metadata.data.AdvancedAutofillResponseDto
 import info.proteo.cupcakelims.metadata.data.BulkSampleValueEntry
 import info.proteo.cupcakelims.metadata.data.BulkUpdateSampleValuesRequest
 import info.proteo.cupcakelims.metadata.data.CreateMetadataColumnRequest
@@ -305,6 +307,7 @@ class JobRepository @Inject constructor(
                     metadataTableName = dto.metadataTableName,
                     canEditStaffOnlyColumns = dto.canEditStaffOnlyColumns,
                     ownerUsername = dto.userUsername,
+                    instrumentServerId = dto.instrument,
                     isLocallyAuthored = existing?.isLocallyAuthored ?: false,
                     createdAt = existing?.createdAt ?: System.currentTimeMillis(),
                     updatedAt = System.currentTimeMillis()
@@ -468,6 +471,14 @@ class JobRepository @Inject constructor(
         if (baseUrl == null || auth == null) return Result.failure(ApiError.Transport(IOException("Not signed in")))
 
         return safeApiCall { apiClientProvider.metadataApi(baseUrl).revokeShareToken(auth, tableId) }
+    }
+
+    suspend fun advancedAutofill(instanceId: String?, tableId: Long, request: AdvancedAutofillRequestDto): Result<AdvancedAutofillResponseDto> {
+        val baseUrl = resolveBaseUrl(instanceId)
+        val auth = authHeader(instanceId)
+        if (baseUrl == null || auth == null) return Result.failure(ApiError.Transport(IOException("Not signed in")))
+
+        return safeApiCall { apiClientProvider.metadataApi(baseUrl).advancedAutofill(auth, tableId, request) }
     }
 
     suspend fun removeSamples(instanceId: String?, tableId: Long, sampleIndices: List<Int>): Result<SamplesRemovedResponseDto> {

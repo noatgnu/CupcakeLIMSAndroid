@@ -25,5 +25,6 @@ data class JobEntity(
     val updatedAt: Long,
     val projectId: Long? = null,
     val projectClientId: String? = null,
-    val ownerUsername: String? = null
+    val ownerUsername: String? = null,
+    val instrumentServerId: Long? = null
 )

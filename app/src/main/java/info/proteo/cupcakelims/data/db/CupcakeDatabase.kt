@@ -12,6 +12,8 @@ import info.proteo.cupcakelims.instrument.data.InstrumentDao
 import info.proteo.cupcakelims.instrument.data.InstrumentEntity
 import info.proteo.cupcakelims.job.data.JobDao
 import info.proteo.cupcakelims.job.data.JobEntity
+import info.proteo.cupcakelims.job.data.JobBookingDao
+import info.proteo.cupcakelims.job.data.JobBookingEntity
 import info.proteo.cupcakelims.job.data.JobNoteDao
 import info.proteo.cupcakelims.job.data.JobNoteEntity
 import info.proteo.cupcakelims.labgroup.data.LabGroupDao
@@ -77,9 +79,10 @@ import info.proteo.cupcakelims.transcription.queue.TranscriptionJobEntity
         TranscriptionTermEntity::class,
         TranscriptionJobEntity::class,
         StepVariationEntity::class,
-        JobNoteEntity::class
+        JobNoteEntity::class,
+        JobBookingEntity::class
     ],
-    version = 33,
+    version = 34,
     exportSchema = true,
     autoMigrations = [
         AutoMigration(from = 1, to = 2),
@@ -132,4 +135,5 @@ abstract class CupcakeDatabase : RoomDatabase() {
     abstract fun transcriptionJobDao(): TranscriptionJobDao
     abstract fun stepVariationDao(): StepVariationDao
     abstract fun jobNoteDao(): JobNoteDao
+    abstract fun jobBookingDao(): JobBookingDao
 }

@@ -22,7 +22,26 @@ data class JobDto(
     val metadataTableName: String? = null,
     val canEditStaffOnlyColumns: Boolean = false,
     val project: Long? = null,
-    val userUsername: String? = null
+    val userUsername: String? = null,
+    val instrument: Long? = null
+)
+
+@Serializable
+data class InstrumentUsageJobAnnotationDto(
+    val id: Long,
+    val instrumentJobAnnotation: Long,
+    val instrumentUsage: Long
+)
+
+@Serializable
+data class CreateInstrumentUsageJobAnnotationRequest(
+    val instrumentJobAnnotation: Long,
+    val instrumentUsage: Long
+)
+
+@Serializable
+data class UpdateJobInstrumentRequest(
+    val instrument: Long
 )
 
 @Serializable

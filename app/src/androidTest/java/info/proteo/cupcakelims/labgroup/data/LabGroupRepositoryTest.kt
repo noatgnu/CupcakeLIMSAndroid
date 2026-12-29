@@ -184,4 +184,56 @@ class LabGroupRepositoryTest {
         assertTrue(result.isSuccess)
         assertEquals(2, server.requestCount)
     }
+
+    private fun json(body: String) = MockResponse().setResponseCode(200).setHeader("Content-Type", "application/json").setBody(body)
+
+    @Test
+    fun setPermissionPatchesAnExistingRecordAndSendsFalseFlags() = runTest {
+        every { secureTokenStore.deviceToken(instanceId) } returns "token"
+        server.enqueue(json("""{"count":1,"next":null,"previous":null,"results":[{"id":40,"user":7,"lab_group":3,"can_view":true,"can_invite":true,"can_manage":false,"can_process_jobs":false}]}"""))
+        server.enqueue(json("""{"id":40,"user":7,"lab_group":3,"can_view":true,"can_invite":false,"can_manage":false,"can_process_jobs":false}"""))
+
+        val result = repository.setPermission(instanceId, 3L, 7L, LabGroupPermissionFlags(canView = true, canInvite = false, canManage = false, canProcessJobs = false))
+
+        assertTrue(result.isSuccess)
+        assertEquals(false, result.getOrNull()?.canInvite)
+        val lookup = server.takeRequest()
+        assertEquals("GET", lookup.method)
+        assertTrue(lookup.path!!.contains("lab_group=3") && lookup.path!!.contains("user=7"))
+        val patch = server.takeRequest()
+        assertEquals("PATCH", patch.method)
+        assertEquals("/lab-group-permissions/40/", patch.path)
+        val body = patch.body.readUtf8()
+        assertTrue(body, body.contains("\"can_invite\":false") && body.contains("\"can_process_jobs\":false") && body.contains("\"can_view\":true"))
+    }
+
+    @Test
+    fun setPermissionCreatesARecordWhenTheMemberHasNone() = runTest {
+        every { secureTokenStore.deviceToken(instanceId) } returns "token"
+        server.enqueue(json(emptyListPage))
+        server.enqueue(json("""{"id":41,"user":8,"lab_group":3,"can_view":true,"can_invite":false,"can_manage":false,"can_process_jobs":true}"""))
+
+        val result = repository.setPermission(instanceId, 3L, 8L, LabGroupPermissionFlags(canView = true, canInvite = false, canManage = false, canProcessJobs = true))
+
+        assertTrue(result.isSuccess)
+        server.takeRequest()
+        val post = server.takeRequest()
+        assertEquals("POST", post.method)
+        assertEquals("/lab-group-permissions/", post.path)
+        val body = post.body.readUtf8()
+        assertTrue(body, body.contains("\"user\":8") && body.contains("\"lab_group\":3") && body.contains("\"can_process_jobs\":true"))
+    }
+
+    @Test
+    fun fetchPermissionsFollowsEveryPage() = runTest {
+        every { secureTokenStore.deviceToken(instanceId) } returns "token"
+        val next = server.url("/lab-group-permissions/?lab_group=3&page=2").toString()
+        server.enqueue(json("""{"count":2,"next":"$next","previous":null,"results":[{"id":40,"user":7,"lab_group":3,"can_view":true}]}"""))
+        server.enqueue(json("""{"count":2,"next":null,"previous":null,"results":[{"id":41,"user":8,"lab_group":3,"can_manage":true}]}"""))
+
+        val result = repository.fetchPermissions(instanceId, 3L)
+
+        assertEquals(listOf(7L, 8L), result.getOrNull()?.map { it.user })
+        assertEquals(true, result.getOrNull()?.last()?.canManage)
+    }
 }

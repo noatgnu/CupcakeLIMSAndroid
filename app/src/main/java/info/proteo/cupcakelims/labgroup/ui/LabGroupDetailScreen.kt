@@ -18,6 +18,8 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.ui.platform.testTag
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material.icons.Icons
@@ -51,6 +53,7 @@ fun LabGroupDetailScreen(
     serverId: Long,
     onBack: () -> Unit,
     onEdit: (Long) -> Unit,
+    onManagePermissions: (Long) -> Unit,
     onLeft: () -> Unit,
     viewModel: LabGroupDetailViewModel = hiltViewModel<LabGroupDetailViewModel, LabGroupDetailViewModel.Factory>(
         key = serverId.toString(),
@@ -143,6 +146,15 @@ fun LabGroupDetailScreen(
                     modifier = Modifier.padding(top = 16.dp)
                 ) {
                     Text("Invite Member…")
+                }
+            }
+
+            if (current.canManage) {
+                OutlinedButton(
+                    onClick = { onManagePermissions(viewModel.serverId) },
+                    modifier = Modifier.padding(top = 8.dp).testTag("manageLabGroupPermissionsButton")
+                ) {
+                    Text("Manage Permissions…")
                 }
             }
 

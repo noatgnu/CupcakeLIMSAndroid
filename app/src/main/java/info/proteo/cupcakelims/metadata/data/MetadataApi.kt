@@ -14,9 +14,29 @@ import retrofit2.http.POST
 import retrofit2.http.Part
 import retrofit2.http.Path
 import retrofit2.http.Query
+import retrofit2.http.QueryMap
 import retrofit2.http.Url
 
 interface MetadataApi {
+    @GET("metadata-tables/")
+    suspend fun listMetadataTables(
+        @Header("Authorization") authorization: String,
+        @QueryMap query: Map<String, String>
+    ): PaginatedResponse<MetadataTableListItemDto>
+
+    @PATCH("metadata-tables/{id}/")
+    suspend fun updateMetadataTable(
+        @Header("Authorization") authorization: String,
+        @Path("id") id: Long,
+        @Body body: UpdateMetadataTableRequest
+    ): MetadataTableDto
+
+    @DELETE("metadata-tables/{id}/")
+    suspend fun deleteMetadataTable(
+        @Header("Authorization") authorization: String,
+        @Path("id") id: Long
+    )
+
     @GET("metadata-tables/{id}/")
     suspend fun getMetadataTable(
         @Header("Authorization") authorization: String,
@@ -59,6 +79,13 @@ interface MetadataApi {
         @Header("Authorization") authorization: String,
         @Path("id") id: Long
     )
+
+    @POST("metadata-tables/{id}/advanced_autofill/")
+    suspend fun advancedAutofill(
+        @Header("Authorization") authorization: String,
+        @Path("id") id: Long,
+        @Body body: AdvancedAutofillRequestDto
+    ): AdvancedAutofillResponseDto
 
     @POST("metadata-tables/{id}/remove_samples/")
     suspend fun removeSamples(

@@ -7,6 +7,7 @@ import retrofit2.http.Header
 import retrofit2.http.PATCH
 import retrofit2.http.POST
 import retrofit2.http.Path
+import retrofit2.http.Query
 import retrofit2.http.Url
 
 interface LabGroupApi {
@@ -33,6 +34,32 @@ interface LabGroupApi {
         @Path("id") id: Long,
         @Body body: CreateLabGroupRequest
     ): LabGroupDto
+
+    @GET("lab-group-permissions/")
+    suspend fun listPermissions(
+        @Header("Authorization") authorization: String,
+        @Query("lab_group") labGroupId: Long,
+        @Query("user") userId: Long? = null
+    ): PaginatedResponse<LabGroupPermissionDto>
+
+    @GET
+    suspend fun listPermissionsPage(
+        @Url url: String,
+        @Header("Authorization") authorization: String
+    ): PaginatedResponse<LabGroupPermissionDto>
+
+    @POST("lab-group-permissions/")
+    suspend fun createPermission(
+        @Header("Authorization") authorization: String,
+        @Body body: CreateLabGroupPermissionRequest
+    ): LabGroupPermissionDto
+
+    @PATCH("lab-group-permissions/{id}/")
+    suspend fun updatePermission(
+        @Header("Authorization") authorization: String,
+        @Path("id") id: Long,
+        @Body body: LabGroupPermissionFlags
+    ): LabGroupPermissionDto
 
     @GET("lab-groups/{id}/members/")
     suspend fun getMembers(

@@ -18,7 +18,8 @@ fun LabGroupsTwoPane(
     onBack: (() -> Unit)?,
     onCreateLabGroup: () -> Unit,
     onOpenPendingInvitations: () -> Unit,
-    onEditLabGroup: (Long) -> Unit
+    onEditLabGroup: (Long) -> Unit,
+    onManagePermissions: (Long) -> Unit
 ) {
     var selected by rememberSaveable { mutableStateOf<Long?>(null) }
 
@@ -38,6 +39,7 @@ fun LabGroupsTwoPane(
                 serverId = serverId,
                 onBack = { selected = null },
                 onEdit = onEditLabGroup,
+                onManagePermissions = onManagePermissions,
                 onLeft = { selected = null }
             )
         },

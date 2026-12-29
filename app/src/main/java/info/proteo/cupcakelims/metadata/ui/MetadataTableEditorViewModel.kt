@@ -36,6 +36,7 @@ import info.proteo.cupcakelims.metadata.data.MetadataColumnTemplateDto
 import info.proteo.cupcakelims.metadata.data.MetadataEditableColumn
 import info.proteo.cupcakelims.metadata.data.MetadataEditableModifier
 import info.proteo.cupcakelims.metadata.data.MetadataEditorColumnRules
+import info.proteo.cupcakelims.metadata.data.AdvancedAutofillDraft
 import info.proteo.cupcakelims.metadata.data.MetadataEditorEngine
 import info.proteo.cupcakelims.metadata.data.MetadataEditorPreferences
 import info.proteo.cupcakelims.metadata.data.SdrfAnnotationTool
@@ -68,6 +69,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
@@ -104,13 +106,44 @@ class MetadataTableEditorViewModel @AssistedInject constructor(
         fun create(jobClientId: String): MetadataTableEditorViewModel
     }
 
+    companion object {
+        private const val STANDALONE_PREFIX = "metadata-table:"
+
+        fun standaloneKey(tableId: Long): String = "$STANDALONE_PREFIX$tableId"
+
+        fun standaloneTableId(key: String): Long? =
+            key.takeIf { it.startsWith(STANDALONE_PREFIX) }?.removePrefix(STANDALONE_PREFIX)?.toLongOrNull()
+    }
+
     private val json = Json { ignoreUnknownKeys = true }
 
     private val activeContext = instanceRepository.activeContext
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), instanceRepository.currentContext())
 
+    val standaloneTableId: Long? = standaloneTableId(jobClientId)
+
     val job: StateFlow<JobEntity?> = activeContext
-        .flatMapLatest { ctx -> jobRepository.observeJob(ctx.instanceIdOrNull(), jobClientId) }
+        .flatMapLatest { ctx ->
+            val instanceId = ctx.instanceIdOrNull()
+            val tableId = standaloneTableId
+            if (tableId == null) {
+                jobRepository.observeJob(instanceId, jobClientId)
+            } else {
+                combine(
+                    databaseProvider.databaseFor(instanceId).instanceMetadataDao().observe(),
+                    jobRepository.observeMetadataTable(instanceId, tableId)
+                ) { metadata, table ->
+                    JobEntity(
+                        clientId = jobClientId,
+                        metadataTableId = tableId,
+                        metadataTableName = table?.name,
+                        canEditStaffOnlyColumns = metadata?.isStaff == true,
+                        createdAt = 0,
+                        updatedAt = 0
+                    )
+                }
+            }
+        }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
     val outboxSyncStatus: StateFlow<OutboxColumnSyncStatus> = activeContext
@@ -605,6 +638,52 @@ class MetadataTableEditorViewModel @AssistedInject constructor(
                     reloadMetadata()
                 }
             }
+        }
+    }
+
+    var advancedAutofillDraft by mutableStateOf<AdvancedAutofillDraft?>(null)
+        private set
+    var isRunningAdvancedAutofill by mutableStateOf(false)
+        private set
+    var advancedAutofillError by mutableStateOf<String?>(null)
+        private set
+    var advancedAutofillResult by mutableStateOf<String?>(null)
+        private set
+
+    fun openAdvancedAutofill() {
+        advancedAutofillError = null
+        advancedAutofillDraft = AdvancedAutofillDraft(targetSampleCount = metadataTableSampleCount.toString())
+    }
+
+    fun updateAdvancedAutofill(transform: (AdvancedAutofillDraft) -> AdvancedAutofillDraft) {
+        advancedAutofillDraft = advancedAutofillDraft?.let(transform)
+    }
+
+    fun dismissAdvancedAutofill() {
+        advancedAutofillDraft = null
+        advancedAutofillError = null
+    }
+
+    fun dismissAdvancedAutofillResult() {
+        advancedAutofillResult = null
+    }
+
+    fun runAdvancedAutofill() {
+        if (isRunningAdvancedAutofill) return
+        val tableId = job.value?.metadataTableId ?: return
+        val request = advancedAutofillDraft?.toRequest(metadataTableSampleCount) ?: return
+        isRunningAdvancedAutofill = true
+        advancedAutofillError = null
+        viewModelScope.launch {
+            jobRepository.advancedAutofill(activeContext.value.instanceIdOrNull(), tableId, request).fold(
+                onSuccess = { response ->
+                    advancedAutofillDraft = null
+                    advancedAutofillResult = "Filled ${response.samplesModified ?: 0} sample(s) across ${response.columnsModified ?: 0} column(s)."
+                    reloadMetadata()
+                },
+                onFailure = { error -> advancedAutofillError = (error as? ApiError)?.userFacingMessage ?: error.message }
+            )
+            isRunningAdvancedAutofill = false
         }
     }
 

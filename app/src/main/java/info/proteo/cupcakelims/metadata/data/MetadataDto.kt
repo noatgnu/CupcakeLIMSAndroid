@@ -49,6 +49,33 @@ data class MetadataTableDto(
 )
 
 @Serializable
+data class MetadataTableListItemDto(
+    val id: Long,
+    val name: String? = null,
+    val description: String? = null,
+    val sampleCount: Int = 0,
+    val ownerUsername: String? = null,
+    val labGroup: Long? = null,
+    val labGroupName: String? = null,
+    val isLocked: Boolean = false,
+    val isPublished: Boolean = false,
+    val columnCount: Int = 0,
+    val sampleRange: String? = null,
+    val canEdit: Boolean = false
+)
+
+@Serializable
+data class UpdateMetadataTableRequest(
+    val name: String,
+    val description: String?,
+    val sampleCount: Int,
+    val sampleCountConfirmed: Boolean?,
+    val labGroup: Long?,
+    val isPublished: Boolean,
+    val isLocked: Boolean
+)
+
+@Serializable
 data class CreateMetadataTableRequest(
     val name: String,
     val sampleCount: Int
@@ -255,4 +282,33 @@ data class ReplaceColumnValueResponse(
     val modifiersDeleted: Int = 0,
     val samplesRevertedToDefault: Int = 0,
     val poolColumnsUpdated: Int = 0
+)
+
+@Serializable
+data class AutofillVariationDto(
+    val columnId: Long,
+    val type: String,
+    val start: Int? = null,
+    val end: Int? = null,
+    val step: Int? = null,
+    val values: List<String>? = null,
+    val pattern: String? = null,
+    val count: Int? = null
+)
+
+@Serializable
+data class AdvancedAutofillRequestDto(
+    val templateSamples: List<Int>,
+    val targetSampleCount: Int,
+    val variations: List<AutofillVariationDto>,
+    val fillStrategy: String
+)
+
+@Serializable
+data class AdvancedAutofillResponseDto(
+    val status: String? = null,
+    val samplesModified: Int? = null,
+    val columnsModified: Int? = null,
+    val variationsCombinations: Int? = null,
+    val strategy: String? = null
 )

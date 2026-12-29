@@ -20,6 +20,7 @@ import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.Assignment
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Description
+import androidx.compose.material.icons.outlined.TableChart
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Scaffold
@@ -48,6 +49,7 @@ fun JobListScreen(
     onCreateJob: () -> Unit,
     onOpenJob: (String) -> Unit,
     onOpenLocalSdrf: () -> Unit = {},
+    onOpenMetadataTables: () -> Unit = {},
     viewModel: JobListViewModel = hiltViewModel()
 ) {
     val jobs by viewModel.jobs.collectAsState()
@@ -74,6 +76,14 @@ fun JobListScreen(
                         modifier = Modifier.testTag("localSdrfFilesButton")
                     ) {
                         Icon(Icons.Outlined.Description, contentDescription = "Local SDRF files")
+                    }
+                    if (isSignedIn) {
+                        IconButton(
+                            onClick = onOpenMetadataTables,
+                            modifier = Modifier.testTag("metadataTablesBrowserButton")
+                        ) {
+                            Icon(Icons.Outlined.TableChart, contentDescription = "Metadata tables")
+                        }
                     }
                     IconButton(
                         onClick = onCreateJob,

@@ -1,6 +1,7 @@
 package info.proteo.cupcakelims.data.backup
 
 import info.proteo.cupcakelims.instrument.data.BookingEntity
+import info.proteo.cupcakelims.job.data.JobBookingEntity
 import info.proteo.cupcakelims.instrument.data.InstrumentEntity
 import info.proteo.cupcakelims.job.data.JobEntity
 import java.util.UUID
@@ -194,7 +195,8 @@ internal data class PortableInstrumentJobRecordV1(
         fun from(
             entity: JobEntity,
             resolvedProjectId: String? = null,
-            resolvedLabGroupId: String? = null
+            resolvedLabGroupId: String? = null,
+            resolvedInstrumentId: String? = null
         ): PortableInstrumentJobRecordV1 = PortableInstrumentJobRecordV1(
             id = PortableRecordValuesV1.canonicalId(entity.clientId),
             sourceServerId = entity.serverId?.toString(),
@@ -203,6 +205,8 @@ internal data class PortableInstrumentJobRecordV1(
             status = entity.status,
             projectId = resolvedProjectId,
             projectServerId = entity.projectId?.toString(),
+            instrumentId = resolvedInstrumentId,
+            instrumentServerId = entity.instrumentServerId?.toString(),
             labGroupId = resolvedLabGroupId,
             labGroupServerId = entity.labGroupId?.toString(),
             labGroupName = entity.labGroupName,
@@ -248,5 +252,18 @@ internal data class PortableInstrumentJobAnnotationRecordV1(
 
         fun decode(line: String): PortableInstrumentJobAnnotationRecordV1 =
             json.decodeFromString<PortableInstrumentJobAnnotationRecordV1>(line).also { it.validate() }
+
+        fun from(entity: JobBookingEntity, resolvedUsageId: String? = null): PortableInstrumentJobAnnotationRecordV1 =
+            PortableInstrumentJobAnnotationRecordV1(
+                id = PortableRecordValuesV1.canonicalId(entity.clientId),
+                sourceServerId = entity.serverId.toString(),
+                instrumentJobId = PortableRecordValuesV1.canonicalId(entity.jobClientId),
+                text = entity.annotationText,
+                type = "booking",
+                role = "user",
+                order = entity.order,
+                instrumentUsageId = resolvedUsageId,
+                instrumentUsageServerId = entity.instrumentUsageServerId?.toString()
+            ).also { it.validate() }
     }
 }

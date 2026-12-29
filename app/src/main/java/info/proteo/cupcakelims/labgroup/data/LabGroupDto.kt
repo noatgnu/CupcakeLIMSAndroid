@@ -83,3 +83,33 @@ data class AddMemberRequest(
 data class AddMemberResponse(
     val message: String
 )
+
+@Serializable
+data class LabGroupPermissionDto(
+    val id: Long,
+    val user: Long,
+    val userUsername: String? = null,
+    val labGroup: Long,
+    val canView: Boolean = false,
+    val canInvite: Boolean = false,
+    val canManage: Boolean = false,
+    val canProcessJobs: Boolean = false
+)
+
+@Serializable
+data class LabGroupPermissionFlags(
+    val canView: Boolean,
+    val canInvite: Boolean,
+    val canManage: Boolean,
+    val canProcessJobs: Boolean
+)
+
+@Serializable
+data class CreateLabGroupPermissionRequest(
+    val user: Long,
+    val labGroup: Long,
+    val canView: Boolean,
+    val canInvite: Boolean,
+    val canManage: Boolean,
+    val canProcessJobs: Boolean
+)

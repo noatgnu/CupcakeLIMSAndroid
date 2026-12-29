@@ -23,6 +23,7 @@ import androidx.compose.material.icons.automirrored.outlined.Undo
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.ClearAll
 import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.AutoFixHigh
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.ContentPaste
 import androidx.compose.material.icons.outlined.Download
@@ -389,6 +390,12 @@ fun MetadataTableEditorScreen(
                                     )
                                     if (tableEditable) {
                                         DropdownMenuItem(
+                                            text = { Text("Advanced Autofill…") },
+                                            leadingIcon = { Icon(Icons.Outlined.AutoFixHigh, contentDescription = null) },
+                                            onClick = { toolsMenuOpen = false; viewModel.openAdvancedAutofill() },
+                                            modifier = Modifier.testTag("advancedAutofillMenuItem")
+                                        )
+                                        DropdownMenuItem(
                                             text = { Text("Remove Samples") },
                                             leadingIcon = { Icon(Icons.Outlined.PersonRemove, contentDescription = null) },
                                             onClick = { toolsMenuOpen = false; viewModel.openRemoveSamplesDialog() }
@@ -423,6 +430,12 @@ fun MetadataTableEditorScreen(
                             }
                         } else {
                             if (tableEditable) {
+                                IconButton(
+                                    onClick = viewModel::openAdvancedAutofill,
+                                    modifier = Modifier.testTag("advancedAutofillButton")
+                                ) {
+                                    Icon(Icons.Outlined.AutoFixHigh, contentDescription = "Advanced autofill")
+                                }
                                 IconButton(
                                     onClick = viewModel::openRemoveSamplesDialog,
                                     modifier = Modifier.testTag("removeSamplesButton")
@@ -865,6 +878,27 @@ fun MetadataTableEditorScreen(
         }
     }
 
+    viewModel.advancedAutofillDraft?.let { draft ->
+        AdvancedAutofillDialog(
+            draft = draft,
+            columns = viewModel.metadataColumns.filter { !it.hidden && !it.readonly && (canEditStaffOnly || !it.staffOnly) }.sortedBy { it.columnPosition },
+            sampleCount = viewModel.metadataTableSampleCount,
+            isRunning = viewModel.isRunningAdvancedAutofill,
+            errorMessage = viewModel.advancedAutofillError,
+            onChange = viewModel::updateAdvancedAutofill,
+            onApply = viewModel::runAdvancedAutofill,
+            onDismiss = viewModel::dismissAdvancedAutofill
+        )
+    }
+    viewModel.advancedAutofillResult?.let { message ->
+        AlertDialog(
+            onDismissRequest = viewModel::dismissAdvancedAutofillResult,
+            title = { Text("Autofill Complete") },
+            text = { Text(message) },
+            confirmButton = { TextButton(onClick = viewModel::dismissAdvancedAutofillResult) { Text("OK") } }
+        )
+    }
+
     if (showFillSeriesDialog) {
         MetadataFillSeriesDialog(
             rangeDescription = selectedRangeSummary ?: "Selected cells",
@@ -874,7 +908,8 @@ fun MetadataTableEditorScreen(
                 showFillSeriesDialog = false
                 val range = selectedRange ?: return@MetadataFillSeriesDialog
                 viewModel.performFillSeries(editableColumns, range, config)
-            }
+            },
+            firstSampleIndex = selectedRange?.sampleRange?.first ?: 1
         )
     }
 

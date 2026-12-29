@@ -60,6 +60,7 @@ internal object NotebookBackupSnapshot {
                     records("instrument_usages", contents.instrumentUsages, staging, checkCancelled) { it.id },
                     records("instrument_jobs", contents.instrumentJobs, staging, checkCancelled) { it.id },
                     records("instrument_job_notes", contents.instrumentJobNotes, staging, checkCancelled) { it.id },
+                    records("instrument_job_annotations", contents.instrumentJobAnnotations, staging, checkCancelled) { it.id },
                     records("metadata_tables", contents.metadataTables, staging, checkCancelled) { it.id },
                     records("favourite_metadata_options", contents.favouriteMetadataOptions, staging, checkCancelled) { it.id },
                     records("sessions", contents.sessions, staging, checkCancelled) { it.id },
@@ -224,11 +225,19 @@ internal object NotebookBackupSnapshot {
                 entity = job,
                 resolvedProjectId = job.projectClientId?.let(PortableRecordValuesV1::canonicalId)?.takeIf { it in exportedProjectIds }
                     ?: job.projectId?.let(projectIdsByServerId::get),
-                resolvedLabGroupId = job.labGroupId?.let(labGroupIdsByServerId::get)
+                resolvedLabGroupId = job.labGroupId?.let(labGroupIdsByServerId::get),
+                resolvedInstrumentId = job.instrumentServerId?.let(instrumentIdsByServerId::get)
             )
         }
         uniqueIds(instrumentJobs.map { it.id })
         val exportedJobIds = instrumentJobs.map { it.id }.toSet()
+        val usageIdsByServerId = instrumentUsages.mapNotNull { usage -> usage.sourceServerId?.let { it to usage.id } }.toMap()
+        val instrumentJobAnnotations = database.jobBookingDao().all()
+            .filter { PortableRecordValuesV1.canonicalId(it.jobClientId) in exportedJobIds }
+            .map { booking ->
+                PortableInstrumentJobAnnotationRecordV1.from(booking, booking.instrumentUsageServerId?.toString()?.let(usageIdsByServerId::get))
+            }
+        uniqueIds(instrumentJobAnnotations.map { it.id })
         val jobNotePairs = database.jobNoteDao().all()
             .filter { PortableRecordValuesV1.canonicalId(it.jobClientId) in exportedJobIds }
             .map { PortableInstrumentJobNoteRecordV1.from(it) to it.pendingFileName }
@@ -346,7 +355,7 @@ internal object NotebookBackupSnapshot {
         return Contents(
             database.openHelper.readableDatabase.version.toString(), provenance, projects, labGroups,
             storageObjects, storedReagents, reagentActions,
-            instruments, instrumentUsages, instrumentJobs, instrumentJobNotes,
+            instruments, instrumentUsages, instrumentJobs, instrumentJobNotes, instrumentJobAnnotations,
             metadataTables, favouriteMetadataOptions, transcriptionTerms,
             protocols, protocolRatings, stepVariations, sessions, reagents, links,
             annotations, timeKeepers, pendingOperations, attachments.sortedBy { it.identifier }, excluded
@@ -384,6 +393,7 @@ internal object NotebookBackupSnapshot {
         val instrumentUsages: List<PortableInstrumentUsageRecordV1>,
         val instrumentJobs: List<PortableInstrumentJobRecordV1>,
         val instrumentJobNotes: List<PortableInstrumentJobNoteRecordV1>,
+        val instrumentJobAnnotations: List<PortableInstrumentJobAnnotationRecordV1>,
         val metadataTables: List<PortableMetadataTableRecordV1>,
         val favouriteMetadataOptions: List<PortableFavouriteMetadataOptionRecordV1>,
         val transcriptionTerms: List<PortableTranscriptionTermRecordV1>,

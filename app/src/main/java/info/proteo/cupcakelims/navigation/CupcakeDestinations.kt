@@ -63,6 +63,9 @@ data class JobDetailRoute(val clientId: String)
 data class MetadataTableEditorRoute(val jobClientId: String)
 
 @Serializable
+data object MetadataTablesBrowserRoute
+
+@Serializable
 data object LocalSdrfBrowserRoute
 
 @Serializable
@@ -73,6 +76,9 @@ data object LabGroupListRoute
 
 @Serializable
 data class CreateLabGroupRoute(val editingServerId: Long? = null)
+
+@Serializable
+data class LabGroupPermissionsRoute(val labGroupId: Long)
 
 @Serializable
 data class LabGroupDetailRoute(val serverId: Long)

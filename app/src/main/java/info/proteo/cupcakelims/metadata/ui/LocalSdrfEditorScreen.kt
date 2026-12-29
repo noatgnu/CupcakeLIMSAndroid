@@ -705,6 +705,7 @@ fun LocalSdrfEditorScreen(
         )
         MetadataFillSeriesDialog(
             rangeDescription = "${range.sampleRange.last - range.sampleRange.first + 1} sample(s)",
+            firstSampleIndex = range.sampleRange.first,
             initialConfig = fillSeriesInitialConfig,
             onDismiss = { showFillSeriesDialog = false },
             onApply = { cfg ->

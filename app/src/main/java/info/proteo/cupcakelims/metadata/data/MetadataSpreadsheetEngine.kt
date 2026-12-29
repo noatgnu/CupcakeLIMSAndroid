@@ -320,19 +320,24 @@ data class MetadataFillSeriesConfig(
     val step: Int = 1,
     val zeroPadWidth: Int = 0
 ) {
-    fun valueAtOffset(offset: Int): String {
-        val number = startNumber + offset * step
-        val formatted = if (zeroPadWidth > 1) {
-            number.toString().padStart(zeroPadWidth, '0')
-        } else {
-            number.toString()
+    val usesSampleIndex: Boolean get() = SAMPLE_INDEX_TOKENS.any { it in template }
+
+    fun valueAtOffset(offset: Int, sampleIndex: Int = offset + 1): String {
+        val formatted = pad(startNumber + offset * step)
+        if (usesSampleIndex) {
+            val sample = pad(sampleIndex)
+            return SAMPLE_INDEX_TOKENS.fold(template) { text, token -> text.replace(token, sample) }.replace("{n}", formatted)
         }
         if ("{n}" in template) return template.replace("{n}", formatted)
         if (template.isEmpty()) return formatted
         return "$template$formatted"
     }
 
+    private fun pad(number: Int): String =
+        if (zeroPadWidth > 1) number.toString().padStart(zeroPadWidth, '0') else number.toString()
+
     companion object {
+        val SAMPLE_INDEX_TOKENS = listOf("{sample_index}", "{index}")
         private val trailingNumberRegex = Regex("""^(.*?)(\d+)$""")
 
         fun inferred(seedValue: String): MetadataFillSeriesConfig {
@@ -638,7 +643,7 @@ object MetadataSpreadsheetEngine {
             val after = mutableListOf<MetadataSampleCellChange>()
             var offset = 0
             for (sampleIdx in startSample..endSample) {
-                val newVal = config.valueAtOffset(offset++)
+                val newVal = config.valueAtOffset(offset++, sampleIdx)
                 val oldVal = resolved[sampleIdx].orEmpty()
                 if (oldVal != newVal) {
                     before += MetadataSampleCellChange(sampleIdx, oldVal)

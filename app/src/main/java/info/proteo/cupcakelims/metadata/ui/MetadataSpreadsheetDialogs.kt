@@ -49,7 +49,8 @@ fun MetadataFillSeriesDialog(
     rangeDescription: String,
     initialConfig: MetadataFillSeriesConfig,
     onDismiss: () -> Unit,
-    onApply: (MetadataFillSeriesConfig) -> Unit
+    onApply: (MetadataFillSeriesConfig) -> Unit,
+    firstSampleIndex: Int = 1
 ) {
     var template by remember(initialConfig) { mutableStateOf(initialConfig.template) }
     var startText by remember(initialConfig) { mutableStateOf(initialConfig.startNumber.toString()) }
@@ -81,9 +82,14 @@ fun MetadataFillSeriesDialog(
                 OutlinedTextField(
                     value = template,
                     onValueChange = { template = it },
-                    label = { Text("Template (use {n})") },
+                    label = { Text("Template (use {n} or {sample_index})") },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth().testTag("fillSeriesTemplateField")
+                )
+                Text(
+                    "{n} counts from Start by Step. {sample_index} is each row's sample number.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -111,7 +117,7 @@ fun MetadataFillSeriesDialog(
                         modifier = Modifier.weight(1f).testTag("fillSeriesPadField")
                     )
                 }
-                val previewValues = (0..3).map { config.valueAtOffset(it) }.joinToString(", ")
+                val previewValues = (0..3).map { config.valueAtOffset(it, firstSampleIndex + it) }.joinToString(", ")
                 Text(
                     "Preview: $previewValues",
                     style = MaterialTheme.typography.bodySmall,

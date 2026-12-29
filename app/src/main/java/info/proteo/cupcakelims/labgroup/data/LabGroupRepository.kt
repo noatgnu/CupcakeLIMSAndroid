@@ -107,6 +107,49 @@ class LabGroupRepository @Inject constructor(
         }
     }
 
+    suspend fun fetchPermissions(instanceId: String?, labGroupId: Long): Result<List<LabGroupPermissionDto>> {
+        val baseUrl = resolveBaseUrl(instanceId)
+        val auth = authHeader(instanceId)
+        if (baseUrl == null || auth == null) return Result.failure(ApiError.Transport(IOException("Not signed in")))
+
+        return safeApiCall {
+            val api = apiClientProvider.labGroupApi(baseUrl)
+            val permissions = mutableListOf<LabGroupPermissionDto>()
+            var page = api.listPermissions(auth, labGroupId)
+            permissions += page.results
+            while (true) {
+                val next = page.next ?: break
+                page = api.listPermissionsPage(next, auth)
+                permissions += page.results
+            }
+            permissions
+        }
+    }
+
+    suspend fun setPermission(
+        instanceId: String?,
+        labGroupId: Long,
+        userId: Long,
+        flags: LabGroupPermissionFlags
+    ): Result<LabGroupPermissionDto> {
+        val baseUrl = resolveBaseUrl(instanceId)
+        val auth = authHeader(instanceId)
+        if (baseUrl == null || auth == null) return Result.failure(ApiError.Transport(IOException("Not signed in")))
+
+        return safeApiCall {
+            val api = apiClientProvider.labGroupApi(baseUrl)
+            val existing = api.listPermissions(auth, labGroupId, userId).results.firstOrNull()
+            if (existing != null) {
+                api.updatePermission(auth, existing.id, flags)
+            } else {
+                api.createPermission(
+                    auth,
+                    CreateLabGroupPermissionRequest(userId, labGroupId, flags.canView, flags.canInvite, flags.canManage, flags.canProcessJobs)
+                )
+            }
+        }
+    }
+
     suspend fun inviteUser(instanceId: String?, serverId: Long, email: String, message: String?): Result<Unit> {
         val baseUrl = resolveBaseUrl(instanceId)
         val auth = authHeader(instanceId)
