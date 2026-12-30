@@ -171,6 +171,14 @@ fun JobDetailScreen(
                         Text("Instrument: ${instrument.name}", modifier = Modifier.padding(bottom = 4.dp).testTag("jobInstrumentRow"))
                     }
                 }
+                if (current.serverId != null) {
+                    OutlinedButton(
+                        onClick = viewModel::openJobDetails,
+                        modifier = Modifier.padding(bottom = 8.dp).testTag("editJobDetailsButton")
+                    ) {
+                        Text("Edit Job Details")
+                    }
+                }
                 if (current.serverId == null) {
                     Text(
                         "Pending sync",
@@ -415,6 +423,8 @@ fun JobDetailScreen(
             }
         )
     }
+
+    JobDetailsDialog(viewModel)
 
     if (viewModel.showCreateTableDialog) {
         AlertDialog(

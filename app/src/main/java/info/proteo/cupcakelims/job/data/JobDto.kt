@@ -2,6 +2,9 @@ package info.proteo.cupcakelims.job.data
 
 import info.proteo.cupcakelims.metadata.data.MetadataTableDto
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 
 @Serializable
 data class JobDto(
@@ -55,12 +58,6 @@ data class CreateJobRequest(
     val jobName: String?,
     val jobType: String,
     val project: Long? = null
-)
-
-@Serializable
-data class UpdateFunderCostCenterRequest(
-    val funder: String?,
-    val costCenter: String?
 )
 
 @Serializable
@@ -152,3 +149,53 @@ data class JobNoteUploadResponse(
     val warning: String? = null,
     val error: String? = null
 )
+
+@Serializable
+data class JobDetailsDto(
+    val id: Long,
+    val jobName: String? = null,
+    val sampleNumber: Int? = null,
+    val searchEngine: String? = null,
+    val searchEngineVersion: String? = null,
+    val method: String? = null,
+    val location: String? = null,
+    val canEdit: Boolean = false
+)
+
+data class JobDetailsUpdate(
+    val jobName: String,
+    val sampleNumber: Int,
+    val searchEngine: String?,
+    val searchEngineVersion: String?,
+    val method: String?,
+    val location: String?
+) {
+    fun toJson(): JsonObject = buildJsonObject {
+        put("job_name", jobName)
+        put("sample_number", sampleNumber)
+        put("search_engine", searchEngine)
+        put("search_engine_version", searchEngineVersion)
+        put("method", method)
+        put("location", location)
+    }
+}
+
+@Serializable
+data class JobAutocompleteFields(
+    val funders: List<String> = emptyList(),
+    val costCenters: List<String> = emptyList(),
+    val searchEngines: Map<String, List<String>> = emptyMap()
+) {
+    val searchEngineNames: List<String>
+        get() = searchEngines.keys.sortedWith(String.CASE_INSENSITIVE_ORDER)
+
+    fun versionsFor(searchEngine: String): List<String> {
+        val trimmed = searchEngine.trim()
+        return searchEngines.entries.firstOrNull { it.key.equals(trimmed, ignoreCase = true) }?.value.orEmpty()
+    }
+}
+
+fun fundingJson(funder: String?, costCenter: String?): JsonObject = buildJsonObject {
+    put("funder", funder)
+    put("cost_center", costCenter)
+}

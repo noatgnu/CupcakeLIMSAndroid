@@ -74,6 +74,9 @@ class InstrumentManagementManualStepsTest {
     private val vendorName = "HEp-3 Service Partners"
     private val tableTemplateName = "HEp-3 dormancy template"
     private val templateTableName = "HEp-3 D14 follow-up"
+    private val editedJobId = 3L
+    private val editedJobName = "HEp-3 dormancy (PXD036453)"
+    private val historyJobName = "HEp-3 pilot search"
     private val client = OkHttpClient()
     private var token: String? = null
 
@@ -114,6 +117,7 @@ class InstrumentManagementManualStepsTest {
         }
         runCatching { instrumentFiles().forEach { request("instrument-annotations/${it.getLong("id")}/", method = "DELETE") } }
         runCatching { templateTables().forEach { request("metadata-tables/${it.getLong("id")}/", method = "DELETE") } }
+        runCatching { restoreJobDetails() }
         runCatching {
             objects(request("lab-group-invitations/?lab_group=$labGroupId&limit=100").getJSONArray("results"))
                 .filter { it.getString("invited_email") == invitedEmail }
@@ -282,6 +286,50 @@ class InstrumentManagementManualStepsTest {
     }
 
     @Test
+    fun editJobDetailsWithSuggestions() {
+        request(
+            "instrument-jobs/",
+            json = JSONObject().put("job_name", historyJobName).put("job_type", "analysis")
+                .put("search_engine", "MaxQuant").put("search_engine_version", "2.4.2")
+        )
+        signIn()
+        composeRule.onNodeWithText("Jobs").await().performClick()
+        composeRule.onNodeWithText("Sync Now").await().performClick()
+        composeRule.onNodeWithTag("jobSearchField").await().performTextInput(editedJobName)
+        Espresso.closeSoftKeyboard()
+        composeRule.onNode(hasText(editedJobName) and !hasSetTextAction()).await().performClick()
+        composeRule.onNodeWithTag("editJobDetailsButton").await().performScrollTo().performClick()
+        composeRule.onNodeWithTag("jobDetailsSampleNumberField").await().performTextInput("13")
+        composeRule.onNodeWithTag("jobDetailsMethodField").performTextInput("DDA")
+        composeRule.onNodeWithTag("jobDetailsLocationField").performTextInput("Orbitrap Velos bench")
+        Espresso.closeSoftKeyboard()
+        composeRule.onNodeWithTag("jobDetailsSearchEngineSuggestions").await().performClick()
+        composeRule.onNodeWithTag("jobDetailsSearchEngineOption_MaxQuant").await()
+        settle()
+        composeRule.captureManualScreenshot(
+            "steps-android", "job-details-01-suggestions",
+            "Search engines and versions you used on earlier jobs are offered as suggestions.", fullWindow = true
+        )
+        composeRule.onNodeWithTag("jobDetailsSearchEngineOption_MaxQuant").performClick()
+        composeRule.onNodeWithTag("jobDetailsSearchEngineVersionSuggestions").await().performClick()
+        composeRule.onNodeWithTag("jobDetailsSearchEngineVersionOption_2.4.2").await().performClick()
+        settle()
+        composeRule.captureManualScreenshot(
+            "steps-android", "job-details-02-filled",
+            "Job Details: name, number of samples, search engine and version, method and location.", fullWindow = true
+        )
+        composeRule.onNodeWithTag("confirmJobDetailsButton").performClick()
+        composeRule.waitUntil(20_000) { composeRule.onAllNodesWithTag("jobDetailsDialog").fetchSemanticsNodes().isEmpty() }
+        val job = request("instrument-jobs/$editedJobId/")
+        assertEquals(13, job.getInt("sample_number"))
+        assertEquals("MaxQuant", job.getString("search_engine"))
+        assertEquals("2.4.2", job.getString("search_engine_version"))
+        assertEquals("DDA", job.getString("method"))
+        assertEquals("Orbitrap Velos bench", job.getString("location"))
+        assertEquals(editedJobName, job.getString("job_name"))
+    }
+
+    @Test
     fun cancelASentLabGroupInvitation() {
         request("lab-groups/$labGroupId/invite_user/", json = JSONObject().put("invited_email", invitedEmail).put("message", "Join the HEp-3 dormancy project"))
         signIn()
@@ -357,6 +405,16 @@ class InstrumentManagementManualStepsTest {
     private fun templateTables(): List<JSONObject> =
         objects(request("metadata-tables/?search=${Uri.encode(templateTableName)}&limit=50").getJSONArray("results"))
             .filter { it.getString("name") == templateTableName }
+
+    private fun restoreJobDetails() {
+        objects(request("instrument-jobs/?search=${Uri.encode(historyJobName)}&limit=50").getJSONArray("results"))
+            .filter { it.optString("job_name") == historyJobName }
+            .forEach { request("instrument-jobs/${it.getLong("id")}/", method = "DELETE") }
+        val cleared = JSONObject().put("job_name", editedJobName).put("sample_number", JSONObject.NULL)
+            .put("search_engine", JSONObject.NULL).put("search_engine_version", JSONObject.NULL)
+            .put("method", JSONObject.NULL).put("location", JSONObject.NULL)
+        request("instrument-jobs/$editedJobId/", json = cleared, method = "PATCH")
+    }
 
     private fun settle() {
         composeRule.waitForIdle()

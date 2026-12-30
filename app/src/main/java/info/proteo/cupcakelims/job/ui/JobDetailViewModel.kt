@@ -19,6 +19,7 @@ import info.proteo.cupcakelims.data.backup.DeletedResourceQuery
 import info.proteo.cupcakelims.instrument.data.BookingEntity
 import info.proteo.cupcakelims.instrument.data.InstrumentEntity
 import info.proteo.cupcakelims.instrument.data.InstrumentRepository
+import info.proteo.cupcakelims.job.data.JobAutocompleteFields
 import info.proteo.cupcakelims.job.data.JobBookingEntity
 import info.proteo.cupcakelims.job.data.JobBookingRepository
 import info.proteo.cupcakelims.job.data.JobEntity
@@ -157,6 +158,72 @@ class JobDetailViewModel @AssistedInject constructor(
             val current = job.value ?: return false
             return funder.trim() != current.funder.orEmpty() || costCenter.trim() != current.costCenter.orEmpty()
         }
+
+    var showJobDetailsDialog by mutableStateOf(false)
+        private set
+    var jobDetailsDraft by mutableStateOf(JobDetailsDraft())
+        private set
+    var jobDetailsOriginal by mutableStateOf<JobDetailsDraft?>(null)
+        private set
+    var jobDetailsCanEdit by mutableStateOf(false)
+        private set
+    var isLoadingJobDetails by mutableStateOf(false)
+        private set
+    var isSavingJobDetails by mutableStateOf(false)
+        private set
+    var jobDetailsErrorMessage by mutableStateOf<String?>(null)
+        private set
+    var jobAutocomplete by mutableStateOf(JobAutocompleteFields())
+        private set
+
+    val canSaveJobDetails: Boolean
+        get() = jobDetailsCanEdit && !isSavingJobDetails && jobDetailsDraft.toUpdate() != null &&
+            jobDetailsDraft.toUpdate() != jobDetailsOriginal?.toUpdate()
+
+    fun openJobDetails() {
+        showJobDetailsDialog = true
+        jobDetailsErrorMessage = null
+        jobDetailsOriginal = null
+        jobDetailsCanEdit = false
+        isLoadingJobDetails = true
+        viewModelScope.launch {
+            val instanceId = activeContext.value.instanceIdOrNull()
+            jobRepository.jobDetails(instanceId, clientId).fold(
+                onSuccess = { details ->
+                    val draft = JobDetailsDraft.from(details)
+                    jobDetailsDraft = draft
+                    jobDetailsOriginal = draft
+                    jobDetailsCanEdit = details.canEdit
+                    if (details.canEdit) {
+                        jobRepository.jobAutocompleteFields(instanceId).onSuccess { jobAutocomplete = it }
+                    }
+                },
+                onFailure = { error -> jobDetailsErrorMessage = (error as? ApiError)?.userFacingMessage ?: error.message }
+            )
+            isLoadingJobDetails = false
+        }
+    }
+
+    fun updateJobDetailsDraft(draft: JobDetailsDraft) {
+        jobDetailsDraft = draft
+    }
+
+    fun closeJobDetails() {
+        showJobDetailsDialog = false
+    }
+
+    fun saveJobDetails() {
+        val update = jobDetailsDraft.toUpdate() ?: return
+        viewModelScope.launch {
+            isSavingJobDetails = true
+            jobDetailsErrorMessage = null
+            jobRepository.updateJobDetails(activeContext.value.instanceIdOrNull(), clientId, update).fold(
+                onSuccess = { showJobDetailsDialog = false },
+                onFailure = { error -> jobDetailsErrorMessage = (error as? ApiError)?.userFacingMessage ?: error.message }
+            )
+            isSavingJobDetails = false
+        }
+    }
 
     var showCreateTableDialog by mutableStateOf(false)
         private set

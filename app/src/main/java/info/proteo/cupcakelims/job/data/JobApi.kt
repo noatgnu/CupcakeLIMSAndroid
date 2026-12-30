@@ -73,11 +73,29 @@ interface JobApi {
         @Path("id") id: Long
     ): JobActionResponse
 
+    @GET("instrument-jobs/{id}/")
+    suspend fun getJobDetails(
+        @Header("Authorization") authorization: String,
+        @Path("id") id: Long
+    ): JobDetailsDto
+
+    @PATCH("instrument-jobs/{id}/")
+    suspend fun updateJobDetails(
+        @Header("Authorization") authorization: String,
+        @Path("id") id: Long,
+        @Body body: JsonObject
+    ): JobDto
+
+    @GET("instrument-jobs/autocomplete_fields/")
+    suspend fun autocompleteFields(
+        @Header("Authorization") authorization: String
+    ): JobAutocompleteFields
+
     @PATCH("instrument-jobs/{id}/")
     suspend fun updateFunderCostCenter(
         @Header("Authorization") authorization: String,
         @Path("id") id: Long,
-        @Body body: UpdateFunderCostCenterRequest
+        @Body body: JsonObject
     ): JobDto
 
     @PATCH("instrument-jobs/{id}/")

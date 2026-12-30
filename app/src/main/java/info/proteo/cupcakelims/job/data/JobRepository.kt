@@ -219,7 +219,7 @@ class JobRepository @Inject constructor(
         if (baseUrl == null || auth == null) return Result.failure(ApiError.Transport(IOException("Not signed in")))
 
         val result = safeApiCall {
-            apiClientProvider.jobApi(baseUrl).updateFunderCostCenter(auth, serverId, UpdateFunderCostCenterRequest(funder, costCenter))
+            apiClientProvider.jobApi(baseUrl).updateFunderCostCenter(auth, serverId, fundingJson(funder, costCenter))
         }
         return result.fold(
             onSuccess = { dto ->
@@ -228,6 +228,39 @@ class JobRepository @Inject constructor(
             },
             onFailure = { Result.failure(it) }
         )
+    }
+
+    suspend fun jobDetails(instanceId: String?, clientId: String): Result<JobDetailsDto> {
+        val entity = jobDao(instanceId).getByClientId(clientId)
+            ?: return Result.failure(IllegalStateException("Job not found"))
+        val serverId = entity.serverId ?: return Result.failure(IllegalStateException("Job not synced yet"))
+        val baseUrl = resolveBaseUrl(instanceId)
+        val auth = authHeader(instanceId)
+        if (baseUrl == null || auth == null) return Result.failure(ApiError.Transport(IOException("Not signed in")))
+        return safeApiCall { apiClientProvider.jobApi(baseUrl).getJobDetails(auth, serverId) }
+    }
+
+    suspend fun updateJobDetails(instanceId: String?, clientId: String, update: JobDetailsUpdate): Result<Unit> {
+        val entity = jobDao(instanceId).getByClientId(clientId)
+            ?: return Result.failure(IllegalStateException("Job not found"))
+        val serverId = entity.serverId ?: return Result.failure(IllegalStateException("Job not synced yet"))
+        val baseUrl = resolveBaseUrl(instanceId)
+        val auth = authHeader(instanceId)
+        if (baseUrl == null || auth == null) return Result.failure(ApiError.Transport(IOException("Not signed in")))
+        return safeApiCall { apiClientProvider.jobApi(baseUrl).updateJobDetails(auth, serverId, update.toJson()) }.fold(
+            onSuccess = { dto ->
+                jobDao(instanceId).upsert(entity.copy(jobName = dto.jobName))
+                Result.success(Unit)
+            },
+            onFailure = { Result.failure(it) }
+        )
+    }
+
+    suspend fun jobAutocompleteFields(instanceId: String?): Result<JobAutocompleteFields> {
+        val baseUrl = resolveBaseUrl(instanceId)
+        val auth = authHeader(instanceId)
+        if (baseUrl == null || auth == null) return Result.failure(ApiError.Transport(IOException("Not signed in")))
+        return safeApiCall { apiClientProvider.jobApi(baseUrl).autocompleteFields(auth) }
     }
 
     suspend fun updateJobLabGroup(instanceId: String?, clientId: String, labGroupServerId: Long?): Result<Unit> {
