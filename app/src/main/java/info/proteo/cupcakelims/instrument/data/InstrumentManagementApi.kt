@@ -1,6 +1,7 @@
 package info.proteo.cupcakelims.instrument.data
 
 import info.proteo.cupcakelims.protocol.data.PaginatedResponse
+import info.proteo.cupcakelims.session.data.AnnotationFolderDto
 import kotlinx.serialization.json.JsonObject
 import okhttp3.MultipartBody
 import okhttp3.RequestBody
@@ -131,4 +132,38 @@ interface InstrumentManagementApi {
         @Part("filename") filename: RequestBody,
         @Part file: MultipartBody.Part
     ): AttachmentUploadResponse
+
+    @GET("instruments/{id}/folders/")
+    suspend fun instrumentFolders(
+        @Header("Authorization") authorization: String,
+        @Path("id") instrumentId: Long
+    ): List<AnnotationFolderDto>
+
+    @GET("instrument-annotations/")
+    suspend fun instrumentFiles(
+        @Header("Authorization") authorization: String,
+        @Query("instrument") instrumentId: Long,
+        @Query("limit") limit: Int,
+        @Query("offset") offset: Int
+    ): PaginatedResponse<InstrumentFileDto>
+
+    @DELETE("instrument-annotations/{id}/")
+    suspend fun deleteInstrumentFile(
+        @Header("Authorization") authorization: String,
+        @Path("id") id: Long
+    )
+
+    @Multipart
+    @POST("upload/instrument-annotation-chunks/")
+    suspend fun uploadInstrumentFile(
+        @Header("Authorization") authorization: String,
+        @Part("instrument_id") instrumentId: RequestBody,
+        @Part("folder_id") folderId: RequestBody,
+        @Part("annotation") annotation: RequestBody,
+        @Part("annotation_type") annotationType: RequestBody,
+        @Part("auto_transcribe") autoTranscribe: RequestBody,
+        @Part("sha256") sha256: RequestBody,
+        @Part("filename") filename: RequestBody,
+        @Part file: MultipartBody.Part
+    ): InstrumentFileUploadResponse
 }

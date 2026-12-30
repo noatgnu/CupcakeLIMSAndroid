@@ -50,8 +50,15 @@ class AuthRepository @Inject constructor(
     }
 
     suspend fun signOut(instanceId: String?) {
+        revokeDeviceToken(instanceId)
         secureTokenStore.clear(instanceId)
         databaseProvider.databaseFor(instanceId).instanceMetadataDao().clear()
+    }
+
+    suspend fun revokeDeviceToken(instanceId: String?) {
+        val baseUrl = resolveBaseUrl(instanceId) ?: return
+        val token = secureTokenStore.deviceToken(instanceId) ?: return
+        runCatching { apiClientProvider.authApi(baseUrl).revokeDeviceToken(token) }
     }
 
     private suspend fun resolveBaseUrl(instanceId: String?): String? =
@@ -209,5 +216,20 @@ class AuthRepository @Inject constructor(
                 )
             }
         }
+    }
+}
+
+internal suspend fun AuthApi.revokeDeviceToken(token: String) {
+    val auth = AuthHeaders.deviceToken(token)
+    var offset = 0
+    while (true) {
+        val page = listDeviceTokens(auth, limit = 100, offset = offset)
+        val match = page.results.firstOrNull { it.token == token }
+        if (match != null) {
+            deleteDeviceToken(auth, match.id)
+            return
+        }
+        offset += page.results.size
+        if (page.next == null || page.results.isEmpty()) return
     }
 }

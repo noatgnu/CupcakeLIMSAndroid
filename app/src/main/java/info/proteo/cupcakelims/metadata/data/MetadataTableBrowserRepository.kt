@@ -68,6 +68,25 @@ class MetadataTableBrowserRepository @Inject constructor(
         }
     }
 
+    suspend fun visibleTableTemplates(instanceId: String?): Result<List<MetadataTableTemplateDto>> {
+        val (api, auth) = api(instanceId) ?: return Result.failure(notSignedIn())
+        return safeApiCall {
+            val all = mutableListOf<MetadataTableTemplateDto>()
+            var page = api.listMetadataTableTemplates(auth, null, 100)
+            all += page.results
+            while (page.next != null) {
+                page = api.listMetadataTableTemplatesPage(page.next!!, auth)
+                all += page.results
+            }
+            all.sortedBy { it.name.lowercase() }
+        }
+    }
+
+    suspend fun createTableFromTemplate(instanceId: String?, request: CreateTableFromTemplateRequest): Result<MetadataTableDto> {
+        val (api, auth) = api(instanceId) ?: return Result.failure(notSignedIn())
+        return safeApiCall { api.createTableFromTemplate(auth, request) }
+    }
+
     suspend fun update(instanceId: String?, tableId: Long, request: UpdateMetadataTableRequest): Result<MetadataTableUpdateOutcome> {
         val (api, auth) = api(instanceId) ?: return Result.failure(notSignedIn())
         val result = safeApiCall { api.updateMetadataTable(auth, tableId, request) }

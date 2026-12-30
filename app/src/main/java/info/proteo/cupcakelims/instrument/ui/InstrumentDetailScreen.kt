@@ -17,6 +17,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.Link
 import androidx.compose.material.icons.outlined.ManageAccounts
 import androidx.compose.material.icons.outlined.Nfc
@@ -127,6 +128,9 @@ fun InstrumentDetailScreen(
                         IconButton(onClick = { showNfcWriteDialog = true }) {
                             Icon(Icons.Outlined.Nfc, contentDescription = "Write NFC tag")
                         }
+                    }
+                    IconButton(onClick = management::openFiles, modifier = Modifier.testTag("instrumentFilesButton")) {
+                        Icon(Icons.Outlined.Folder, contentDescription = "Files")
                     }
                     if (management.canManageAccess) {
                         IconButton(onClick = { showAccessDialog = true }, modifier = Modifier.testTag("instrumentAccessButton")) {
@@ -247,6 +251,7 @@ fun InstrumentDetailScreen(
         title = viewModel.maintenanceLogs.firstOrNull { it.id == management.openLogId }
             ?.let { log -> log.maintenanceDescription?.takeIf { it.isNotBlank() } ?: "Maintenance" } ?: "Maintenance"
     )
+    InstrumentFilesDialog(management, instrumentName = instrument?.name ?: "Instrument")
     if (showAccessDialog) {
         InstrumentAccessDialog(management, onDismiss = { showAccessDialog = false })
     }

@@ -104,6 +104,31 @@ data class AttachmentUploadResponse(
     val error: String? = null
 )
 
+@Serializable
+data class InstrumentFileDto(
+    val id: Long,
+    val instrument: Long,
+    val folder: Long? = null,
+    val folderName: String? = null,
+    val annotationName: String? = null,
+    val annotationType: String? = null,
+    val annotationText: String? = null,
+    val fileUrl: String? = null,
+    val createdAt: String? = null
+) {
+    val displayName: String
+        get() = annotationName?.takeIf { it.isNotBlank() } ?: annotationText?.takeIf { it.isNotBlank() } ?: "Untitled"
+}
+
+@Serializable
+data class InstrumentFileUploadResponse(
+    val annotationId: Long? = null,
+    val instrumentAnnotationId: Long? = null,
+    val message: String? = null,
+    val warning: String? = null,
+    val error: String? = null
+)
+
 data class SupportInformationDraft(
     val id: Long? = null,
     val vendorName: String = "",

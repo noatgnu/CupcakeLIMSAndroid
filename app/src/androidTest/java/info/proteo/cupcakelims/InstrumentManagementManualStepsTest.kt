@@ -17,6 +17,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
 import androidx.hilt.work.HiltWorkerFactory
 import androidx.test.espresso.Espresso
@@ -71,6 +72,8 @@ class InstrumentManagementManualStepsTest {
     private val labGroupName = "Translational Oncology Lab"
     private val invitedEmail = "hep3-collaborator@example.org"
     private val vendorName = "HEp-3 Service Partners"
+    private val tableTemplateName = "HEp-3 dormancy template"
+    private val templateTableName = "HEp-3 D14 follow-up"
     private val client = OkHttpClient()
     private var token: String? = null
 
@@ -109,6 +112,8 @@ class InstrumentManagementManualStepsTest {
             objects(request("maintenance-log-annotations/?maintenance_log=$maintenanceLogId&limit=100").getJSONArray("results"))
                 .forEach { request("maintenance-log-annotations/${it.getLong("id")}/", method = "DELETE") }
         }
+        runCatching { instrumentFiles().forEach { request("instrument-annotations/${it.getLong("id")}/", method = "DELETE") } }
+        runCatching { templateTables().forEach { request("metadata-tables/${it.getLong("id")}/", method = "DELETE") } }
         runCatching {
             objects(request("lab-group-invitations/?lab_group=$labGroupId&limit=100").getJSONArray("results"))
                 .filter { it.getString("invited_email") == invitedEmail }
@@ -210,6 +215,73 @@ class InstrumentManagementManualStepsTest {
     }
 
     @Test
+    fun uploadADocumentToAnInstrument() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val file = File(context.cacheDir, "ltq-velos-operating-guide.txt")
+        file.writeText("LTQ Orbitrap Velos operating guide\n\n1. Check the vacuum reads below 1e-9 Torr before calibrating.\n")
+        openInstrument()
+        composeRule.onNodeWithTag("instrumentFilesButton").await().performClick()
+        composeRule.onNodeWithTag("instrumentFileDescriptionField").await().performTextInput("Operating guide for the LTQ Orbitrap Velos")
+        Espresso.closeSoftKeyboard()
+        Intents.init()
+        try {
+            intending(hasAction(Intent.ACTION_OPEN_DOCUMENT)).respondWith(
+                Instrumentation.ActivityResult(Activity.RESULT_OK, Intent().setData(Uri.fromFile(file)))
+            )
+            composeRule.onNodeWithTag("uploadInstrumentFileButton").performClick()
+            composeRule.waitUntil(30_000) { instrumentFiles().isNotEmpty() }
+            intended(hasAction(Intent.ACTION_OPEN_DOCUMENT))
+        } finally {
+            Intents.release()
+        }
+        val uploaded = instrumentFiles().first()
+        assertEquals("Manuals", uploaded.getString("folder_name"))
+        assertTrue(uploaded.optString("file_url").isNotBlank())
+        composeRule.onNodeWithTag("openInstrumentFile_${uploaded.getLong("id")}").await()
+        settle()
+        composeRule.captureManualScreenshot(
+            "steps-android", "instrument-files-01",
+            "Instrument Files keeps manuals, certificates and maintenance documents for the instrument.", fullWindow = true
+        )
+        composeRule.onNodeWithTag("closeInstrumentFilesButton").performClick()
+    }
+
+    @Test
+    fun createATableFromATemplate() {
+        val templateId = objects(request("metadata-table-templates/?limit=100").getJSONArray("results"))
+            .first { it.getString("name") == tableTemplateName }.getLong("id")
+        signIn()
+        composeRule.onNodeWithText("Jobs").await().performClick()
+        composeRule.onNodeWithTag("metadataTablesBrowserButton").await().performClick()
+        composeRule.onNodeWithTag("newTableFromTemplateButton").await().performClick()
+        composeRule.onNodeWithTag("createTableTemplatePicker").await().performClick()
+        composeRule.onNodeWithTag("createTableTemplateOption_$templateId").await().performClick()
+        composeRule.onNodeWithTag("createTableNameField").performTextInput(templateTableName)
+        composeRule.onNodeWithTag("createTableSampleCountField").performTextClearance()
+        composeRule.onNodeWithTag("createTableSampleCountField").performTextInput("6")
+        Espresso.closeSoftKeyboard()
+        composeRule.onNodeWithTag("createTableLabGroupPicker").performClick()
+        composeRule.onNodeWithText(labGroupName).await().performClick()
+        settle()
+        composeRule.captureManualScreenshot(
+            "steps-android", "table-from-template-01",
+            "New Table from Template: pick a template, then name the table and set its samples and lab group.", fullWindow = true
+        )
+        composeRule.onNodeWithTag("confirmCreateTableButton").performClick()
+        composeRule.waitUntil(30_000) { templateTables().isNotEmpty() }
+        val table = templateTables().first()
+        assertEquals(6, table.getInt("sample_count"))
+        assertEquals(labGroupId, table.getLong("lab_group"))
+        composeRule.waitUntil(20_000) { composeRule.onAllNodesWithTag("confirmCreateTableButton").fetchSemanticsNodes().isEmpty() }
+        Thread.sleep(2_000)
+        settle()
+        composeRule.captureManualScreenshot(
+            "steps-android", "table-from-template-02",
+            "The new table opens with the template's columns, ready to fill in.", fullWindow = true
+        )
+    }
+
+    @Test
     fun cancelASentLabGroupInvitation() {
         request("lab-groups/$labGroupId/invite_user/", json = JSONObject().put("invited_email", invitedEmail).put("message", "Join the HEp-3 dormancy project"))
         signIn()
@@ -277,6 +349,14 @@ class InstrumentManagementManualStepsTest {
 
     private fun attachments(): List<JSONObject> =
         objects(request("maintenance-log-annotations/?maintenance_log=$maintenanceLogId&limit=100").getJSONArray("results"))
+
+    private fun instrumentFiles(): List<JSONObject> =
+        objects(request("instrument-annotations/?instrument=$instrumentId&limit=100").getJSONArray("results"))
+            .filter { it.getLong("instrument") == instrumentId }
+
+    private fun templateTables(): List<JSONObject> =
+        objects(request("metadata-tables/?search=${Uri.encode(templateTableName)}&limit=50").getJSONArray("results"))
+            .filter { it.getString("name") == templateTableName }
 
     private fun settle() {
         composeRule.waitForIdle()

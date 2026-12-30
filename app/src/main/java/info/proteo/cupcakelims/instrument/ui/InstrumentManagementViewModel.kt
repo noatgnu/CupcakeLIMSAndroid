@@ -20,12 +20,14 @@ import info.proteo.cupcakelims.data.db.CupcakeDatabaseProvider
 import info.proteo.cupcakelims.instrument.data.AttachmentFile
 import info.proteo.cupcakelims.instrument.data.CreateContactDetailRequest
 import info.proteo.cupcakelims.instrument.data.CreateInstrumentPermissionRequest
+import info.proteo.cupcakelims.instrument.data.InstrumentFileDto
 import info.proteo.cupcakelims.instrument.data.InstrumentManagementRepository
 import info.proteo.cupcakelims.instrument.data.InstrumentPermissionDto
 import info.proteo.cupcakelims.instrument.data.MaintenanceLogAnnotationDto
 import info.proteo.cupcakelims.instrument.data.SupportInformationDraft
 import info.proteo.cupcakelims.instrument.data.SupportInformationDto
 import info.proteo.cupcakelims.instrument.data.UpdateInstrumentPermissionRequest
+import info.proteo.cupcakelims.session.data.AnnotationFolderDto
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -82,6 +84,18 @@ class InstrumentManagementViewModel @AssistedInject constructor(
     var attachments by mutableStateOf<List<MaintenanceLogAnnotationDto>>(emptyList())
         private set
     var noteText by mutableStateOf("")
+        private set
+    var isShowingFiles by mutableStateOf(false)
+        private set
+    var fileFolders by mutableStateOf<List<AnnotationFolderDto>>(emptyList())
+        private set
+    var instrumentFiles by mutableStateOf<List<InstrumentFileDto>>(emptyList())
+        private set
+    var selectedFolderId by mutableStateOf<Long?>(null)
+        private set
+    var fileDescription by mutableStateOf("")
+        private set
+    var hasLoadedFolders by mutableStateOf(false)
         private set
     var isBusy by mutableStateOf(false)
         private set
@@ -315,6 +329,74 @@ class InstrumentManagementViewModel @AssistedInject constructor(
         busy { instanceId ->
             repository.deleteMaintenanceAttachment(instanceId, attachment.id).fold(
                 onSuccess = { reloadAttachments(instanceId, logId) },
+                onFailure = ::fail
+            )
+        }
+    }
+
+    val canUploadToSelectedFolder: Boolean
+        get() {
+            val folder = fileFolders.firstOrNull { it.id == selectedFolderId } ?: return false
+            return canManageAccess && (folder.folderName != "Maintenance" || isStaff)
+        }
+
+    fun openFiles() {
+        isShowingFiles = true
+        fileDescription = ""
+        busy { instanceId ->
+            if (fileFolders.isEmpty()) {
+                repository.instrumentFolders(instanceId, instrumentId).fold(
+                    onSuccess = { folders ->
+                        fileFolders = folders
+                        if (selectedFolderId == null) selectedFolderId = folders.firstOrNull()?.id
+                    },
+                    onFailure = ::fail
+                )
+            }
+            hasLoadedFolders = true
+            reloadFiles(instanceId)
+        }
+    }
+
+    fun closeFiles() {
+        isShowingFiles = false
+    }
+
+    fun selectFolder(folderId: Long) {
+        selectedFolderId = folderId
+    }
+
+    fun updateFileDescription(value: String) {
+        fileDescription = value
+    }
+
+    private suspend fun reloadFiles(instanceId: String?) {
+        repository.instrumentFiles(instanceId, instrumentId).fold(onSuccess = { instrumentFiles = it }, onFailure = ::fail)
+    }
+
+    fun uploadFile(read: () -> AttachmentFile?) {
+        val folderId = selectedFolderId ?: return
+        busy { instanceId ->
+            val file = withContext(Dispatchers.IO) { runCatching { read() }.getOrNull() }
+            if (file == null) {
+                errorMessage = "Couldn't read the selected file"
+                return@busy
+            }
+            repository.uploadInstrumentFile(instanceId, instrumentId, folderId, fileDescription.trim(), file).fold(
+                onSuccess = {
+                    fileDescription = ""
+                    errorMessage = null
+                    reloadFiles(instanceId)
+                },
+                onFailure = ::fail
+            )
+        }
+    }
+
+    fun deleteFile(file: InstrumentFileDto) {
+        busy { instanceId ->
+            repository.deleteInstrumentFile(instanceId, file.id).fold(
+                onSuccess = { instrumentFiles = instrumentFiles.filterNot { it.id == file.id } },
                 onFailure = ::fail
             )
         }

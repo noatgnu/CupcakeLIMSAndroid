@@ -19,6 +19,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.Verified
@@ -87,6 +88,9 @@ fun MetadataTablesBrowserScreen(
                     }
                 },
                 actions = {
+                    IconButton(onClick = viewModel::startCreateFromTemplate, modifier = Modifier.testTag("newTableFromTemplateButton")) {
+                        Icon(Icons.Outlined.Add, contentDescription = "New table from template")
+                    }
                     var templatesMenuOpen by remember { mutableStateOf(false) }
                     Box {
                         IconButton(onClick = { templatesMenuOpen = true }, modifier = Modifier.testTag("metadataTemplatesMenuButton")) {
@@ -206,6 +210,17 @@ fun MetadataTablesBrowserScreen(
 
     viewModel.editDraft?.let { draft ->
         EditTableDialog(draft = draft, labGroups = labGroups, viewModel = viewModel)
+    }
+
+    viewModel.createDraft?.let { draft ->
+        CreateTableFromTemplateDialog(draft = draft, labGroups = labGroups, viewModel = viewModel)
+    }
+
+    LaunchedEffect(viewModel.createdTableId) {
+        viewModel.createdTableId?.let { id ->
+            viewModel.consumeCreatedTable()
+            onOpenTable(id)
+        }
     }
 
     viewModel.sampleCountConfirmation?.let { message ->
@@ -442,6 +457,93 @@ private fun EditTableDialog(
             ) { Text("Save") }
         },
         dismissButton = { TextButton(onClick = viewModel::cancelEditing) { Text("Cancel") } }
+    )
+}
+
+@Composable
+private fun CreateTableFromTemplateDialog(
+    draft: CreateTableFromTemplateDraft,
+    labGroups: List<LabGroupEntity>,
+    viewModel: MetadataTablesBrowserViewModel
+) {
+    var templateMenuOpen by remember { mutableStateOf(false) }
+    var labGroupMenuOpen by remember { mutableStateOf(false) }
+    val templateName = viewModel.availableTemplates.firstOrNull { it.id == draft.templateId }?.name
+    AlertDialog(
+        onDismissRequest = viewModel::cancelCreateFromTemplate,
+        title = { Text("New Table from Template") },
+        text = {
+            Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
+                Box {
+                    OutlinedButton(
+                        onClick = { templateMenuOpen = true },
+                        modifier = Modifier.fillMaxWidth().testTag("createTableTemplatePicker")
+                    ) { Text("Template: ${templateName ?: "Choose…"}") }
+                    DropdownMenu(expanded = templateMenuOpen, onDismissRequest = { templateMenuOpen = false }) {
+                        viewModel.availableTemplates.forEach { template ->
+                            DropdownMenuItem(
+                                text = { Text(template.name) },
+                                onClick = { templateMenuOpen = false; viewModel.updateCreateDraft { it.copy(templateId = template.id) } },
+                                modifier = Modifier.testTag("createTableTemplateOption_${template.id}")
+                            )
+                        }
+                    }
+                }
+                OutlinedTextField(
+                    value = draft.name,
+                    onValueChange = { value -> viewModel.updateCreateDraft { it.copy(name = value) } },
+                    label = { Text("Table Name") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth().padding(top = 8.dp).testTag("createTableNameField")
+                )
+                OutlinedTextField(
+                    value = draft.description,
+                    onValueChange = { value -> viewModel.updateCreateDraft { it.copy(description = value) } },
+                    label = { Text("Description (optional)") },
+                    modifier = Modifier.fillMaxWidth().padding(top = 8.dp).testTag("createTableDescriptionField")
+                )
+                OutlinedTextField(
+                    value = draft.sampleCount,
+                    onValueChange = { value -> viewModel.updateCreateDraft { it.copy(sampleCount = value.filter(Char::isDigit)) } },
+                    label = { Text("Number of Samples") },
+                    singleLine = true,
+                    isError = draft.sampleCountValue == null,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    modifier = Modifier.fillMaxWidth().padding(top = 8.dp).testTag("createTableSampleCountField")
+                )
+                Box(modifier = Modifier.padding(top = 8.dp)) {
+                    TextButton(onClick = { labGroupMenuOpen = true }, modifier = Modifier.testTag("createTableLabGroupPicker")) {
+                        Text("Lab Group: ${labGroupName(labGroups, draft.labGroupId) ?: "None"}")
+                    }
+                    DropdownMenu(expanded = labGroupMenuOpen, onDismissRequest = { labGroupMenuOpen = false }) {
+                        DropdownMenuItem(
+                            text = { Text("None") },
+                            onClick = { labGroupMenuOpen = false; viewModel.updateCreateDraft { it.copy(labGroupId = null) } }
+                        )
+                        labGroups.forEach { group ->
+                            DropdownMenuItem(
+                                text = { Text(group.name) },
+                                onClick = { labGroupMenuOpen = false; viewModel.updateCreateDraft { it.copy(labGroupId = group.serverId) } }
+                            )
+                        }
+                    }
+                }
+                Text(
+                    "The new table starts with the template's columns.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.secondary,
+                    modifier = Modifier.padding(top = 8.dp)
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(
+                onClick = viewModel::createFromTemplate,
+                enabled = draft.canCreate && !viewModel.isCreatingTable,
+                modifier = Modifier.testTag("confirmCreateTableButton")
+            ) { Text("Create") }
+        },
+        dismissButton = { TextButton(onClick = viewModel::cancelCreateFromTemplate) { Text("Cancel") } }
     )
 }
 

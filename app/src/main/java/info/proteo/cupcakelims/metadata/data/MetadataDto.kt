@@ -329,3 +329,12 @@ data class UpdateMetadataColumnSettingsRequest(
     val staffOnly: Boolean,
     val ontologyType: String
 )
+
+@Serializable
+data class CreateTableFromTemplateRequest(
+    val name: String,
+    val templateId: Long,
+    val description: String? = null,
+    val sampleCount: Int,
+    val labGroupId: Long? = null
+)

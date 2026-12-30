@@ -128,4 +128,60 @@ class InstrumentManagementRepository @Inject constructor(
             }
         }
     }
+
+    suspend fun instrumentFolders(instanceId: String?, instrumentId: Long) =
+        call(instanceId) { api, auth ->
+            api.instrumentFolders(auth, instrumentId).sortedBy { folder ->
+                INSTRUMENT_FOLDER_ORDER.indexOf(folder.folderName).takeIf { it >= 0 } ?: INSTRUMENT_FOLDER_ORDER.size
+            }
+        }
+
+    suspend fun instrumentFiles(instanceId: String?, instrumentId: Long) =
+        call(instanceId) { api, auth -> api.allInstrumentFiles(auth, instrumentId) }
+
+    suspend fun deleteInstrumentFile(instanceId: String?, fileId: Long) =
+        call(instanceId) { api, auth -> api.deleteInstrumentFile(auth, fileId) }
+
+    suspend fun uploadInstrumentFile(
+        instanceId: String?,
+        instrumentId: Long,
+        folderId: Long,
+        description: String,
+        file: AttachmentFile
+    ): Result<Unit> {
+        val result = call(instanceId) { api, auth ->
+            val text = "text/plain".toMediaTypeOrNull()
+            val digest = MessageDigest.getInstance("SHA-256").digest(file.bytes).joinToString("") { "%02x".format(it) }
+            val body = file.bytes.toRequestBody((file.mimeType ?: "application/octet-stream").toMediaTypeOrNull())
+            api.uploadInstrumentFile(
+                auth,
+                instrumentId.toString().toRequestBody(text),
+                folderId.toString().toRequestBody(text),
+                description.toRequestBody(text),
+                file.annotationType.toRequestBody(text),
+                "false".toRequestBody(text),
+                digest.toRequestBody(text),
+                file.name.toRequestBody(text),
+                MultipartBody.Part.createFormData("file", file.name, body)
+            )
+        }
+        return result.mapCatching { response ->
+            if (response.instrumentAnnotationId == null) {
+                throw IOException(response.warning ?: response.error ?: "The file was uploaded but not attached")
+            }
+        }
+    }
+}
+
+val INSTRUMENT_FOLDER_ORDER = listOf("Manuals", "Certificates", "Maintenance")
+
+internal suspend fun InstrumentManagementApi.allInstrumentFiles(auth: String, instrumentId: Long): List<InstrumentFileDto> {
+    val files = mutableListOf<InstrumentFileDto>()
+    var offset = 0
+    while (true) {
+        val page = instrumentFiles(auth, instrumentId, limit = 200, offset = offset)
+        files += page.results.filter { it.instrument == instrumentId }
+        offset += page.results.size
+        if (page.next == null || page.results.isEmpty()) return files
+    }
 }

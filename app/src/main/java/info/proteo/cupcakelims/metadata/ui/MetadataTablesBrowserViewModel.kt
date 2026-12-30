@@ -13,9 +13,11 @@ import info.proteo.cupcakelims.core.storage.instanceIdOrNull
 import info.proteo.cupcakelims.data.db.CupcakeDatabaseProvider
 import info.proteo.cupcakelims.labgroup.data.LabGroupEntity
 import info.proteo.cupcakelims.labgroup.data.LabGroupRepository
+import info.proteo.cupcakelims.metadata.data.CreateTableFromTemplateRequest
 import info.proteo.cupcakelims.metadata.data.MetadataTableBrowserRepository
 import info.proteo.cupcakelims.metadata.data.MetadataTableListItemDto
 import info.proteo.cupcakelims.metadata.data.MetadataTableSearchFilters
+import info.proteo.cupcakelims.metadata.data.MetadataTableTemplateDto
 import info.proteo.cupcakelims.metadata.data.MetadataTableUpdateOutcome
 import info.proteo.cupcakelims.metadata.data.UpdateMetadataTableRequest
 import javax.inject.Inject
@@ -40,6 +42,17 @@ data class MetadataTableEditDraft(
 ) {
     val sampleCountValue: Int? get() = sampleCount.trim().toIntOrNull()?.takeIf { it >= 1 }
     val canSave: Boolean get() = name.isNotBlank() && sampleCountValue != null
+}
+
+data class CreateTableFromTemplateDraft(
+    val templateId: Long? = null,
+    val name: String = "",
+    val description: String = "",
+    val sampleCount: String = "1",
+    val labGroupId: Long? = null
+) {
+    val sampleCountValue: Int? get() = sampleCount.trim().toIntOrNull()?.takeIf { it >= 1 }
+    val canCreate: Boolean get() = templateId != null && name.isNotBlank() && sampleCountValue != null
 }
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -146,6 +159,70 @@ class MetadataTablesBrowserViewModel @Inject constructor(
 
     fun dismissError() {
         errorMessage = null
+    }
+
+    var createDraft by mutableStateOf<CreateTableFromTemplateDraft?>(null)
+        private set
+    var availableTemplates by mutableStateOf<List<MetadataTableTemplateDto>>(emptyList())
+        private set
+    var isCreatingTable by mutableStateOf(false)
+        private set
+    var createdTableId by mutableStateOf<Long?>(null)
+        private set
+
+    fun startCreateFromTemplate() {
+        createDraft = CreateTableFromTemplateDraft()
+        viewModelScope.launch {
+            repository.visibleTableTemplates(instanceId()).fold(
+                onSuccess = { availableTemplates = it },
+                onFailure = { error ->
+                    errorTitle = "Couldn't load templates"
+                    errorMessage = message(error)
+                }
+            )
+        }
+    }
+
+    fun updateCreateDraft(transform: (CreateTableFromTemplateDraft) -> CreateTableFromTemplateDraft) {
+        createDraft = createDraft?.let(transform)
+    }
+
+    fun cancelCreateFromTemplate() {
+        createDraft = null
+    }
+
+    fun createFromTemplate() {
+        val draft = createDraft?.takeIf { it.canCreate } ?: return
+        val templateId = draft.templateId ?: return
+        val sampleCount = draft.sampleCountValue ?: return
+        isCreatingTable = true
+        viewModelScope.launch {
+            repository.createTableFromTemplate(
+                instanceId(),
+                CreateTableFromTemplateRequest(
+                    name = draft.name.trim(),
+                    templateId = templateId,
+                    description = draft.description.trim().ifEmpty { null },
+                    sampleCount = sampleCount,
+                    labGroupId = draft.labGroupId
+                )
+            ).fold(
+                onSuccess = { table ->
+                    createDraft = null
+                    createdTableId = table.id
+                    reload()
+                },
+                onFailure = { error ->
+                    errorTitle = "Couldn't create table"
+                    errorMessage = message(error)
+                }
+            )
+            isCreatingTable = false
+        }
+    }
+
+    fun consumeCreatedTable() {
+        createdTableId = null
     }
 
     fun startEditing(table: MetadataTableListItemDto) {

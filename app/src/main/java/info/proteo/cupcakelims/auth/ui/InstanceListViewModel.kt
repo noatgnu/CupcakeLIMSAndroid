@@ -3,6 +3,7 @@ package info.proteo.cupcakelims.auth.ui
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
+import info.proteo.cupcakelims.auth.data.AuthRepository
 import info.proteo.cupcakelims.auth.data.InstanceRepository
 import info.proteo.cupcakelims.core.storage.KnownInstance
 import info.proteo.cupcakelims.data.backup.RestoredNotebookSummary
@@ -16,7 +17,8 @@ import javax.inject.Inject
 
 @HiltViewModel
 class InstanceListViewModel @Inject constructor(
-    private val instanceRepository: InstanceRepository
+    private val instanceRepository: InstanceRepository,
+    private val authRepository: AuthRepository
 ) : ViewModel() {
 
     val knownInstances: StateFlow<List<KnownInstance>> = instanceRepository.knownInstances
@@ -50,7 +52,10 @@ class InstanceListViewModel @Inject constructor(
     }
 
     fun removeInstance(instance: KnownInstance) {
-        viewModelScope.launch { instanceRepository.removeInstance(instance) }
+        viewModelScope.launch {
+            authRepository.revokeDeviceToken(instance.id)
+            instanceRepository.removeInstance(instance)
+        }
     }
 
     fun removeRestoredNotebook(notebook: RestoredNotebookSummary) {

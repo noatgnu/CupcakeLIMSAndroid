@@ -165,6 +165,12 @@ interface MetadataApi {
         @Query("limit") limit: Int = 50
     ): PaginatedResponse<MetadataTableTemplateDto>
 
+    @POST("metadata-table-templates/create_table_from_template/")
+    suspend fun createTableFromTemplate(
+        @Header("Authorization") authorization: String,
+        @Body body: CreateTableFromTemplateRequest
+    ): MetadataTableDto
+
     @GET
     suspend fun listMetadataTableTemplatesPage(
         @Url absoluteUrl: String,

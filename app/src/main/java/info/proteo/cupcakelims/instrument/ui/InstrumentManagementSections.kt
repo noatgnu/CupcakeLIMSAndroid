@@ -21,7 +21,9 @@ import androidx.compose.material.icons.outlined.AttachFile
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material.icons.outlined.Notes
+import androidx.compose.material.icons.outlined.UploadFile
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -35,12 +37,17 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Tab
+import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -51,6 +58,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import info.proteo.cupcakelims.instrument.data.AttachmentFile
 import info.proteo.cupcakelims.instrument.data.ExternalContactDto
+import info.proteo.cupcakelims.instrument.data.InstrumentFileDto
 import info.proteo.cupcakelims.instrument.data.InstrumentPermissionDto
 import info.proteo.cupcakelims.instrument.data.MaintenanceLogAnnotationDto
 import info.proteo.cupcakelims.instrument.data.SupportInformationDto
@@ -479,3 +487,148 @@ private fun AttachmentRow(attachment: MaintenanceLogAnnotationDto, viewModel: In
         }
     )
 }
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun InstrumentFilesDialog(viewModel: InstrumentManagementViewModel, instrumentName: String) {
+    if (!viewModel.isShowingFiles) return
+    val context = LocalContext.current
+    var pendingDelete by remember { mutableStateOf<InstrumentFileDto?>(null) }
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            viewModel.uploadFile {
+                val name = context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
+                    ?.use { cursor -> if (cursor.moveToFirst()) cursor.getString(0) else null }
+                    ?: uri.lastPathSegment?.substringAfterLast('/')
+                    ?: "document"
+                val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() } ?: return@uploadFile null
+                AttachmentFile(name, context.contentResolver.getType(uri), bytes)
+            }
+        }
+    }
+    val folders = viewModel.fileFolders
+    val selected = folders.firstOrNull { it.id == viewModel.selectedFolderId }
+    val folderFiles = viewModel.instrumentFiles.filter { it.folder == viewModel.selectedFolderId }
+    Dialog(onDismissRequest = viewModel::closeFiles, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        Surface(modifier = Modifier.fillMaxSize().testTag("instrumentFilesDialog")) {
+            Scaffold(
+                topBar = {
+                    TopAppBar(
+                        title = { Text("$instrumentName Files") },
+                        navigationIcon = {
+                            IconButton(onClick = viewModel::closeFiles, modifier = Modifier.testTag("closeInstrumentFilesButton")) {
+                                Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Close")
+                            }
+                        }
+                    )
+                }
+            ) { padding ->
+                Column(
+                    modifier = Modifier.padding(padding).widthIn(max = 720.dp).fillMaxWidth()
+                        .padding(horizontal = 16.dp).verticalScroll(rememberScrollState())
+                ) {
+                    if (viewModel.isBusy) LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                    viewModel.errorMessage?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(vertical = 8.dp)) }
+                    if (folders.isEmpty()) {
+                        if (viewModel.hasLoadedFolders && !viewModel.isBusy) {
+                            Text(
+                                "This instrument has no document folders. Ask an administrator to set up Manuals, Certificates and Maintenance folders.",
+                                color = MaterialTheme.colorScheme.secondary,
+                                modifier = Modifier.padding(vertical = 8.dp).testTag("instrumentFilesNoFolders")
+                            )
+                        }
+                        return@Column
+                    }
+                    TabRow(selectedTabIndex = folders.indexOfFirst { it.id == viewModel.selectedFolderId }.coerceAtLeast(0)) {
+                        folders.forEach { folder ->
+                            Tab(
+                                selected = folder.id == viewModel.selectedFolderId,
+                                onClick = { viewModel.selectFolder(folder.id) },
+                                text = { Text(folder.folderName) },
+                                modifier = Modifier.testTag("instrumentFilesFolder_${folder.folderName}")
+                            )
+                        }
+                    }
+                    if (folderFiles.isEmpty() && !viewModel.isBusy) {
+                        Text("No documents in this folder.", color = MaterialTheme.colorScheme.secondary, modifier = Modifier.padding(vertical = 12.dp))
+                    }
+                    folderFiles.forEach { file ->
+                        InstrumentFileRow(file, canDelete = viewModel.canManageAccess, onDelete = { pendingDelete = file })
+                        HorizontalDivider()
+                    }
+                    if (viewModel.canUploadToSelectedFolder) {
+                        OutlinedTextField(
+                            value = viewModel.fileDescription,
+                            onValueChange = viewModel::updateFileDescription,
+                            label = { Text("Description (optional)") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth().padding(top = 16.dp).testTag("instrumentFileDescriptionField")
+                        )
+                        OutlinedButton(
+                            onClick = { picker.launch(arrayOf("*/*")) },
+                            enabled = !viewModel.isBusy,
+                            modifier = Modifier.padding(vertical = 8.dp).testTag("uploadInstrumentFileButton")
+                        ) {
+                            Icon(Icons.Outlined.UploadFile, contentDescription = null)
+                            Text("Upload to ${selected?.folderName ?: "Folder"}", modifier = Modifier.padding(start = 8.dp))
+                        }
+                    } else if (viewModel.canManageAccess && selected?.folderName == "Maintenance") {
+                        Text(
+                            "Only staff can upload to the Maintenance folder.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.secondary,
+                            modifier = Modifier.padding(vertical = 12.dp)
+                        )
+                    }
+                }
+            }
+        }
+    }
+    pendingDelete?.let { file ->
+        AlertDialog(
+            onDismissRequest = { pendingDelete = null },
+            title = { Text("Delete ${file.displayName}?") },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        pendingDelete = null
+                        viewModel.deleteFile(file)
+                    },
+                    modifier = Modifier.testTag("confirmDeleteInstrumentFileButton")
+                ) { Text("Delete") }
+            },
+            dismissButton = { TextButton(onClick = { pendingDelete = null }) { Text("Cancel") } }
+        )
+    }
+}
+
+@Composable
+private fun InstrumentFileRow(file: InstrumentFileDto, canDelete: Boolean, onDelete: () -> Unit) {
+    val context = LocalContext.current
+    val details = listOfNotNull(
+        file.annotationText?.takeIf { it.isNotBlank() && it != file.displayName },
+        file.createdAt?.take(10)
+    )
+    ListItem(
+        modifier = Modifier.testTag("instrumentFile_${file.id}"),
+        leadingContent = { Icon(if (file.annotationType == "image") Icons.Outlined.Image else Icons.Outlined.Description, contentDescription = null) },
+        headlineContent = { Text(file.displayName) },
+        supportingContent = details.takeIf { it.isNotEmpty() }?.let { { Text(it.joinToString("\n")) } },
+        trailingContent = {
+            Row {
+                file.fileUrl?.let { url ->
+                    TextButton(
+                        onClick = { runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) } },
+                        modifier = Modifier.testTag("openInstrumentFile_${file.id}")
+                    ) { Text("Open") }
+                }
+                if (canDelete) {
+                    IconButton(onClick = onDelete, modifier = Modifier.testTag("deleteInstrumentFile_${file.id}")) {
+                        Icon(Icons.Outlined.Delete, contentDescription = "Delete document")
+                    }
+                }
+            }
+        }
+    )
+}
+
