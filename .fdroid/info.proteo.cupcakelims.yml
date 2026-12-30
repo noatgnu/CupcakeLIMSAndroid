@@ -14,7 +14,7 @@ Repo: https://github.com/noatgnu/CupcakeLIMSAndroid.git
 Builds:
   - versionName: '1.2'
     versionCode: 3
-    commit: v1.2
+    commit: 0c128abbe42228a66c4aedd3669b6c2f2c704261
     subdir: app
     submodules: true
     gradle:
