@@ -123,6 +123,9 @@ data object BackupSettingsRoute
 data object SyncIssuesRoute
 
 @Serializable
+data object SystemNotificationsRoute
+
+@Serializable
 data object AsyncTaskCenterRoute
 
 @Serializable

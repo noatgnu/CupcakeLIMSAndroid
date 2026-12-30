@@ -34,6 +34,10 @@ class AppDeepLinkDispatcher @Inject constructor() {
         }
     }
 
+    fun open(payload: CupcakeScanPayload) {
+        _pending.value = payload
+    }
+
     fun consume(): CupcakeScanPayload? {
         val value = _pending.value
         _pending.value = null

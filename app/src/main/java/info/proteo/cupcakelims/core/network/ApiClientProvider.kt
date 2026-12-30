@@ -8,6 +8,7 @@ import info.proteo.cupcakelims.data.backup.BackupReplayApi
 import info.proteo.cupcakelims.instrument.data.InstrumentApi
 import info.proteo.cupcakelims.instrument.data.InstrumentManagementApi
 import info.proteo.cupcakelims.job.data.JobApi
+import info.proteo.cupcakelims.notification.data.SystemNotificationApi
 import info.proteo.cupcakelims.project.data.ProjectApi
 import info.proteo.cupcakelims.labgroup.data.LabGroupApi
 import info.proteo.cupcakelims.metadata.data.MetadataApi
@@ -86,4 +87,6 @@ class ApiClientProvider @Inject constructor(
     fun protocolsIOApi(baseUrl: String): ProtocolsIOApi = retrofitFor(baseUrl).create(ProtocolsIOApi::class.java)
 
     fun vocabularyApi(baseUrl: String): VocabularyApi = retrofitFor(baseUrl).create(VocabularyApi::class.java)
+
+    fun systemNotificationApi(baseUrl: String): SystemNotificationApi = retrofitFor(baseUrl).create(SystemNotificationApi::class.java)
 }

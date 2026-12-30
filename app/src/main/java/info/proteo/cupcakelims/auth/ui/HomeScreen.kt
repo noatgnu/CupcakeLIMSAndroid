@@ -30,6 +30,7 @@ import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.MenuBook
 import androidx.compose.material.icons.outlined.HelpOutline
 import androidx.compose.material.icons.outlined.Logout
+import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material.icons.outlined.Star
 import androidx.compose.material.icons.outlined.SwapHoriz
@@ -48,6 +49,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import info.proteo.cupcakelims.core.storage.ActiveContext
@@ -82,10 +84,12 @@ fun HomeScreen(
     onOpenBackupSettings: () -> Unit = {},
     onOpenTranscription: () -> Unit,
     onOpenHelp: () -> Unit = {},
+    onOpenNotifications: () -> Unit = {},
     viewModel: HomeViewModel = hiltViewModel()
 ) {
     val activeContext by viewModel.activeContext.collectAsState()
     val metadata by viewModel.metadata.collectAsState()
+    val unreadNotifications by viewModel.unreadNotificationCount.collectAsState()
     val isForceOffline by viewModel.isForceOffline.collectAsState()
 
     val isInstance = activeContext is ActiveContext.Instance
@@ -151,6 +155,17 @@ fun HomeScreen(
                         leadingContent = { Icon(Icons.Outlined.CloudOff, contentDescription = null) }
                     )
                 }
+            }
+
+            val notificationCount = unreadNotifications
+            if (isInstance && notificationCount != null) {
+                SettingsRow(
+                    Icons.Outlined.Notifications,
+                    "Notifications",
+                    subtitle = if (notificationCount > 0) "$notificationCount unread" else "No unread alerts",
+                    modifier = Modifier.testTag("notificationsRow"),
+                    onClick = onOpenNotifications
+                )
             }
 
             HorizontalDivider()

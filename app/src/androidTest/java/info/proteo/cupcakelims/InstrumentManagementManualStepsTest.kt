@@ -77,6 +77,10 @@ class InstrumentManagementManualStepsTest {
     private val editedJobId = 3L
     private val editedJobName = "HEp-3 dormancy (PXD036453)"
     private val historyJobName = "HEp-3 pilot search"
+    private val storedReagentId = 3L
+    private val lowStockTitle = "Low Stock Alert: Trypsin Gold (MS Grade)"
+    private val maintenanceDueTitle = "Maintenance Due: LTQ Orbitrap Velos"
+    private val personMessageTitle = "Bench swap"
     private val client = OkHttpClient()
     private var token: String? = null
 
@@ -118,6 +122,7 @@ class InstrumentManagementManualStepsTest {
         runCatching { instrumentFiles().forEach { request("instrument-annotations/${it.getLong("id")}/", method = "DELETE") } }
         runCatching { templateTables().forEach { request("metadata-tables/${it.getLong("id")}/", method = "DELETE") } }
         runCatching { restoreJobDetails() }
+        runCatching { removeSeededNotifications() }
         runCatching {
             objects(request("lab-group-invitations/?lab_group=$labGroupId&limit=100").getJSONArray("results"))
                 .filter { it.getString("invited_email") == invitedEmail }
@@ -330,6 +335,46 @@ class InstrumentManagementManualStepsTest {
     }
 
     @Test
+    fun browseSystemNotifications() {
+        request("notifications/mark_all_read/?system_only=true", json = JSONObject())
+        request("instruments/$instrumentId/send_test_notification/", json = JSONObject().put("notification_type", "maintenance_due"))
+        request("stored-reagents/$storedReagentId/send_test_notification/", json = JSONObject().put("notification_type", "low_stock"))
+        val userId = objects(request("users/?username=testuser").getJSONArray("results")).first().getLong("id")
+        request(
+            "notifications/",
+            json = JSONObject().put("title", personMessageTitle).put("message", "Can we swap Tuesday slots?")
+                .put("notification_type", "user").put("recipient", userId)
+        )
+        signIn()
+        composeRule.onNodeWithText("More").await().performClick()
+        composeRule.onNodeWithTag("notificationsRow").await().performClick()
+        composeRule.onNodeWithTag("notificationRow_$lowStockTitle").await()
+        composeRule.onNodeWithTag("notificationRow_$maintenanceDueTitle").await()
+        assertTrue(composeRule.onAllNodesWithTag("notificationRow_$personMessageTitle").fetchSemanticsNodes().isEmpty())
+        settle()
+        composeRule.captureManualScreenshot(
+            "steps-android", "notifications-01-inbox",
+            "Notifications shows maintenance, booking and reagent alerts from the server. Unread ones are marked with a dot.",
+            fullWindow = true
+        )
+        composeRule.onNodeWithTag("notificationRow_$lowStockTitle").performClick()
+        composeRule.waitUntil(20_000) { composeRule.onAllNodesWithTag("notificationRow_$lowStockTitle").fetchSemanticsNodes().isEmpty() }
+        composeRule.waitUntil(20_000) { composeRule.onAllNodesWithText("Trypsin Gold (MS Grade)").fetchSemanticsNodes().isNotEmpty() }
+        settle()
+        composeRule.captureManualScreenshot(
+            "steps-android", "notifications-02-opened", "Tapping a reagent alert opens that reagent.", fullWindow = true
+        )
+        Espresso.pressBack()
+        composeRule.onNodeWithTag("markAllNotificationsReadButton").await().performClick()
+        composeRule.waitUntil(20_000) { composeRule.onAllNodesWithTag("notificationUnreadDot").fetchSemanticsNodes().isEmpty() }
+        val states = objects(request("notifications/?limit=200").getJSONArray("results"))
+            .associate { it.getString("title") to it.getBoolean("is_read") }
+        assertEquals(true, states[lowStockTitle])
+        assertEquals(true, states[maintenanceDueTitle])
+        assertEquals(false, states[personMessageTitle])
+    }
+
+    @Test
     fun cancelASentLabGroupInvitation() {
         request("lab-groups/$labGroupId/invite_user/", json = JSONObject().put("invited_email", invitedEmail).put("message", "Join the HEp-3 dormancy project"))
         signIn()
@@ -414,6 +459,13 @@ class InstrumentManagementManualStepsTest {
             .put("search_engine", JSONObject.NULL).put("search_engine_version", JSONObject.NULL)
             .put("method", JSONObject.NULL).put("location", JSONObject.NULL)
         request("instrument-jobs/$editedJobId/", json = cleared, method = "PATCH")
+    }
+
+    private fun removeSeededNotifications() {
+        val titles = setOf(lowStockTitle, maintenanceDueTitle, personMessageTitle)
+        objects(request("notifications/?limit=200").getJSONArray("results"))
+            .filter { it.optString("title") in titles }
+            .forEach { request("notifications/${it.getString("id")}/", method = "DELETE") }
     }
 
     private fun settle() {

@@ -18,6 +18,8 @@ import androidx.compose.material.icons.outlined.MenuBook
 import androidx.compose.material.icons.outlined.MoreHoriz
 import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -103,10 +105,12 @@ fun MainTabsScreen(
     onOpenBackupSettings: () -> Unit,
     onOpenTranscription: () -> Unit,
     onOpenHelp: () -> Unit = {},
+    onOpenNotifications: () -> Unit = {},
     referenceDataProgress: @Composable () -> Unit,
     viewModel: HomeViewModel = hiltViewModel()
 ) {
     val activeContext by viewModel.activeContext.collectAsState()
+    val unreadNotifications by viewModel.unreadNotificationCount.collectAsState()
     val hasStorageTab = activeContext is ActiveContext.Instance || activeContext is ActiveContext.Restored || activeContext is ActiveContext.Tutorial
     var selectedTab by rememberSaveable { mutableStateOf(MainTab.PROTOCOLS) }
     val tabs = MainTab.entries.filter { it != MainTab.STORAGE || hasStorageTab }
@@ -117,6 +121,7 @@ fun MainTabsScreen(
     val keyboardSuppression = LocalKeyboardSuppression.current
     var previousTab by remember { mutableStateOf(selectedTab) }
     LaunchedEffect(selectedTab) {
+        if (selectedTab == MainTab.MORE) viewModel.refreshNotifications()
         if (selectedTab != previousTab) {
             previousTab = selectedTab
             focusManager.clearFocus(force = true)
@@ -132,7 +137,16 @@ fun MainTabsScreen(
                 item(
                     selected = selectedTab == tab,
                     onClick = { selectedTab = tab },
-                    icon = { Icon(tab.icon, contentDescription = null) },
+                    icon = {
+                        val count = unreadNotifications ?: 0
+                        if (tab == MainTab.MORE && count > 0) {
+                            BadgedBox(badge = { Badge { Text(if (count > 99) "99+" else "$count") } }) {
+                                Icon(tab.icon, contentDescription = "$count unread notifications")
+                            }
+                        } else {
+                            Icon(tab.icon, contentDescription = null)
+                        }
+                    },
                     label = { Text(tab.label) },
                     modifier = Modifier.tutorialAnchor(tab.tutorialAnchorId)
                 )
@@ -236,7 +250,8 @@ fun MainTabsScreen(
                         onOpenAccessibility = onOpenAccessibility,
                         onOpenBackupSettings = onOpenBackupSettings,
                         onOpenTranscription = onOpenTranscription,
-                        onOpenHelp = onOpenHelp
+                        onOpenHelp = onOpenHelp,
+                        onOpenNotifications = onOpenNotifications
                     )
                 }
             }

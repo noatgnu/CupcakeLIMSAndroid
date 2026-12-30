@@ -11,6 +11,7 @@ import info.proteo.cupcakelims.core.storage.instanceIdOrNull
 import info.proteo.cupcakelims.data.db.CupcakeDatabaseProvider
 import info.proteo.cupcakelims.data.db.InstanceMetadataEntity
 import info.proteo.cupcakelims.data.sync.SyncTrigger
+import info.proteo.cupcakelims.notification.data.SystemNotificationRepository
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -27,7 +28,8 @@ class HomeViewModel @Inject constructor(
     private val authRepository: AuthRepository,
     private val databaseProvider: CupcakeDatabaseProvider,
     private val forceOfflineController: ForceOfflineController,
-    private val syncTrigger: SyncTrigger
+    private val syncTrigger: SyncTrigger,
+    private val systemNotificationRepository: SystemNotificationRepository
 ) : ViewModel() {
 
     val activeContext: StateFlow<ActiveContext> = instanceRepository.activeContext
@@ -37,6 +39,7 @@ class HomeViewModel @Inject constructor(
         viewModelScope.launch {
             activeContext.collect { ctx ->
                 if (ctx is ActiveContext.Instance) syncTrigger.enqueue(pullAll = true)
+                refreshNotifications()
             }
         }
     }
@@ -48,6 +51,19 @@ class HomeViewModel @Inject constructor(
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
     val isForceOffline: StateFlow<Boolean> = forceOfflineController.isForceOffline
+
+    val unreadNotificationCount: StateFlow<Int?> = systemNotificationRepository.unreadCount
+
+    fun refreshNotifications() {
+        viewModelScope.launch {
+            val ctx = activeContext.value
+            if (ctx is ActiveContext.Instance) {
+                systemNotificationRepository.refreshUnreadCount(ctx.instanceIdOrNull())
+            } else {
+                systemNotificationRepository.clear()
+            }
+        }
+    }
 
     fun setForceOffline(value: Boolean) {
         if (activeContext.value is ActiveContext.Tutorial) return

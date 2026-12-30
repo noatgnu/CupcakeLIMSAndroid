@@ -8,6 +8,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import info.proteo.cupcakelims.notification.ui.SystemNotificationsScreen
 import info.proteo.cupcakelims.storage.data.CupcakeScanPayload
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -90,6 +91,9 @@ import info.proteo.cupcakelims.session.ui.SessionsTwoPane
 import info.proteo.cupcakelims.tutorial.ui.HelpSettingsScreen
 import info.proteo.cupcakelims.tutorial.ui.TutorialListScreen
 import info.proteo.cupcakelims.tutorial.ui.TutorialOverlayHost
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.withContext
 
 @Composable
 fun CupcakeNavHost(
@@ -97,25 +101,28 @@ fun CupcakeNavHost(
     deepLinkResolver: DeepLinkResolverViewModel = hiltViewModel(),
     referenceData: OfflineOntologyDataViewModel = hiltViewModel()
 ) {
-    val pendingDeepLink by deepLinkResolver.dispatcher.pending.collectAsState()
-    LaunchedEffect(pendingDeepLink) {
-        val payload = deepLinkResolver.dispatcher.consume() ?: return@LaunchedEffect
-        when (payload) {
-            is CupcakeScanPayload.StoredReagent -> {
-                val clientId = deepLinkResolver.resolveReagentClientId(payload.serverId)
-                if (clientId != null) {
-                    navController.navigate(StoredReagentDetailRoute(clientId))
-                } else if (payload.storageObjectServerId != null) {
-                    navController.navigate(StorageLocationRoute(payload.storageObjectServerId))
+    LaunchedEffect(deepLinkResolver) {
+        deepLinkResolver.dispatcher.pending.filterNotNull().collect {
+            val payload = deepLinkResolver.dispatcher.consume() ?: return@collect
+            withContext(Dispatchers.Main.immediate) {
+                when (payload) {
+                    is CupcakeScanPayload.StoredReagent -> {
+                        val clientId = deepLinkResolver.resolveReagentClientId(payload.serverId)
+                        if (clientId != null) {
+                            navController.navigate(StoredReagentDetailRoute(clientId))
+                        } else if (payload.storageObjectServerId != null) {
+                            navController.navigate(StorageLocationRoute(payload.storageObjectServerId))
+                        }
+                    }
+                    is CupcakeScanPayload.StorageObject -> {
+                        navController.navigate(StorageLocationRoute(payload.serverId))
+                    }
+                    is CupcakeScanPayload.Instrument -> {
+                        navController.navigate(InstrumentDetailRoute(payload.serverId))
+                    }
+                    else -> Unit
                 }
             }
-            is CupcakeScanPayload.StorageObject -> {
-                navController.navigate(StorageLocationRoute(payload.serverId))
-            }
-            is CupcakeScanPayload.Instrument -> {
-                navController.navigate(InstrumentDetailRoute(payload.serverId))
-            }
-            else -> Unit
         }
     }
 
@@ -219,6 +226,7 @@ fun CupcakeNavHost(
                 onOpenBackupSettings = { navController.navigate(BackupSettingsRoute) },
                 onOpenTranscription = { navController.navigate(TranscriptionSettingsRoute) },
                 onOpenHelp = { navController.navigate(HelpSettingsRoute) },
+                onOpenNotifications = { navController.navigate(SystemNotificationsRoute) },
                 referenceDataProgress = {
                     if (referenceData.isPreparingPreload || referenceData.importingTypeKey != null) {
                         Surface { ReferenceDataProgress(referenceData) }
@@ -572,6 +580,10 @@ fun CupcakeNavHost(
         }
         composable<SyncIssuesRoute> {
             SyncIssuesScreen(onBack = { navController.popBackStack() })
+        }
+
+        composable<SystemNotificationsRoute> {
+            SystemNotificationsScreen(onBack = { navController.popBackStack() })
         }
 
         composable<ProjectListRoute> {
