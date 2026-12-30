@@ -8,10 +8,11 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import info.proteo.cupcakelims.auth.data.InstanceRepository
-import info.proteo.cupcakelims.bench.data.BenchSLMEngine
 import info.proteo.cupcakelims.bench.data.BenchSLMModelStore
 import info.proteo.cupcakelims.bench.data.BenchWakeWordModelStore
 import info.proteo.cupcakelims.bench.data.BenchWakeWordSensitivity
+import info.proteo.cupcakelims.bench.data.OnDeviceLanguageModel
+import info.proteo.cupcakelims.bench.data.WakeWordDetector
 import info.proteo.cupcakelims.core.storage.ActiveContext
 import info.proteo.cupcakelims.core.storage.instanceIdOrNull
 import info.proteo.cupcakelims.core.storage.TranscriptionStore
@@ -42,9 +43,16 @@ class TranscriptionSettingsViewModel @Inject constructor(
     private val whisperModelStore: WhisperModelStore,
     private val wakeWordModelStore: BenchWakeWordModelStore,
     private val slmModelStore: BenchSLMModelStore,
-    private val slmEngine: BenchSLMEngine,
+    private val slmEngine: OnDeviceLanguageModel,
+    private val wakeWordDetector: WakeWordDetector,
     private val downloadQueue: DownloadQueue
 ) : ViewModel() {
+
+    val wakeWordAvailable: Boolean
+        get() = wakeWordDetector.isAvailable
+
+    val slmAvailable: Boolean
+        get() = slmEngine.isAvailable
 
     data class ModelRow(
         val variant: WhisperModelVariant,

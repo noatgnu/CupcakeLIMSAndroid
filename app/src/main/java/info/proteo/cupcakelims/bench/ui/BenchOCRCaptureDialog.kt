@@ -115,8 +115,8 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import dagger.hilt.android.EntryPointAccessors
 import info.proteo.cupcakelims.bench.data.BenchAndroidTimeLapseWriter
-import info.proteo.cupcakelims.bench.data.BenchMLKitOCREngine
 import info.proteo.cupcakelims.bench.data.BenchOCRCaptureQuality
 import info.proteo.cupcakelims.bench.data.BenchOCRConsensusFilter
 import info.proteo.cupcakelims.bench.data.BenchOCREmitMode
@@ -126,6 +126,7 @@ import info.proteo.cupcakelims.bench.data.BenchOCRROI
 import info.proteo.cupcakelims.bench.data.BenchOCRReading
 import info.proteo.cupcakelims.bench.data.BenchOCRRecordingMode
 import info.proteo.cupcakelims.bench.data.BenchOCRStreamRecorder
+import info.proteo.cupcakelims.bench.data.TextRecognizerEntryPoint
 import info.proteo.cupcakelims.session.data.WebVTTCue
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -179,7 +180,13 @@ fun BenchOCRCaptureDialog(
     var rois by remember { mutableStateOf(initialPreset.defaultROIs()) }
     var selectedRoiId by remember { mutableStateOf(rois.firstOrNull()?.id) }
 
-    val cameras = remember { BenchMLKitOCREngine.availableCameras(context) }
+    val textRecognizer = remember(context) {
+        EntryPointAccessors.fromApplication(
+            context.applicationContext,
+            TextRecognizerEntryPoint::class.java
+        ).textRecognizer()
+    }
+    val cameras = remember(textRecognizer) { textRecognizer.availableCameras(context) }
     var selectedCameraId by remember {
         mutableStateOf(
             cameras.firstOrNull { it.lensFacing == CameraCharacteristics.LENS_FACING_BACK }?.cameraId
@@ -333,12 +340,12 @@ fun BenchOCRCaptureDialog(
         }
         scope.launch {
             runCatching {
-                BenchMLKitOCREngine.recognize(frame, rois)
+                textRecognizer.recognize(frame, rois)
             }.onSuccess { readings ->
                 latestReadings = readings
                 editableNoteText = BenchOCRParser.formatCueText(readings)
                 val firstRoi = rois.firstOrNull()
-                proofJpeg = if (firstRoi != null) BenchMLKitOCREngine.cropProofJpeg(frame, firstRoi) else null
+                proofJpeg = if (firstRoi != null) textRecognizer.cropProofJpeg(frame, firstRoi) else null
                 val spoken = BenchOCRParser.spokenSummary(readings)
                 statusMessage = spoken
                 onSpeak(spoken)
@@ -413,7 +420,7 @@ fun BenchOCRCaptureDialog(
                     if (snap != null) {
                         lastFrame?.recycle()
                         lastFrame = snap
-                        runCatching { BenchMLKitOCREngine.recognize(snap, activeRois) }
+                        runCatching { textRecognizer.recognize(snap, activeRois) }
                             .onSuccess { burst.add(it) }
                     }
                     if (i < 2) delay(120L)
@@ -468,7 +475,7 @@ fun BenchOCRCaptureDialog(
 
         scope.launch {
             runCatching {
-                BenchMLKitOCREngine.recognizeVideo(
+                textRecognizer.recognizeVideo(
                     context = context,
                     videoUri = uri,
                     rois = rois,

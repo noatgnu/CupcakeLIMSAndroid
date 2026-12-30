@@ -39,9 +39,9 @@ import info.proteo.cupcakelims.storage.data.ReagentRepository
 import info.proteo.cupcakelims.transcription.data.DictationTermContext
 import info.proteo.cupcakelims.transcription.data.ProtocolTranscriptionContext
 import info.proteo.cupcakelims.ui.text.htmlToPlainText
-import info.proteo.cupcakelims.wear.WearBenchSyncManager
+import info.proteo.cupcakelims.wear.WatchSync
 import info.proteo.cupcakelims.core.storage.TranscriptionStore
-import info.proteo.cupcakelims.transcription.data.OnDeviceTranslator
+import info.proteo.cupcakelims.transcription.data.Translator
 import info.proteo.cupcakelims.transcription.data.TranscriptionCoordinator
 import info.proteo.cupcakelims.transcription.data.SERVER_FALLBACK_MESSAGE
 import info.proteo.cupcakelims.transcription.queue.TranscriptionJobEntity
@@ -79,10 +79,10 @@ class SessionDetailViewModel @AssistedInject constructor(
     private val reagentRepository: ReagentRepository,
     private val transcriptionCoordinator: TranscriptionCoordinator,
     private val notificationSocket: NotificationSocket,
-    private val onDeviceTranslator: OnDeviceTranslator,
+    private val onDeviceTranslator: Translator,
     private val transcriptionStore: TranscriptionStore,
     private val databaseProvider: CupcakeDatabaseProvider,
-    private val wearBenchSyncManager: WearBenchSyncManager,
+    private val wearBenchSyncManager: WatchSync,
     private val backupReplayRepository: BackupReplayRepository,
     private val benchChecklistStore: BenchChecklistStore,
     private val transcriptionQueue: TranscriptionQueue,
@@ -125,11 +125,18 @@ class SessionDetailViewModel @AssistedInject constructor(
         }
     }
 
+    val watchSyncAvailable: Boolean
+        get() = wearBenchSyncManager.isAvailable
+
+    val translationAvailable: Boolean
+        get() = onDeviceTranslator.isAvailable
+
     val isPinnedToWear: StateFlow<Boolean> = wearBenchSyncManager.pinnedSessionIds
         .map { clientId in it }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), wearBenchSyncManager.isPinned(clientId))
 
     fun togglePinnedToWear() {
+        if (!wearBenchSyncManager.isAvailable) return
         wearBenchSyncManager.togglePinned(clientId)
     }
 
@@ -792,7 +799,7 @@ class SessionDetailViewModel @AssistedInject constructor(
                         if (snapshot != null) {
                             transcriptionQueue.enqueue(
                                 instanceId, annotationClientId, audioFile,
-                                TranscriptionJobRequest(snapshot, translateToEnglish, clipDuration)
+                                TranscriptionJobRequest(snapshot, translateToEnglish && onDeviceTranslator.isAvailable, clipDuration)
                             )
                         }
                     }

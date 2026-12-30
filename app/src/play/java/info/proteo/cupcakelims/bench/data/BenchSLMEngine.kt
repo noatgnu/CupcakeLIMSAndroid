@@ -12,23 +12,18 @@ import java.io.File
 import javax.inject.Inject
 import javax.inject.Singleton
 
-data class BenchSLMResult(
-    val proposal: BenchSLMToolProposal,
-    val engineLabel: String,
-    val rawJSON: String,
-    val fallbackReason: String? = null
-)
-
 @Singleton
 class BenchSLMEngine @Inject constructor(
     @ApplicationContext private val context: Context,
     private val modelStore: BenchSLMModelStore
-) {
+) : OnDeviceLanguageModel {
+    override val isAvailable: Boolean = true
+
     private val inferenceMutex = Mutex()
     private var loadedModelPath: String? = null
     private var llmInference: LlmInference? = null
 
-    suspend fun parseNarration(
+    override suspend fun parseNarration(
         transcript: String,
         slmContext: BenchSLMContext
     ): BenchSLMResult {
@@ -53,7 +48,7 @@ class BenchSLMEngine @Inject constructor(
         )
     }
 
-    suspend fun unloadModel() = withContext(Dispatchers.IO) {
+    override suspend fun unloadModel() = withContext(Dispatchers.IO) {
         inferenceMutex.withLock {
             runCatching { llmInference?.close() }
             llmInference = null

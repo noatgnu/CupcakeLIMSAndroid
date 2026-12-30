@@ -436,47 +436,57 @@ fun BenchModeScreen(
                                 modifier = Modifier.testTag("benchMenuHapticsToggle")
                             )
                             HorizontalDivider()
-                            DropdownMenuItem(
-                                text = {
-                                    Text(
-                                        if (!viewModel.isWakeWordModelDownloaded) {
-                                            "Wake Word (download in Settings)"
-                                        } else if (wakeWordEnabled) {
-                                            "✓ Wake Word (\"$wakeWordPhrase\")"
-                                        } else {
-                                            "Enable Wake Word (\"$wakeWordPhrase\")"
-                                        }
-                                    )
-                                },
-                                enabled = viewModel.isWakeWordModelDownloaded,
-                                onClick = {
-                                    menuOpen = false
-                                    if (!wakeWordEnabled && !viewModel.wakeWordEngine.hasRecordPermission()) {
-                                        wakePermLauncher.launch(Manifest.permission.RECORD_AUDIO)
-                                    } else {
-                                        viewModel.setWakeWordEnabled(!wakeWordEnabled)
-                                    }
-                                }
-                            )
-                            BenchWakeWordSensitivity.entries.forEach { preset ->
+                            if (viewModel.wakeWordAvailable) {
                                 DropdownMenuItem(
                                     text = {
-                                        Text(if (preset == wakeWordSensitivity) "• ${preset.label}" else preset.label)
+                                        Text(
+                                            if (!viewModel.isWakeWordModelDownloaded) {
+                                                "Wake Word (download in Settings)"
+                                            } else if (wakeWordEnabled) {
+                                                "✓ Wake Word (\"$wakeWordPhrase\")"
+                                            } else {
+                                                "Enable Wake Word (\"$wakeWordPhrase\")"
+                                            }
+                                        )
                                     },
+                                    enabled = viewModel.isWakeWordModelDownloaded,
                                     onClick = {
                                         menuOpen = false
-                                        viewModel.setWakeWordSensitivity(preset)
+                                        if (!wakeWordEnabled && !viewModel.wakeWordEngine.hasRecordPermission()) {
+                                            wakePermLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                                        } else {
+                                            viewModel.setWakeWordEnabled(!wakeWordEnabled)
+                                        }
                                     }
                                 )
+                                BenchWakeWordSensitivity.entries.forEach { preset ->
+                                    DropdownMenuItem(
+                                        text = {
+                                            Text(if (preset == wakeWordSensitivity) "• ${preset.label}" else preset.label)
+                                        },
+                                        onClick = {
+                                            menuOpen = false
+                                            viewModel.setWakeWordSensitivity(preset)
+                                        }
+                                    )
+                                }
+                                HorizontalDivider()
                             }
-                            HorizontalDivider()
                             DropdownMenuItem(
                                 text = {
                                     Text(
-                                        if (benchSlmEnabled) {
-                                            "✓ Free-Form SLM Narration (Experimental)"
+                                        if (viewModel.slmAvailable) {
+                                            if (benchSlmEnabled) {
+                                                "✓ Free-Form SLM Narration (Experimental)"
+                                            } else {
+                                                "Enable Free-Form SLM Narration (Experimental)"
+                                            }
                                         } else {
-                                            "Enable Free-Form SLM Narration (Experimental)"
+                                            if (benchSlmEnabled) {
+                                                "✓ Free-Form Narration (Experimental)"
+                                            } else {
+                                                "Enable Free-Form Narration (Experimental)"
+                                            }
                                         }
                                     )
                                 },
@@ -537,14 +547,16 @@ fun BenchModeScreen(
                                     viewModel.openBleSensors()
                                 }
                             )
-                            DropdownMenuItem(
-                                text = { Text("Sync to Wear OS Watch") },
-                                modifier = Modifier.testTag("benchMenuSyncWearButton"),
-                                onClick = {
-                                    menuOpen = false
-                                    viewModel.syncToWearWatch()
-                                }
-                            )
+                            if (viewModel.watchSyncAvailable) {
+                                DropdownMenuItem(
+                                    text = { Text("Sync to Wear OS Watch") },
+                                    modifier = Modifier.testTag("benchMenuSyncWearButton"),
+                                    onClick = {
+                                        menuOpen = false
+                                        viewModel.syncToWearWatch()
+                                    }
+                                )
+                            }
                             DropdownMenuItem(
                                 text = { Text("Print / Export Bench QR Deck (PDF)") },
                                 onClick = {
@@ -730,6 +742,7 @@ fun BenchModeScreen(
                                 BenchStatusCard(
                                     isListening = isListening,
                                     isProcessingSLM = viewModel.isProcessingSLM,
+                                    wakeWordAvailable = viewModel.wakeWordAvailable,
                                     isWakeWordArmed = isWakeWordArmed,
                                     wakeWordEnabled = wakeWordEnabled,
                                     wakeWordPhrase = wakeWordPhrase,
@@ -866,6 +879,7 @@ fun BenchModeScreen(
                             BenchStatusCard(
                                 isListening = isListening,
                                 isProcessingSLM = viewModel.isProcessingSLM,
+                                wakeWordAvailable = viewModel.wakeWordAvailable,
                                 isWakeWordArmed = isWakeWordArmed,
                                 wakeWordEnabled = wakeWordEnabled,
                                 wakeWordPhrase = wakeWordPhrase,
@@ -1923,6 +1937,7 @@ private fun BenchConfirmationCard(
 private fun BenchStatusCard(
     isListening: Boolean,
     isProcessingSLM: Boolean,
+    wakeWordAvailable: Boolean,
     isWakeWordArmed: Boolean,
     wakeWordEnabled: Boolean,
     wakeWordPhrase: String,
@@ -2019,7 +2034,7 @@ private fun BenchStatusCard(
                     }
                 }
             }
-            if (wakeWordEnabled) {
+            if (wakeWordAvailable && wakeWordEnabled) {
                 Text(
                     when {
                         isWakeWordArmed -> "Wake word armed: say \"$wakeWordPhrase\""
@@ -2030,13 +2045,15 @@ private fun BenchStatusCard(
                     color = MaterialTheme.colorScheme.secondary
                 )
             }
-            wakeWordError?.let { err ->
-                Text(
-                    err,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.error,
-                    modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
-                )
+            if (wakeWordAvailable) {
+                wakeWordError?.let { err ->
+                    Text(
+                        err,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
+                    )
+                }
             }
             if (isListening) {
                 LinearProgressIndicator(progress = { audioLevel }, modifier = Modifier.fillMaxWidth())

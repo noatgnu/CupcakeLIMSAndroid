@@ -181,7 +181,8 @@ fun SessionDetailScreen(
             onToggleHideScratched = viewModel::toggleHideScratched,
             isPinnedToWear = isPinnedToWear,
             onTogglePinnedToWear = viewModel::togglePinnedToWear,
-            onDismiss = { viewOptionsOpen = false }
+            onDismiss = { viewOptionsOpen = false },
+            watchSyncAvailable = viewModel.watchSyncAvailable
         )
     }
 
@@ -841,6 +842,7 @@ fun SessionDetailScreen(
             },
             spokenLanguageCode = spokenLanguage,
             transcribesOnDevice = viewModel.audioTranscribesOnDevice,
+            translationAvailable = viewModel.translationAvailable,
             onDismiss = viewModel::dismissAudioDialog
         )
     }

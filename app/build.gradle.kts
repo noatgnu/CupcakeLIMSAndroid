@@ -53,6 +53,16 @@ android {
             }
         }
     }
+
+    flavorDimensions += "distribution"
+    productFlavors {
+        create("play") {
+            dimension = "distribution"
+        }
+        create("foss") {
+            dimension = "distribution"
+        }
+    }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_11
         targetCompatibility = JavaVersion.VERSION_11
@@ -81,8 +91,8 @@ ksp {
 
 dependencies {
     implementation(project(":wear-shared"))
-    implementation(libs.play.services.wearable)
-    implementation(libs.kotlinx.coroutines.play.services)
+    "playImplementation"(libs.play.services.wearable)
+    "playImplementation"(libs.kotlinx.coroutines.play.services)
     implementation(platform(libs.androidx.compose.bom))
     implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.compose.material3)
@@ -123,9 +133,10 @@ dependencies {
     ksp(libs.androidx.hilt.compiler)
 
     implementation(libs.coil.compose)
-    implementation(libs.mlkit.translate)
-    implementation(libs.mlkit.text.recognition)
-    implementation(libs.mlkit.barcode.scanning)
+    "playImplementation"(libs.mlkit.translate)
+    "playImplementation"(libs.mlkit.text.recognition)
+    "playImplementation"(libs.mlkit.barcode.scanning)
+    "fossImplementation"(libs.tesseract4android)
     implementation(libs.zxing.core)
 
     implementation(libs.androidx.camera.core)
@@ -135,8 +146,8 @@ dependencies {
     implementation(libs.androidx.camera.view)
     implementation(libs.commons.compress)
     implementation(libs.guava.android)
-    implementation(libs.mediapipe.tasks.genai)
-    implementation(files("libs/sherpa-onnx-static-link-onnxruntime-2.0.3.aar"))
+    "playImplementation"(libs.mediapipe.tasks.genai)
+    "playImplementation"(files("libs/sherpa-onnx-static-link-onnxruntime-2.0.3.aar"))
 
     testImplementation(libs.junit)
     testImplementation(libs.kotlinx.coroutines.test)
@@ -166,5 +177,32 @@ dependencies {
 aboutLibraries {
     collect {
         configPath = rootProject.file("config/aboutlibraries")
+    }
+}
+
+class StripPlayOnlyLibrariesAction(
+    private val outDir: org.gradle.api.file.DirectoryProperty,
+    private val excludedIds: Set<String>
+) : org.gradle.api.Action<org.gradle.api.Task> {
+    override fun execute(task: org.gradle.api.Task) {
+        val jsonFile = outDir.get().asFile.walkTopDown().firstOrNull { it.name == "aboutlibraries.json" }
+            ?: return
+        @Suppress("UNCHECKED_CAST")
+        val parsed = groovy.json.JsonSlurper().parse(jsonFile) as MutableMap<String, Any?>
+        @Suppress("UNCHECKED_CAST")
+        val libraries = (parsed["libraries"] as? List<Map<String, Any?>>).orEmpty()
+        parsed["libraries"] = libraries.filterNot { it["uniqueId"] in excludedIds }
+        jsonFile.writeText(groovy.json.JsonOutput.toJson(parsed))
+    }
+}
+
+val playOnlyAboutLibraryIds = setOf(
+    "com.k2fsa.sherpa.onnx:sherpa-onnx",
+    "com.microsoft.onnxruntime:onnxruntime"
+)
+
+tasks.withType<com.mikepenz.aboutlibraries.plugin.AboutLibrariesTask>().configureEach {
+    if (name.contains("Foss", ignoreCase = true)) {
+        doLast(StripPlayOnlyLibrariesAction(outputDirectory, playOnlyAboutLibraryIds))
     }
 }

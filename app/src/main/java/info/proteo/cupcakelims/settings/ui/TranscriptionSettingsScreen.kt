@@ -222,74 +222,76 @@ fun TranscriptionSettingsScreen(
                 }
             }
 
-            HorizontalDivider(modifier = Modifier.padding(vertical = 12.dp))
+            if (viewModel.wakeWordAvailable) {
+                HorizontalDivider(modifier = Modifier.padding(vertical = 12.dp))
 
-            Text("Bench Mode Wake Word", style = MaterialTheme.typography.titleSmall)
-            Text(
-                "Runs completely on-device while Bench Mode is open using sherpa-onnx keyword spotting.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.secondary,
-                modifier = Modifier.padding(bottom = 8.dp)
-            )
-            viewModel.wakeWordError?.let { err ->
-                Text(err, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
-            }
-            Row(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text("Offline Wake-Word Model", style = MaterialTheme.typography.bodyMedium)
-                    Text(
-                        when {
-                            viewModel.wakeWordDownloadProgress != null ->
-                                "Downloading… ${(viewModel.wakeWordDownloadProgress!! * 100).toInt()}%"
-                            viewModel.wakeWordDownloaded -> "sherpa-onnx GigaSpeech KWS (~5 MB, Ready)"
-                            else -> "sherpa-onnx GigaSpeech KWS (~15 MB download)"
-                        },
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.secondary
-                    )
-                }
-                if (viewModel.wakeWordDownloaded) {
-                    TextButton(onClick = viewModel::deleteWakeWordModel) { Text("Delete") }
-                } else {
-                    TextButton(
-                        onClick = viewModel::downloadWakeWordModel,
-                        enabled = viewModel.wakeWordDownloadProgress == null
-                    ) { Text("Download") }
-                }
-            }
-            Row(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text("Bench Mode Wake Word", style = MaterialTheme.typography.titleSmall)
                 Text(
-                    "Enable Wake Word in Bench Mode",
-                    modifier = Modifier.weight(1f),
-                    style = MaterialTheme.typography.bodyMedium
+                    "Runs completely on-device while Bench Mode is open using sherpa-onnx keyword spotting.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.secondary,
+                    modifier = Modifier.padding(bottom = 8.dp)
                 )
-                Switch(
-                    checked = wakeWordEnabled,
-                    onCheckedChange = viewModel::setWakeWordEnabled,
-                    enabled = viewModel.wakeWordDownloaded
-                )
-            }
-            Row(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                OutlinedTextField(
-                    value = wakePhraseDraft,
-                    onValueChange = { wakePhraseDraft = it },
-                    label = { Text("Wake phrase (e.g. Hey Cupcake)") },
-                    singleLine = true,
-                    modifier = Modifier.weight(1f)
-                )
-                TextButton(
-                    onClick = { viewModel.setWakeWordPhrase(wakePhraseDraft) },
-                    enabled = wakePhraseDraft.isNotBlank() && wakePhraseDraft.trim() != wakeWordPhrase
-                ) { Text("Save") }
-            }
-            Text("Sensitivity", style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(top = 6.dp))
-            BenchWakeWordSensitivity.entries.forEach { preset ->
-                Row(modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp)) {
-                    FilterChip(
-                        selected = wakeWordSensitivity == preset,
-                        onClick = { viewModel.setWakeWordSensitivity(preset) },
-                        label = { Text(preset.label) }
+                viewModel.wakeWordError?.let { err ->
+                    Text(err, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                }
+                Row(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Offline Wake-Word Model", style = MaterialTheme.typography.bodyMedium)
+                        Text(
+                            when {
+                                viewModel.wakeWordDownloadProgress != null ->
+                                    "Downloading… ${(viewModel.wakeWordDownloadProgress!! * 100).toInt()}%"
+                                viewModel.wakeWordDownloaded -> "sherpa-onnx GigaSpeech KWS (~5 MB, Ready)"
+                                else -> "sherpa-onnx GigaSpeech KWS (~15 MB download)"
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.secondary
+                        )
+                    }
+                    if (viewModel.wakeWordDownloaded) {
+                        TextButton(onClick = viewModel::deleteWakeWordModel) { Text("Delete") }
+                    } else {
+                        TextButton(
+                            onClick = viewModel::downloadWakeWordModel,
+                            enabled = viewModel.wakeWordDownloadProgress == null
+                        ) { Text("Download") }
+                    }
+                }
+                Row(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        "Enable Wake Word in Bench Mode",
+                        modifier = Modifier.weight(1f),
+                        style = MaterialTheme.typography.bodyMedium
                     )
+                    Switch(
+                        checked = wakeWordEnabled,
+                        onCheckedChange = viewModel::setWakeWordEnabled,
+                        enabled = viewModel.wakeWordDownloaded
+                    )
+                }
+                Row(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    OutlinedTextField(
+                        value = wakePhraseDraft,
+                        onValueChange = { wakePhraseDraft = it },
+                        label = { Text("Wake phrase (e.g. Hey Cupcake)") },
+                        singleLine = true,
+                        modifier = Modifier.weight(1f)
+                    )
+                    TextButton(
+                        onClick = { viewModel.setWakeWordPhrase(wakePhraseDraft) },
+                        enabled = wakePhraseDraft.isNotBlank() && wakePhraseDraft.trim() != wakeWordPhrase
+                    ) { Text("Save") }
+                }
+                Text("Sensitivity", style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(top = 6.dp))
+                BenchWakeWordSensitivity.entries.forEach { preset ->
+                    Row(modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp)) {
+                        FilterChip(
+                            selected = wakeWordSensitivity == preset,
+                            onClick = { viewModel.setWakeWordSensitivity(preset) },
+                            label = { Text(preset.label) }
+                        )
+                    }
                 }
             }
 
@@ -299,7 +301,10 @@ fun TranscriptionSettingsScreen(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Text("Bench Mode On-Device SLM", style = MaterialTheme.typography.titleSmall)
+                Text(
+                    if (viewModel.slmAvailable) "Bench Mode On-Device SLM" else "Bench Mode Narration",
+                    style = MaterialTheme.typography.titleSmall
+                )
                 Surface(
                     shape = RoundedCornerShape(999.dp),
                     color = MaterialTheme.colorScheme.tertiaryContainer
@@ -318,41 +323,43 @@ fun TranscriptionSettingsScreen(
                 color = MaterialTheme.colorScheme.secondary,
                 modifier = Modifier.padding(top = 4.dp, bottom = 8.dp)
             )
-            viewModel.slmError?.let { err ->
-                Text(err, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
-            }
-            Row(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text("On-Device SLM Engine", style = MaterialTheme.typography.bodyMedium)
-                    Text(
-                        when {
-                            viewModel.slmDownloadProgress != null ->
-                                "Downloading ${BenchSLMModelStore.DEFAULT_MODEL_LABEL}… ${(viewModel.slmDownloadProgress!! * 100).toInt()}%"
-                            viewModel.slmImporting -> "Importing local model…"
-                            else -> viewModel.slmModelSummary
-                        },
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.secondary
-                    )
+            if (viewModel.slmAvailable) {
+                viewModel.slmError?.let { err ->
+                    Text(err, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
                 }
-                if (viewModel.slmModelReady) {
-                    TextButton(onClick = viewModel::deleteSlmModel) { Text("Delete") }
-                } else {
-                    TextButton(
-                        onClick = {
-                            slmDownloadOnMeteredNetwork = viewModel.isMeteredNetwork()
-                            showSlmDownloadConfirm = true
-                        },
-                        enabled = viewModel.slmDownloadProgress == null && !viewModel.slmImporting
-                    ) { Text("Download (~1.6 GB)") }
+                Row(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("On-Device SLM Engine", style = MaterialTheme.typography.bodyMedium)
+                        Text(
+                            when {
+                                viewModel.slmDownloadProgress != null ->
+                                    "Downloading ${BenchSLMModelStore.DEFAULT_MODEL_LABEL}… ${(viewModel.slmDownloadProgress!! * 100).toInt()}%"
+                                viewModel.slmImporting -> "Importing local model…"
+                                else -> viewModel.slmModelSummary
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.secondary
+                        )
+                    }
+                    if (viewModel.slmModelReady) {
+                        TextButton(onClick = viewModel::deleteSlmModel) { Text("Delete") }
+                    } else {
+                        TextButton(
+                            onClick = {
+                                slmDownloadOnMeteredNetwork = viewModel.isMeteredNetwork()
+                                showSlmDownloadConfirm = true
+                            },
+                            enabled = viewModel.slmDownloadProgress == null && !viewModel.slmImporting
+                        ) { Text("Download (~1.6 GB)") }
+                    }
                 }
-            }
-            OutlinedButton(
-                onClick = { importSlmLauncher.launch(arrayOf("*/*")) },
-                enabled = viewModel.slmDownloadProgress == null && !viewModel.slmImporting,
-                modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)
-            ) {
-                Text("Import Local MediaPipe Model (.task / .bin)")
+                OutlinedButton(
+                    onClick = { importSlmLauncher.launch(arrayOf("*/*")) },
+                    enabled = viewModel.slmDownloadProgress == null && !viewModel.slmImporting,
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)
+                ) {
+                    Text("Import Local MediaPipe Model (.task / .bin)")
+                }
             }
             Row(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(
@@ -394,7 +401,7 @@ fun TranscriptionSettingsScreen(
         }
     }
 
-    if (showSlmDownloadConfirm) {
+    if (viewModel.slmAvailable && showSlmDownloadConfirm) {
         val meteredWarning = if (slmDownloadOnMeteredNetwork) {
             "\n\nWarning: You appear to be on a metered or cellular network. Continuing may incur mobile data charges."
         } else {

@@ -686,17 +686,19 @@ class TutorialFlowUITest {
             caption = "Open Source Licenses lists every library Cupcake is built with and its license."
         )
 
-        composeRule.onNodeWithTag("openSourceLicenseSearchField").await().performTextInput("sherpa")
-        dismissKeyboardIfOpen()
-        composeRule.onNodeWithTag("openSourceLicenseRow_com.k2fsa.sherpa.onnx:sherpa-onnx").await().performClick()
-        composeRule.onNodeWithTag("openSourceLicenseDetail").await()
-        composeRule.onNode(hasText("Apache License 2.0")).await().assertIsDisplayed()
-        composeRule.onNode(hasText("TERMS AND CONDITIONS", substring = true)).await()
-        composeRule.captureManualScreenshot(
-            lineup = "steps-help",
-            name = "open-source-license-detail",
-            caption = "Each library shows its version, authors, and the full license text."
-        )
+        if (BuildConfig.FLAVOR == "play") {
+            composeRule.onNodeWithTag("openSourceLicenseSearchField").await().performTextInput("sherpa")
+            dismissKeyboardIfOpen()
+            composeRule.onNodeWithTag("openSourceLicenseRow_com.k2fsa.sherpa.onnx:sherpa-onnx").await().performClick()
+            composeRule.onNodeWithTag("openSourceLicenseDetail").await()
+            composeRule.onNode(hasText("Apache License 2.0")).await().assertIsDisplayed()
+            composeRule.onNode(hasText("TERMS AND CONDITIONS", substring = true)).await()
+            composeRule.captureManualScreenshot(
+                lineup = "steps-help",
+                name = "open-source-license-detail",
+                caption = "Each library shows its version, authors, and the full license text."
+            )
+        }
     }
 
     @Test

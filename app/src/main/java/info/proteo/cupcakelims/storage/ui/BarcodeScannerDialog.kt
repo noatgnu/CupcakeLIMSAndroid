@@ -4,9 +4,7 @@ import android.Manifest
 import android.content.pm.PackageManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.annotation.OptIn
 import androidx.camera.core.CameraSelector
-import androidx.camera.core.ExperimentalGetImage
 import androidx.camera.core.ImageAnalysis
 import androidx.camera.core.Preview
 import androidx.camera.lifecycle.ProcessCameraProvider
@@ -54,6 +52,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -68,17 +67,14 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.LocalLifecycleOwner
-import com.google.mlkit.vision.barcode.BarcodeScannerOptions
-import com.google.mlkit.vision.barcode.BarcodeScanning
-import com.google.mlkit.vision.barcode.common.Barcode
-import com.google.mlkit.vision.common.InputImage
+import dagger.hilt.android.EntryPointAccessors
+import info.proteo.cupcakelims.storage.data.BarcodeScannerEntryPoint
 import info.proteo.cupcakelims.storage.data.ScanDebounceGate
 import info.proteo.cupcakelims.storage.data.StoredReagentEntity
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 
-@OptIn(ExperimentalGetImage::class)
-@kotlin.OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun BarcodeScannerDialog(
     title: String = "Scan Barcode or QR Label",
@@ -105,17 +101,31 @@ fun BarcodeScannerDialog(
     var lensFacing by remember { mutableIntStateOf(CameraSelector.LENS_FACING_BACK) }
     var cameraError by remember { mutableStateOf<String?>(null) }
     val delivered = remember { AtomicBoolean(false) }
+    val currentOnDetected by rememberUpdatedState(onDetected)
+    val currentOnDismiss by rememberUpdatedState(onDismiss)
     val analysisExecutor = remember { Executors.newSingleThreadExecutor() }
-    val scanner = remember {
-        val options = BarcodeScannerOptions.Builder()
-            .setBarcodeFormats(Barcode.FORMAT_ALL_FORMATS)
-            .build()
-        BarcodeScanning.getClient(options)
+    val barcodeScanner = remember(context) {
+        EntryPointAccessors.fromApplication(
+            context.applicationContext,
+            BarcodeScannerEntryPoint::class.java
+        ).barcodeScanner()
+    }
+    val analyzerHandle = remember(barcodeScanner) {
+        barcodeScanner.createAnalyzer { payloads ->
+            if (delivered.get()) return@createAnalyzer
+            val value = payloads.firstOrNull()
+            if (value != null && delivered.compareAndSet(false, true)) {
+                ContextCompat.getMainExecutor(context).execute {
+                    currentOnDetected(value)
+                    currentOnDismiss()
+                }
+            }
+        }
     }
 
     DisposableEffect(Unit) {
         onDispose {
-            scanner.close()
+            analyzerHandle.close()
             analysisExecutor.shutdown()
         }
     }
@@ -189,30 +199,7 @@ fun BarcodeScannerDialog(
                                         val analysis = ImageAnalysis.Builder()
                                             .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
                                             .build()
-                                        analysis.setAnalyzer(analysisExecutor) { imageProxy ->
-                                            val mediaImage = imageProxy.image
-                                            if (mediaImage == null || delivered.get()) {
-                                                imageProxy.close()
-                                                return@setAnalyzer
-                                            }
-                                            val inputImage = InputImage.fromMediaImage(
-                                                mediaImage,
-                                                imageProxy.imageInfo.rotationDegrees
-                                            )
-                                            scanner.process(inputImage)
-                                                .addOnSuccessListener { barcodes ->
-                                                    val value = barcodes.firstNotNullOfOrNull { it.rawValue?.takeIf(String::isNotBlank) }
-                                                    if (value != null && delivered.compareAndSet(false, true)) {
-                                                        ContextCompat.getMainExecutor(context).execute {
-                                                            onDetected(value)
-                                                            onDismiss()
-                                                        }
-                                                    }
-                                                }
-                                                .addOnCompleteListener {
-                                                    imageProxy.close()
-                                                }
-                                        }
+                                        analysis.setAnalyzer(analysisExecutor, analyzerHandle.analyzer)
 
                                         val selector = CameraSelector.Builder()
                                             .requireLensFacing(lensFacing)
@@ -251,8 +238,7 @@ fun BarcodeScannerDialog(
     }
 }
 
-@OptIn(ExperimentalGetImage::class)
-@kotlin.OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ContinuousScanStandDialog(
     title: String = "Continuous Scan Stand",
@@ -287,24 +273,39 @@ fun ContinuousScanStandDialog(
     var manualPayload by remember { mutableStateOf("") }
     var recentScans by remember { mutableStateOf<List<String>>(emptyList()) }
     val debounceGate = remember { ScanDebounceGate(cooldownMillis = 2_500L) }
+    val currentOnDetected by rememberUpdatedState(onDetected)
     val analysisExecutor = remember { Executors.newSingleThreadExecutor() }
-    val scanner = remember {
-        val options = BarcodeScannerOptions.Builder()
-            .setBarcodeFormats(Barcode.FORMAT_ALL_FORMATS)
-            .build()
-        BarcodeScanning.getClient(options)
-    }
 
     fun deliverPayload(payload: String) {
         if (recentScans.firstOrNull() != payload) {
             recentScans = (listOf(payload) + recentScans).take(6)
         }
-        onDetected(payload)
+        currentOnDetected(payload)
+    }
+
+    val barcodeScanner = remember(context) {
+        EntryPointAccessors.fromApplication(
+            context.applicationContext,
+            BarcodeScannerEntryPoint::class.java
+        ).barcodeScanner()
+    }
+    val analyzerHandle = remember(barcodeScanner) {
+        barcodeScanner.createAnalyzer { payloads ->
+            for (candidate in payloads) {
+                val accepted = debounceGate.acceptIfReady(candidate)
+                if (accepted != null) {
+                    ContextCompat.getMainExecutor(context).execute {
+                        deliverPayload(accepted)
+                    }
+                    break
+                }
+            }
+        }
     }
 
     DisposableEffect(Unit) {
         onDispose {
-            scanner.close()
+            analyzerHandle.close()
             analysisExecutor.shutdown()
         }
     }
@@ -382,33 +383,7 @@ fun ContinuousScanStandDialog(
                                         val analysis = ImageAnalysis.Builder()
                                             .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
                                             .build()
-                                        analysis.setAnalyzer(analysisExecutor) { imageProxy ->
-                                            val mediaImage = imageProxy.image
-                                            if (mediaImage == null) {
-                                                imageProxy.close()
-                                                return@setAnalyzer
-                                            }
-                                            val inputImage = InputImage.fromMediaImage(
-                                                mediaImage,
-                                                imageProxy.imageInfo.rotationDegrees
-                                            )
-                                            scanner.process(inputImage)
-                                                .addOnSuccessListener { barcodes ->
-                                                    val payloads = barcodes.mapNotNull { it.rawValue?.takeIf(String::isNotBlank) }
-                                                    for (candidate in payloads) {
-                                                        val accepted = debounceGate.acceptIfReady(candidate)
-                                                        if (accepted != null) {
-                                                            ContextCompat.getMainExecutor(context).execute {
-                                                                deliverPayload(accepted)
-                                                            }
-                                                            break
-                                                        }
-                                                    }
-                                                }
-                                                .addOnCompleteListener {
-                                                    imageProxy.close()
-                                                }
-                                        }
+                                        analysis.setAnalyzer(analysisExecutor, analyzerHandle.analyzer)
 
                                         val selector = CameraSelector.Builder()
                                             .requireLensFacing(lensFacing)

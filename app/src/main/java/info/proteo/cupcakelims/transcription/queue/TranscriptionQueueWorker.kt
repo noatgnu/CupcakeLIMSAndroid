@@ -16,7 +16,7 @@ import info.proteo.cupcakelims.R
 import info.proteo.cupcakelims.job.data.JobNotesRepository
 import info.proteo.cupcakelims.session.data.SessionRepository
 import info.proteo.cupcakelims.session.data.WebVTTFormatter
-import info.proteo.cupcakelims.transcription.data.OnDeviceTranslator
+import info.proteo.cupcakelims.transcription.data.Translator
 import info.proteo.cupcakelims.transcription.data.TranscriptionCoordinator
 import info.proteo.cupcakelims.transcription.data.TranscriptionOutcome
 import kotlinx.coroutines.CancellationException
@@ -27,7 +27,7 @@ class TranscriptionQueueWorker @AssistedInject constructor(
     @Assisted params: WorkerParameters,
     private val queue: TranscriptionQueue,
     private val coordinator: TranscriptionCoordinator,
-    private val translator: OnDeviceTranslator,
+    private val translator: Translator,
     private val sessionRepository: SessionRepository,
     private val jobNotesRepository: JobNotesRepository
 ) : CoroutineWorker(context, params) {
@@ -38,7 +38,9 @@ class TranscriptionQueueWorker @AssistedInject constructor(
         val processor = TranscriptionQueueProcessor(
             queue = TranscriptionQueueStore.from(queue),
             transcribe = { job -> coordinator.transcribe(queue.audioFile(instanceId, job), TranscriptionQueue.snapshotOf(job), job.clipDurationSeconds) },
-            translate = { text, language -> translator.translateToEnglish(text, language).getOrNull() },
+            translate = { text, language ->
+                if (translator.isAvailable) translator.translateToEnglish(text, language).getOrNull() else null
+            },
             applyTranscript = { clientId, transcript, language, translation ->
                 if (jobNotesRepository.contains(instanceId, clientId)) {
                     jobNotesRepository.updateTranscription(instanceId, clientId, transcript, language, translation).isSuccess

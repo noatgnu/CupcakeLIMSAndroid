@@ -10,19 +10,12 @@ import javax.inject.Singleton
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 
-const val TRANSLATION_UNAVAILABLE_MESSAGE = "Translation couldn't complete on this device right now."
-
-object TranslateGating {
-    fun shouldOfferTranslation(baseLanguageCode: String, transcript: String, translatedText: String): Boolean =
-        baseLanguageCode.substringBefore('-').lowercase() != "en" &&
-            transcript.isNotEmpty() &&
-            translatedText.isEmpty()
-}
-
 @Singleton
-class OnDeviceTranslator @Inject constructor() {
+class OnDeviceTranslator @Inject constructor() : Translator {
 
-    suspend fun translateToEnglish(text: String, sourceLanguageCode: String): Result<String> {
+    override val isAvailable: Boolean = true
+
+    override suspend fun translateToEnglish(text: String, sourceLanguageCode: String): Result<String> {
         val source = TranslateLanguage.fromLanguageTag(sourceLanguageCode.substringBefore('-'))
             ?: return Result.failure(IllegalArgumentException("Unsupported source language"))
 

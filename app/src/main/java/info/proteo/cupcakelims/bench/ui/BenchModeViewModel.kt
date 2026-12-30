@@ -35,14 +35,14 @@ import info.proteo.cupcakelims.bench.data.BenchOntologyCandidate
 import info.proteo.cupcakelims.bench.data.BenchReagentCandidate
 import info.proteo.cupcakelims.bench.data.BenchRunningTimerSnapshot
 import info.proteo.cupcakelims.bench.data.BenchSLMContext
-import info.proteo.cupcakelims.bench.data.BenchSLMEngine
 import info.proteo.cupcakelims.bench.data.BenchSLMNarrationExtractor
 import info.proteo.cupcakelims.bench.data.BenchSessionChecklistProgress
 import info.proteo.cupcakelims.bench.data.BenchTimerMilestoneTracker
 import info.proteo.cupcakelims.bench.data.BenchUnitConverter
-import info.proteo.cupcakelims.bench.data.BenchWakeWordEngine
 import info.proteo.cupcakelims.bench.data.BenchWakeWordModelStore
 import info.proteo.cupcakelims.bench.data.BenchWakeWordSensitivity
+import info.proteo.cupcakelims.bench.data.OnDeviceLanguageModel
+import info.proteo.cupcakelims.bench.data.WakeWordDetector
 import info.proteo.cupcakelims.core.storage.ActiveContext
 import info.proteo.cupcakelims.core.storage.AppearanceStore
 import info.proteo.cupcakelims.core.storage.TranscriptionStore
@@ -84,7 +84,7 @@ import info.proteo.cupcakelims.transcription.data.TranscriptionTermRepository
 import info.proteo.cupcakelims.ui.restored.locksServerRecords
 import info.proteo.cupcakelims.ui.text.StepTemplateRenderer
 import info.proteo.cupcakelims.ui.text.htmlToPlainText
-import info.proteo.cupcakelims.wear.WearBenchSyncManager
+import info.proteo.cupcakelims.wear.WatchSync
 import info.proteo.cupcakelims.wear.shared.CupcakeDuration
 import java.util.Locale
 import java.util.UUID
@@ -241,14 +241,14 @@ class BenchModeViewModel @AssistedInject constructor(
     private val transcriptionStore: TranscriptionStore,
     private val benchChecklistStore: BenchChecklistStore,
     private val wakeWordModelStore: BenchWakeWordModelStore,
-    private val benchSlmEngine: BenchSLMEngine,
+    private val benchSlmEngine: OnDeviceLanguageModel,
     val audioFeedback: BenchAudioFeedback,
     val speechController: BenchLiveSpeechController,
-    val wakeWordEngine: BenchWakeWordEngine,
+    val wakeWordEngine: WakeWordDetector,
     val mediaButtonTrigger: BenchMediaButtonTrigger,
     val nfcController: CupcakeNFCController,
     val bleController: BenchBLEController,
-    private val wearBenchSyncManager: WearBenchSyncManager,
+    private val wearBenchSyncManager: WatchSync,
     private val transcriptionTermRepository: TranscriptionTermRepository
 ) : ViewModel() {
 
@@ -708,15 +708,27 @@ class BenchModeViewModel @AssistedInject constructor(
         viewModelScope.launch { transcriptionStore.setBenchHapticsEnabled(enabled) }
     }
 
+    val wakeWordAvailable: Boolean
+        get() = wakeWordEngine.isAvailable
+
+    val slmAvailable: Boolean
+        get() = benchSlmEngine.isAvailable
+
+    val watchSyncAvailable: Boolean
+        get() = wearBenchSyncManager.isAvailable
+
     fun setWakeWordEnabled(enabled: Boolean) {
+        if (!wakeWordEngine.isAvailable) return
         viewModelScope.launch { transcriptionStore.setWakeWordEnabled(enabled) }
     }
 
     fun setWakeWordSensitivity(sensitivity: BenchWakeWordSensitivity) {
+        if (!wakeWordEngine.isAvailable) return
         viewModelScope.launch { transcriptionStore.setWakeWordSensitivity(sensitivity) }
     }
 
     fun syncToWearWatch() {
+        if (!wearBenchSyncManager.isAvailable) return
         wearBenchSyncManager.requestSnapshotPush(
             activeSessionClientId = sessionClientId,
             activeStepIndex = currentStepIndex
@@ -727,7 +739,7 @@ class BenchModeViewModel @AssistedInject constructor(
         resumeWakeWordJob?.cancel()
         resumeWakeWordJob = null
 
-        if (!isBenchActive || !state.enabled || !wakeWordModelStore.isDownloaded() || !wakeWordEngine.hasRecordPermission()) {
+        if (!wakeWordEngine.isAvailable || !isBenchActive || !state.enabled || !wakeWordModelStore.isDownloaded() || !wakeWordEngine.hasRecordPermission()) {
             wakeWordEngine.stop()
             activeWakeConfig = null
             return

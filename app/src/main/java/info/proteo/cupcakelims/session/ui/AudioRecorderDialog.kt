@@ -50,7 +50,8 @@ fun AudioRecorderDialog(
     onSave: (File, Double, Boolean) -> Unit,
     onDismiss: () -> Unit,
     spokenLanguageCode: String = "en-US",
-    transcribesOnDevice: Boolean = false
+    transcribesOnDevice: Boolean = false,
+    translationAvailable: Boolean = true
 ) {
     val context = LocalContext.current
 
@@ -68,7 +69,7 @@ fun AudioRecorderDialog(
     var elapsedSeconds by remember { mutableStateOf(0) }
     var recordedFile by remember { mutableStateOf<File?>(null) }
     var translateToEnglish by remember { mutableStateOf(false) }
-    val offersTranslation = transcribesOnDevice && !spokenLanguageCode.lowercase().startsWith("en")
+    val offersTranslation = translationAvailable && transcribesOnDevice && !spokenLanguageCode.lowercase().startsWith("en")
     var recorder by remember { mutableStateOf<MediaRecorder?>(null) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
 

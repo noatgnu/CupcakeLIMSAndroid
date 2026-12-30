@@ -32,20 +32,22 @@ import kotlin.math.sqrt
 class BenchWakeWordEngine @Inject constructor(
     @ApplicationContext private val context: Context,
     private val modelStore: BenchWakeWordModelStore
-) {
+) : WakeWordDetector {
+    override val isAvailable: Boolean = true
+
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     private val _isArmed = MutableStateFlow(false)
-    val isArmed: StateFlow<Boolean> = _isArmed.asStateFlow()
+    override val isArmed: StateFlow<Boolean> = _isArmed.asStateFlow()
 
     private val _isPaused = MutableStateFlow(false)
-    val isPaused: StateFlow<Boolean> = _isPaused.asStateFlow()
+    override val isPaused: StateFlow<Boolean> = _isPaused.asStateFlow()
 
     private val _audioLevel = MutableStateFlow(0f)
-    val audioLevel: StateFlow<Float> = _audioLevel.asStateFlow()
+    override val audioLevel: StateFlow<Float> = _audioLevel.asStateFlow()
 
     private val _lastError = MutableStateFlow<String?>(null)
-    val lastError: StateFlow<String?> = _lastError.asStateFlow()
+    override val lastError: StateFlow<String?> = _lastError.asStateFlow()
 
     private var spotter: KeywordSpotter? = null
     private var stream: OnlineStream? = null
@@ -53,10 +55,10 @@ class BenchWakeWordEngine @Inject constructor(
     private var onDetectedCallback: ((String) -> Unit)? = null
     private var lastTriggerElapsedMs = 0L
 
-    fun hasRecordPermission(): Boolean =
+    override fun hasRecordPermission(): Boolean =
         ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
 
-    fun start(
+    override fun start(
         phrase: String,
         sensitivity: BenchWakeWordSensitivity,
         onDetected: (String) -> Unit
@@ -107,20 +109,20 @@ class BenchWakeWordEngine @Inject constructor(
         }
     }
 
-    fun pause() {
+    override fun pause() {
         if (!_isArmed.value && captureJob == null) return
         _isPaused.value = true
         stopAudioCapture()
     }
 
-    fun resume() {
+    override fun resume() {
         if (!_isPaused.value || spotter == null || stream == null) return
         _isPaused.value = false
         runCatching { spotter?.reset(stream!!) }
         startAudioCapture()
     }
 
-    fun stop() {
+    override fun stop() {
         _isPaused.value = false
         stopAudioCapture()
         runCatching { stream?.release() }

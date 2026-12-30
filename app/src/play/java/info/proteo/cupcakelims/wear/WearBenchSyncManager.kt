@@ -63,22 +63,24 @@ class WearBenchSyncManager @Inject constructor(
     private val protocolRepository: ProtocolRepository,
     private val reagentRepository: ReagentRepository,
     private val transcriptionCoordinator: TranscriptionCoordinator
-) {
+) : WatchSync {
+    override val isAvailable: Boolean = true
+
     private val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val json = Json { ignoreUnknownKeys = true }
 
     private val _pinnedSessionIds = MutableStateFlow(loadPinnedIds())
-    val pinnedSessionIds: StateFlow<List<String>> = _pinnedSessionIds.asStateFlow()
+    override val pinnedSessionIds: StateFlow<List<String>> = _pinnedSessionIds.asStateFlow()
 
     @Volatile
     private var recentActiveSessionClientId: String? = null
     private val activeStepOverrides = ConcurrentHashMap<String, Int>()
     private var deduplicator: WearBenchActionDeduplicator = loadDeduplicator()
 
-    fun isPinned(sessionClientId: String): Boolean = sessionClientId in _pinnedSessionIds.value
+    override fun isPinned(sessionClientId: String): Boolean = sessionClientId in _pinnedSessionIds.value
 
-    fun togglePinned(sessionClientId: String) {
+    override fun togglePinned(sessionClientId: String) {
         if (knownInstanceStore.isTutorialActive()) return
         val current = _pinnedSessionIds.value.toMutableList()
         if (sessionClientId in current) {
@@ -96,7 +98,7 @@ class WearBenchSyncManager @Inject constructor(
         }
     }
 
-    fun requestSnapshotPush(activeSessionClientId: String? = null, activeStepIndex: Int? = null) {
+    override fun requestSnapshotPush(activeSessionClientId: String?, activeStepIndex: Int?) {
         if (knownInstanceStore.isTutorialActive()) return
         if (activeSessionClientId != null) {
             recentActiveSessionClientId = activeSessionClientId

@@ -68,7 +68,8 @@ fun SessionViewOptionsSheet(
     onToggleHideScratched: () -> Unit,
     isPinnedToWear: Boolean,
     onTogglePinnedToWear: () -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    watchSyncAvailable: Boolean = true
 ) {
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -101,13 +102,15 @@ fun SessionViewOptionsSheet(
                 onToggle = onToggleHideScratched,
                 tag = "hideScratchedToggle"
             )
-            ViewOptionSwitchRow(
-                label = "Pin to Wear OS watch",
-                icon = Icons.Outlined.Watch,
-                checked = isPinnedToWear,
-                onToggle = onTogglePinnedToWear,
-                tag = "pinSessionToWearToggle"
-            )
+            if (watchSyncAvailable) {
+                ViewOptionSwitchRow(
+                    label = "Pin to Wear OS watch",
+                    icon = Icons.Outlined.Watch,
+                    checked = isPinnedToWear,
+                    onToggle = onTogglePinnedToWear,
+                    tag = "pinSessionToWearToggle"
+                )
+            }
         }
     }
 }

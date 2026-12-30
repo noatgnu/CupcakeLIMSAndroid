@@ -12,13 +12,13 @@ import info.proteo.cupcakelims.bench.data.BenchInputConfiguration
 import info.proteo.cupcakelims.bench.data.BenchSessionChecklistProgress
 import info.proteo.cupcakelims.bench.data.BenchLiveSpeechController
 import info.proteo.cupcakelims.bench.data.BenchMediaButtonTrigger
-import info.proteo.cupcakelims.bench.data.BenchSLMEngine
 import info.proteo.cupcakelims.bench.data.BenchSLMNarrationExtractor
 import info.proteo.cupcakelims.bench.data.BenchSLMProposalCodec
 import info.proteo.cupcakelims.bench.data.BenchSLMResult
-import info.proteo.cupcakelims.bench.data.BenchWakeWordEngine
 import info.proteo.cupcakelims.bench.data.BenchWakeWordModelStore
 import info.proteo.cupcakelims.bench.data.BenchWakeWordSensitivity
+import info.proteo.cupcakelims.bench.data.OnDeviceLanguageModel
+import info.proteo.cupcakelims.bench.data.WakeWordDetector
 import info.proteo.cupcakelims.core.storage.ActiveContext
 import info.proteo.cupcakelims.core.storage.AppearanceStore
 import info.proteo.cupcakelims.core.storage.KnownInstance
@@ -103,7 +103,7 @@ class BenchModeViewModelTest {
         },
         protocolRepository: ProtocolRepository = mockk(relaxed = true),
         databaseProvider: CupcakeDatabaseProvider = mockk(relaxed = true),
-        benchSlmEngine: BenchSLMEngine = mockk(relaxed = true),
+        benchSlmEngine: OnDeviceLanguageModel = mockk(relaxed = true),
         sessionNotesRepository: SessionNotesRepository = mockk(relaxed = true) {
             every { observeSessionNotes("inst-1", "sess-1") } returns flowOf(emptyList())
             every { benchValuesTarget(any(), any()) } returns null
@@ -157,11 +157,11 @@ class BenchModeViewModelTest {
             benchSlmEngine = benchSlmEngine,
             audioFeedback = audioFeedback,
             speechController = speechController,
-            wakeWordEngine = mockk<BenchWakeWordEngine>(relaxed = true),
+            wakeWordEngine = mockk<WakeWordDetector>(relaxed = true),
             mediaButtonTrigger = mockk<BenchMediaButtonTrigger>(relaxed = true),
             nfcController = mockk<CupcakeNFCController>(relaxed = true),
             bleController = bleController,
-            wearBenchSyncManager = mockk<info.proteo.cupcakelims.wear.WearBenchSyncManager>(relaxed = true),
+            wearBenchSyncManager = mockk<info.proteo.cupcakelims.wear.WatchSync>(relaxed = true),
             transcriptionTermRepository = mockk<info.proteo.cupcakelims.transcription.data.TranscriptionTermRepository>(relaxed = true)
         )
     }
@@ -315,7 +315,7 @@ class BenchModeViewModelTest {
             every { observeProtocolWithSectionsAndSteps("inst-1", "proto-1") } returns flowOf(protoWithSections)
             every { observeStepReagents("inst-1", "step-1") } returns flowOf(emptyList())
         }
-        val slmEngine = mockk<BenchSLMEngine>()
+        val slmEngine = mockk<OnDeviceLanguageModel>()
         val transcript = "Used 450 microliters of lysis buffer instead of 500, pH was 7.42, starting 15 minute incubation on ice."
         val extracted = BenchSLMNarrationExtractor.extractFallback(transcript)
         coEvery { slmEngine.parseNarration(transcript, any()) } returns BenchSLMResult(
@@ -426,7 +426,7 @@ class BenchModeViewModelTest {
             every { observeProtocolWithSectionsAndSteps("inst-1", "proto-1") } returns flowOf(protoWithSections)
             every { observeStepReagents("inst-1", any()) } returns flowOf(emptyList())
         }
-        val slmEngine = mockk<BenchSLMEngine>()
+        val slmEngine = mockk<OnDeviceLanguageModel>()
         val transcript = "Used 450 microliters of lysis buffer, starting 15 minute incubation on ice."
         val extracted = BenchSLMNarrationExtractor.extractFallback(transcript)
         coEvery { slmEngine.parseNarration(transcript, any()) } returns BenchSLMResult(
@@ -575,7 +575,7 @@ class BenchModeViewModelTest {
         columnQuery: String,
         valueQuery: String
     ): BenchModeViewModel {
-        val slmEngine = mockk<BenchSLMEngine>()
+        val slmEngine = mockk<OnDeviceLanguageModel>()
         val proposal = BenchSLMToolProposal(metadataUpdates = listOf(BenchSLMMetadataCall(columnQuery, valueQuery)))
         coEvery { slmEngine.parseNarration(any(), any()) } returns BenchSLMResult(
             proposal = proposal,

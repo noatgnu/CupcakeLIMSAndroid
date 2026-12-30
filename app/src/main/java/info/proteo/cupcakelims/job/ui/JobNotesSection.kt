@@ -250,6 +250,7 @@ fun JobNotesSection(
             onSave = { file, duration, translate -> viewModel.saveAudio(file, duration, translate) },
             spokenLanguageCode = spokenLanguage,
             transcribesOnDevice = viewModel.audioTranscribesOnDevice,
+            translationAvailable = viewModel.translationAvailable,
             onDismiss = viewModel::dismissAudioDialog
         )
     }

@@ -16,7 +16,7 @@ import info.proteo.cupcakelims.session.data.SessionRepository
 import info.proteo.cupcakelims.session.data.StepAnnotationEntity
 import info.proteo.cupcakelims.storage.data.ReagentRepository
 import info.proteo.cupcakelims.transcription.data.TranscriptionCoordinator
-import info.proteo.cupcakelims.transcription.data.OnDeviceTranslator
+import info.proteo.cupcakelims.transcription.data.Translator
 import info.proteo.cupcakelims.core.storage.AppearanceStore
 import info.proteo.cupcakelims.core.storage.TranscriptionStore
 import info.proteo.cupcakelims.data.db.CupcakeDatabaseProvider
@@ -98,10 +98,10 @@ class SessionDetailViewModelTest {
             reagentRepository = mockk<ReagentRepository>(relaxed = true),
             transcriptionCoordinator = mockk<TranscriptionCoordinator>(relaxed = true),
             notificationSocket = notificationSocket,
-            onDeviceTranslator = mockk<OnDeviceTranslator>(relaxed = true),
+            onDeviceTranslator = mockk<Translator>(relaxed = true),
             transcriptionStore = mockk<TranscriptionStore>(relaxed = true),
             databaseProvider = mockk<CupcakeDatabaseProvider>(relaxed = true),
-            wearBenchSyncManager = mockk<info.proteo.cupcakelims.wear.WearBenchSyncManager>(relaxed = true) {
+            wearBenchSyncManager = mockk<info.proteo.cupcakelims.wear.WatchSync>(relaxed = true) {
                 every { pinnedSessionIds } returns kotlinx.coroutines.flow.MutableStateFlow(emptyList())
             },
             backupReplayRepository = mockk<info.proteo.cupcakelims.data.backup.BackupReplayRepository>(relaxed = true),
