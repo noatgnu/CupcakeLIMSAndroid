@@ -10,8 +10,27 @@ data class KnownInstance(
     val label: String,
     val baseUrl: String,
     val lastUsername: String? = null,
-    val lastSignedInAtEpochMillis: Long? = null
+    val lastSignedInAtEpochMillis: Long? = null,
+    val userId: Long? = null
 )
+
+fun KnownInstance.belongsTo(userId: Long, usernames: Collection<String>): Boolean {
+    this.userId?.let { return it == userId }
+    val last = lastUsername ?: return true
+    return usernames.any { it.equals(last, ignoreCase = true) }
+}
+
+fun List<KnownInstance>.accountFor(
+    baseUrl: String,
+    userId: Long,
+    usernames: Collection<String>,
+    preferredId: String?
+): KnownInstance? {
+    val sameServer = filter { it.baseUrl == baseUrl }
+    return sameServer.firstOrNull { it.id == preferredId && it.belongsTo(userId, usernames) }
+        ?: sameServer.firstOrNull { it.userId == userId }
+        ?: sameServer.firstOrNull { it.userId == null && it.belongsTo(userId, usernames) }
+}
 
 sealed class ActiveContext {
     data object None : ActiveContext()

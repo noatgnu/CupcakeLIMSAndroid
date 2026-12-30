@@ -4,13 +4,16 @@ import info.proteo.cupcakelims.core.network.ApiClientProvider
 import info.proteo.cupcakelims.core.network.ApiError
 import info.proteo.cupcakelims.core.network.AuthHeaders
 import info.proteo.cupcakelims.core.network.safeApiCall
+import info.proteo.cupcakelims.core.storage.KnownInstance
 import info.proteo.cupcakelims.core.storage.KnownInstanceStore
+import info.proteo.cupcakelims.core.storage.accountFor
 import info.proteo.cupcakelims.core.storage.SecureTokenStore
 import info.proteo.cupcakelims.data.db.CupcakeDatabaseProvider
 import info.proteo.cupcakelims.data.db.InstanceMetadataEntity
 import info.proteo.cupcakelims.protocol.data.PaginatedResponse
 import kotlinx.coroutines.flow.first
 import java.io.IOException
+import java.util.UUID
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -19,7 +22,8 @@ class AuthRepository @Inject constructor(
     private val apiClientProvider: ApiClientProvider,
     private val secureTokenStore: SecureTokenStore,
     private val knownInstanceStore: KnownInstanceStore,
-    private val databaseProvider: CupcakeDatabaseProvider
+    private val databaseProvider: CupcakeDatabaseProvider,
+    private val instanceRepository: InstanceRepository
 ) {
     suspend fun signIn(
         instanceId: String?,
@@ -30,7 +34,7 @@ class AuthRepository @Inject constructor(
     ): Result<Unit> = safeApiCall {
         val api = apiClientProvider.authApi(baseUrl)
         val login = api.login(LoginRequest(username = username, password = password))
-        completeSignIn(instanceId, baseUrl, api, login, deviceLabel)
+        completeSignIn(instanceId, baseUrl, api, login, deviceLabel, typedUsername = username)
     }
 
     suspend fun completeOrcidSignIn(
@@ -41,7 +45,7 @@ class AuthRepository @Inject constructor(
     ): Result<Unit> = safeApiCall {
         val api = apiClientProvider.authApi(baseUrl)
         val login = api.exchangeAuthCode(ExchangeAuthCodeRequest(authCode = authCode))
-        completeSignIn(instanceId, baseUrl, api, login, deviceLabel)
+        completeSignIn(instanceId, baseUrl, api, login, deviceLabel, typedUsername = null)
     }
 
     fun orcidLoginUrl(baseUrl: String): String {
@@ -186,15 +190,23 @@ class AuthRepository @Inject constructor(
         baseUrl: String,
         api: AuthApi,
         login: LoginResponse,
-        deviceLabel: String
+        deviceLabel: String,
+        typedUsername: String?
     ) {
         val deviceToken = api.createDeviceToken(
             authorization = AuthHeaders.bearer(login.accessToken),
             body = DeviceTokenCreateRequest(label = deviceLabel)
         )
-        secureTokenStore.save(instanceId, deviceToken.token)
+        val targetId = instanceId?.let { selectedId ->
+            resolveAccountInstance(selectedId, baseUrl, login.user, typedUsername).id
+        }
+        val replacedToken = secureTokenStore.deviceToken(targetId)
+        secureTokenStore.save(targetId, deviceToken.token)
+        if (replacedToken != null && replacedToken != deviceToken.token) {
+            runCatching { api.revokeDeviceToken(replacedToken) }
+        }
 
-        databaseProvider.databaseFor(instanceId).instanceMetadataDao().upsert(
+        databaseProvider.databaseFor(targetId).instanceMetadataDao().upsert(
             InstanceMetadataEntity(
                 currentUserId = login.user.id,
                 isStaff = login.user.isStaff,
@@ -206,16 +218,39 @@ class AuthRepository @Inject constructor(
             )
         )
 
-        if (instanceId != null) {
-            knownInstanceStore.instances.first().firstOrNull { it.id == instanceId }?.let { current ->
+        if (targetId != null) {
+            knownInstanceStore.instances.first().firstOrNull { it.id == targetId }?.let { current ->
                 knownInstanceStore.addOrUpdate(
                     current.copy(
                         lastUsername = login.user.username,
-                        lastSignedInAtEpochMillis = System.currentTimeMillis()
+                        lastSignedInAtEpochMillis = System.currentTimeMillis(),
+                        userId = login.user.id
                     )
                 )
+                if (targetId != instanceId) {
+                    instanceRepository.switchToInstance(current)
+                }
             }
         }
+    }
+
+    private suspend fun resolveAccountInstance(
+        selectedId: String,
+        baseUrl: String,
+        user: AuthUserDto,
+        typedUsername: String?
+    ): KnownInstance {
+        val known = knownInstanceStore.instances.first()
+        val usernames = listOfNotNull(typedUsername, user.username)
+        known.accountFor(baseUrl, user.id, usernames, preferredId = selectedId)?.let { return it }
+        val selected = known.firstOrNull { it.id == selectedId }
+        val created = KnownInstance(
+            id = UUID.randomUUID().toString(),
+            label = selected?.label ?: baseUrl,
+            baseUrl = baseUrl
+        )
+        knownInstanceStore.addOrUpdate(created)
+        return created
     }
 }
 
