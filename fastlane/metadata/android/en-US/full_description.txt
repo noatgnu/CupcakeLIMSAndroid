@@ -1,0 +1,21 @@
+Cupcake LIMS is an offline-first electronic laboratory notebook, SDRF metadata editor, and laboratory inventory client for proteomics and wet-lab workflows.
+
+Use it standalone on your phone with no server required, or sync with one or more self-hosted Cupcake LIMS instances.
+
+Features:
+- Protocols and Sessions: Author and edit protocols, run step-by-step sessions with timers, record text, photo, video, sketch, audio, calculator, and reagent annotations, and queue edits offline for automatic sync.
+- Bench Mode: Hands-free step navigation with voice commands, external keyboard or controller bindings, Bluetooth LE lab sensor logging, continuous barcode/QR scanning (ZXing), and instrument display OCR (Tesseract).
+- SDRF Metadata Editor: Create, browse, edit, and validate sample metadata tables with ontology autocomplete, offline ontology bundles, and column templates.
+- Storage and Instruments: Track storage locations, stored reagent quantities, expiry alerts, barcode/QR label printing, instrument bookings, and maintenance logs.
+- Backup and Restore: Export and restore encrypted .cupcakebackup archives locally and reconcile offline notebooks with a server.
+- Guided Tutorials: Practice workflows in an isolated offline tutorial notebook.
+
+Network usage and on-demand downloads:
+- Server sync connects only to the self-hosted Cupcake LIMS server URL you configure (optional; standalone offline mode requires no server).
+- Bench Mode instrument OCR uses Tesseract and performs a one-time ~4 MB download of Apache-2.0 English trained data (eng.traineddata) from GitHub (tesseract-ocr/tessdata_fast 4.1.0, SHA-256 verified) on first use. An internet connection is needed the first time OCR is used.
+- Whisper speech-to-text models are optional downloads from Hugging Face (ggerganov/whisper.cpp), started from Settings.
+- Offline ontology bundles (species, tissue, disease and other reference data) are optional downloads from the project's GitHub releases (noatgnu/cupcake-webgui).
+- Help opens the online user manual (noatgnu.github.io/cupcake-manual) in your browser.
+
+Differences in the F-Droid edition:
+Built exclusively from open-source components with no Google Play Services. Barcode scanning uses ZXing and instrument OCR uses Tesseract. Compared to the Google Play edition, the F-Droid build omits Wear OS watch sync, on-device translation to English, on-device wake-word spotting, and the MediaPipe language model (free-form Bench Mode narration remains available via the built-in structured parser).

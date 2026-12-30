@@ -1,0 +1,156 @@
+name: F-Droid
+
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+    tags:
+      - "v*"
+  schedule:
+    - cron: "0 5 * * 1"
+  workflow_dispatch:
+
+concurrency:
+  group: fdroid-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  APP_ID: info.proteo.cupcakelims
+  NDK_VERSION: 28.2.13676358
+  CMAKE_VERSION: 3.31.6
+
+jobs:
+  recipe:
+    name: Lint recipe
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install fdroidserver
+        run: pip install fdroidserver pyyaml
+
+      - name: Prepare F-Droid workspace
+        run: |
+          mkdir -p "$RUNNER_TEMP/fdroid/metadata" "$RUNNER_TEMP/fdroid/config"
+          cp ".fdroid/$APP_ID.yml" "$RUNNER_TEMP/fdroid/metadata/"
+          printf 'sdk_path: %s\n' "$ANDROID_HOME" > "$RUNNER_TEMP/fdroid/config.yml"
+          chmod 600 "$RUNNER_TEMP/fdroid/config.yml"
+          curl -sfL https://gitlab.com/fdroid/fdroiddata/-/raw/master/config/categories.yml \
+            -o "$RUNNER_TEMP/fdroid/config/categories.yml"
+          python - "$RUNNER_TEMP/fdroid/config/categories.yml" <<'EOF'
+          import sys, yaml
+          path = sys.argv[1]
+          data = yaml.safe_load(open(path))
+          for value in data.values():
+              if isinstance(value, dict):
+                  value.pop("icon", None)
+          yaml.safe_dump(data, open(path, "w"), allow_unicode=True)
+          EOF
+
+      - name: fdroid lint
+        working-directory: ${{ runner.temp }}/fdroid
+        run: |
+          fdroid lint "$APP_ID" 2>&1 | tee lint.log
+          if grep -v " INFO: " lint.log | grep -q "$APP_ID:"; then
+            echo "::error::fdroid lint reported problems"
+            exit 1
+          fi
+
+      - name: fdroid rewritemeta
+        working-directory: ${{ runner.temp }}/fdroid
+        run: |
+          fdroid rewritemeta "$APP_ID"
+          if ! diff -u "$GITHUB_WORKSPACE/.fdroid/$APP_ID.yml" "metadata/$APP_ID.yml"; then
+            echo "::error::.fdroid/$APP_ID.yml is not in F-Droid's canonical format; apply the diff above"
+            exit 1
+          fi
+
+  scan-and-build:
+    name: Scan and build foss
+    needs: recipe
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          submodules: recursive
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Install fdroidserver
+        run: pip install fdroidserver pyyaml
+
+      - name: Install NDK and CMake
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;$NDK_VERSION" "cmake;$CMAKE_VERSION"
+
+      - name: Point the recipe at this commit
+        run: |
+          mkdir -p "$RUNNER_TEMP/fdroid/metadata"
+          printf 'sdk_path: %s\n' "$ANDROID_HOME" > "$RUNNER_TEMP/fdroid/config.yml"
+          chmod 600 "$RUNNER_TEMP/fdroid/config.yml"
+          python - ".fdroid/$APP_ID.yml" "$RUNNER_TEMP/fdroid/metadata/$APP_ID.yml" "file://$GITHUB_WORKSPACE" "$GITHUB_SHA" <<'EOF'
+          import sys, yaml
+          source, target, repo, sha = sys.argv[1:5]
+          data = yaml.safe_load(open(source))
+          data["Repo"] = repo
+          data["Builds"] = data["Builds"][-1:]
+          data["Builds"][0]["commit"] = sha
+          yaml.safe_dump(data, open(target, "w"), sort_keys=False, allow_unicode=True)
+          EOF
+
+      - name: fdroid scanner
+        working-directory: ${{ runner.temp }}/fdroid
+        run: |
+          fdroid scanner "$APP_ID" 2>&1 | tee scan.log
+          if grep -E " (ERROR|WARNING): |problems found" scan.log; then
+            echo "::error::fdroid scanner reported problems"
+            exit 1
+          fi
+
+      - name: Build foss release from the scanned tree
+        run: |
+          cp "$GITHUB_WORKSPACE/gradle/wrapper/gradle-wrapper.jar" "$RUNNER_TEMP/fdroid/build/$APP_ID/gradle/wrapper/"
+          ./gradlew --no-daemon -p "$RUNNER_TEMP/fdroid/build/$APP_ID" :app:assembleFossRelease :app:testFossDebugUnitTest
+
+      - name: Check foss dependencies
+        run: |
+          ./gradlew --no-daemon -q -p "$RUNNER_TEMP/fdroid/build/$APP_ID" :app:dependencies --configuration fossReleaseRuntimeClasspath > deps.txt
+          if grep -nE "com\.google\.android\.gms|com\.google\.mlkit|com\.google\.mediapipe|firebase|sherpa|onnxruntime" deps.txt; then
+            echo "::error::Non-free or play-only libraries in the foss runtime classpath"
+            exit 1
+          fi
+
+      - name: Check foss APK native libraries
+        run: |
+          apk=$(ls "$RUNNER_TEMP/fdroid/build/$APP_ID/app/build/outputs/apk/foss/release/"*.apk)
+          if unzip -l "$apk" | grep -iE "sherpa|onnxruntime|mediapipe|mlkit|barhopper|tflite"; then
+            echo "::error::Play-only native libraries found in the foss APK"
+            exit 1
+          fi
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: fdroid-logs
+          path: |
+            ${{ runner.temp }}/fdroid/*.log
+            ${{ runner.temp }}/fdroid/build/${{ env.APP_ID }}/app/build/outputs/apk/foss/release/*.apk
+          if-no-files-found: ignore

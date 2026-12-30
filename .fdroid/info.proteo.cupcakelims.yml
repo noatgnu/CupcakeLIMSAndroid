@@ -1,0 +1,39 @@
+Categories:
+  - Inventory
+  - Science & Education
+License: MIT
+AuthorName: University of Dundee
+SourceCode: https://github.com/noatgnu/CupcakeLIMSAndroid
+IssueTracker: https://github.com/noatgnu/CupcakeLIMSAndroid/issues
+
+AutoName: Cupcake LIMS
+
+RepoType: git
+Repo: https://github.com/noatgnu/CupcakeLIMSAndroid.git
+
+Builds:
+  - versionName: '1.1'
+    versionCode: 2
+    commit: v1.1
+    subdir: app
+    submodules: true
+    gradle:
+      - foss
+    prebuild:
+      - sed -i -e '/playImplementation/d' build.gradle.kts
+      - sed -i -e 's/include(":app", ":wear-shared", ":wear")/include(":app", ":wear-shared")/'
+        ../settings.gradle.kts
+      - rm -rf ../wear src/play src/androidTestPlay
+      - sed -i -e '/foojay/d' ../settings.gradle.kts
+    scandelete:
+      - app/libs
+      - app/src/main/cpp/whisper.cpp/bindings
+      - app/src/main/cpp/whisper.cpp/examples
+      - app/src/main/cpp/whisper.cpp/models
+      - cupcake-portable-format/package.json
+    ndk: 28.2.13676358
+
+AutoUpdateMode: Version
+UpdateCheckMode: Tags
+CurrentVersion: '1.1'
+CurrentVersionCode: 2

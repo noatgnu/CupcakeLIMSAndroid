@@ -1,0 +1,4 @@
+- Initial F-Droid FOSS release using ZXing for barcode/QR scanning and Tesseract for Bench Mode OCR (one-time ~4 MB English model download on first use).
+- Local SDRF metadata editor with offline ontology search, templates, autofill, and validation.
+- Instrument management (documents, access, maintenance logs, support contacts) and job detail editing.
+- System notifications inbox, step variations, sync conflict resolution, and missing-record badges.
