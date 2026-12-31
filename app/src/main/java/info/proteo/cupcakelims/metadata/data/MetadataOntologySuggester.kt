@@ -5,7 +5,9 @@ import info.proteo.cupcakelims.core.network.AuthHeaders
 import info.proteo.cupcakelims.core.storage.KnownInstanceStore
 import info.proteo.cupcakelims.core.storage.SecureTokenStore
 import info.proteo.cupcakelims.ontology.data.ColumnTemplateStore
+import info.proteo.cupcakelims.ontology.data.OfflineOntologyQuery
 import info.proteo.cupcakelims.ontology.data.OfflineOntologySearch
+import info.proteo.cupcakelims.ontology.data.SdrfOntologyMapping
 import info.proteo.cupcakelims.ontology.data.OntologyMatchType
 import info.proteo.cupcakelims.ontology.data.OntologySuggestionDto
 import info.proteo.cupcakelims.ontology.data.OntologyTerm
@@ -88,8 +90,8 @@ class MetadataOntologySuggester @Inject constructor(
             }
         }
 
-        return offlineOntologySearch.search(trimmed, setOf(config.ontologyType), matchType, limit)
-            .firstOrNull()?.terms.orEmpty()
+        val query = OfflineOntologyQuery(config.ontologyType, SdrfOntologyMapping.termType(config.customFiltersJson, config.ontologyType))
+        return offlineOntologySearch.search(trimmed, listOf(query), matchType, limit)[query].orEmpty()
             .map { it.toSuggestion() }
     }
 

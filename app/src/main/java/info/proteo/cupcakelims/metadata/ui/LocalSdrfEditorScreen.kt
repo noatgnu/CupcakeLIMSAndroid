@@ -825,7 +825,7 @@ private fun LocalSdrfValueEditDialog(
     column: LocalSdrfColumn,
     sampleIndices: List<Int>,
     sampleCount: Int,
-    onSearchOntology: suspend (String, List<String>) -> List<OntologyTerm>,
+    onSearchOntology: suspend (String, List<String>, String) -> List<OntologyTerm>,
     onDismiss: () -> Unit,
     onSave: (String) -> Unit
 ) {
@@ -842,7 +842,7 @@ private fun LocalSdrfValueEditDialog(
 
     LaunchedEffect(valueText, column.id) {
         suggestions = if (column.rules.isOntologyColumn) {
-            onSearchOntology(valueText, column.rules.effectiveOntologyKeys)
+            onSearchOntology(valueText, column.rules.effectiveOntologyKeys, column.name)
         } else {
             emptyList()
         }

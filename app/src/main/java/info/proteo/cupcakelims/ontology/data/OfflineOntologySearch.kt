@@ -28,11 +28,31 @@ class OfflineOntologySearch @Inject constructor(
             .sortedBy { OntologyRegistry.displayName(it.typeKey) }
     }
 
+    suspend fun search(
+        text: String,
+        queries: List<OfflineOntologyQuery>,
+        matchType: OntologyMatchType,
+        limitPerQuery: Int = 25
+    ): Map<OfflineOntologyQuery, List<OntologyTerm>> = withContext(Dispatchers.IO) {
+        if (text.length < OntologyRegistry.MIN_QUERY_LENGTH) return@withContext emptyMap()
+        queries.distinct()
+            .filter { isImported(it.typeKey) }
+            .mapNotNull { query ->
+                val terms = runCatching { searchOne(query.typeKey, text, matchType, limitPerQuery, query.termType) }
+                    .getOrDefault(emptyList())
+                if (terms.isEmpty()) null else query to terms
+            }
+            .toMap()
+    }
+
+    fun isImported(typeKey: String): Boolean = bundleStore.stateFor(typeKey).isImported
+
     private fun searchOne(
         typeKey: String,
         text: String,
         matchType: OntologyMatchType,
-        limit: Int
+        limit: Int,
+        termType: String? = null
     ): List<OntologyTerm> {
         val spec = OntologyBundleSchema.columnsFor(typeKey) ?: return emptyList()
         val file = bundleStore.bundleFile(typeKey)
@@ -40,9 +60,10 @@ class OfflineOntologySearch @Inject constructor(
 
         SQLiteDatabase.openDatabase(file.absolutePath, null, SQLiteDatabase.OPEN_READONLY).use { db ->
             val tableName = resolveTableName(db, typeKey) ?: return emptyList()
-            val sql = OntologyBundleSchema.buildQuery(tableName, typeKey, limit) ?: return emptyList()
+            val filterTermType = termType != null && typeKey == "ms_unique_vocabularies"
+            val sql = OntologyBundleSchema.buildQuery(tableName, typeKey, limit, filterTermType) ?: return emptyList()
             val pattern = OntologyBundleSchema.likePattern(text, matchType)
-            val args = Array(spec.searchColumns.size) { pattern }
+            val args = Array(spec.searchColumns.size) { pattern } + listOfNotNull(termType.takeIf { filterTermType })
 
             db.rawQuery(sql, args).use { cursor ->
                 val results = mutableListOf<OntologyTerm>()

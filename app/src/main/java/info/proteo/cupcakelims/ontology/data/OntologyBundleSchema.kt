@@ -112,9 +112,10 @@ object OntologyBundleSchema {
         }
     }
 
-    fun buildQuery(tableName: String, typeKey: String, limit: Int): String? {
+    fun buildQuery(tableName: String, typeKey: String, limit: Int, filterTermType: Boolean = false): String? {
         val spec = columnsFor(typeKey) ?: return null
-        val where = spec.searchColumns.joinToString(" OR ") { "\"$it\" LIKE ? ESCAPE '\\'" }
+        val textMatch = spec.searchColumns.joinToString(" OR ") { "\"$it\" LIKE ? ESCAPE '\\'" }
+        val where = if (filterTermType) "($textMatch) AND \"term_type\" = ? COLLATE NOCASE" else textMatch
         val selected = linkedSetOf<String>().apply {
             add(spec.titleColumn)
             spec.accessionColumn?.let { add(it) }

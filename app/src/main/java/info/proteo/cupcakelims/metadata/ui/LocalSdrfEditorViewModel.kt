@@ -38,6 +38,7 @@ import info.proteo.cupcakelims.ontology.data.OfflineOntologySearch
 import info.proteo.cupcakelims.ontology.data.OntologyBundleStore
 import info.proteo.cupcakelims.ontology.data.OntologyMatchType
 import info.proteo.cupcakelims.ontology.data.OntologyTerm
+import info.proteo.cupcakelims.ontology.data.SdrfOntologyMapping
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -365,9 +366,8 @@ class LocalSdrfEditorViewModel @AssistedInject constructor(
 
     fun refreshTableOntologyCache(doc: LocalSdrfDocument) {
         viewModelScope.launch {
-            val candidates = mutableListOf<Pair<String, List<String>>>()
+            val candidates = mutableListOf<OntologyCandidate>()
             val seen = hashSetOf<String>()
-            val allKeys = hashSetOf<String>()
             val sentinels = setOf("not applicable", "not available", "anonymized", "pooled")
             for (col in doc.columns) {
                 val keys = col.rules.effectiveOntologyKeys
@@ -379,15 +379,14 @@ class LocalSdrfEditorViewModel @AssistedInject constructor(
                     val trimmed = raw.trim()
                     if (trimmed.length < 2 || trimmed.lowercase() in sentinels || "NT=" in trimmed || "AC=" in trimmed) continue
                     val cacheKey = ontologyCacheKey(trimmed, keys)
-                    if (seen.add(cacheKey)) {
-                        candidates += trimmed to keys
-                        allKeys += keys
+                    if (seen.add("$cacheKey::${col.name.lowercase()}")) {
+                        candidates += OntologyCandidate(trimmed, keys, col.name)
                     }
                     if (candidates.size >= 200) break
                 }
                 if (candidates.size >= 200) break
             }
-            tableOntologyCache = if (candidates.isEmpty()) emptyMap() else lookupOfflineCandidates(candidates, allKeys)
+            tableOntologyCache = if (candidates.isEmpty()) emptyMap() else lookupOfflineCandidates(candidates)
         }
     }
 
@@ -399,9 +398,8 @@ class LocalSdrfEditorViewModel @AssistedInject constructor(
                 pasteOntologyCache = emptyMap()
                 return@launch
             }
-            val candidates = mutableListOf<Pair<String, List<String>>>()
+            val candidates = mutableListOf<OntologyCandidate>()
             val seen = hashSetOf<String>()
-            val allKeys = hashSetOf<String>()
             val sentinels = setOf("not applicable", "not available", "anonymized", "pooled")
             for ((rowOffset, row) in matrix.withIndex()) {
                 val targetSample = startCoord.sampleIndex + rowOffset
@@ -414,49 +412,48 @@ class LocalSdrfEditorViewModel @AssistedInject constructor(
                     val trimmed = raw.trim()
                     if (trimmed.length < 2 || trimmed.lowercase() in sentinels || "NT=" in trimmed || "AC=" in trimmed) continue
                     val cacheKey = ontologyCacheKey(trimmed, keys)
-                    if (seen.add(cacheKey)) {
-                        candidates += trimmed to keys
-                        allKeys += keys
+                    if (seen.add("$cacheKey::${col.name.lowercase()}")) {
+                        candidates += OntologyCandidate(trimmed, keys, col.name)
                     }
                     if (candidates.size >= 120) break
                 }
                 if (candidates.size >= 120) break
             }
-            pasteOntologyCache = if (candidates.isEmpty()) emptyMap() else lookupOfflineCandidates(candidates, allKeys)
+            pasteOntologyCache = if (candidates.isEmpty()) emptyMap() else lookupOfflineCandidates(candidates)
         }
     }
 
     fun lookupCachedOntology(value: String, keys: List<String>, cache: Map<String, Boolean>): Boolean =
         cache[ontologyCacheKey(value, keys)] ?: true
 
-    suspend fun searchOfflineOntology(query: String, keys: List<String>): List<OntologyTerm> {
+    suspend fun searchOfflineOntology(query: String, keys: List<String>, columnName: String): List<OntologyTerm> {
         val trimmed = query.trim()
         if (trimmed.length < 2 || keys.isEmpty()) return emptyList()
-        return offlineOntologySearch.search(
-            text = trimmed,
-            enabledTypeKeys = keys.toSet(),
-            matchType = OntologyMatchType.CONTAINS,
-            limitPerType = 8
-        ).flatMap { it.terms }.take(12)
+        val queries = keys.flatMap { SdrfOntologyMapping.queries(it, columnName) }
+        return offlineOntologySearch.search(trimmed, queries, OntologyMatchType.CONTAINS, limitPerQuery = 8)
+            .values.flatten().take(12)
     }
 
-    private suspend fun lookupOfflineCandidates(
-        candidates: List<Pair<String, List<String>>>,
-        allKeys: Set<String>
-    ): Map<String, Boolean> {
-        val importedKeys = allKeys.filter { ontologyBundleStore.stateFor(it).isImported }.toSet()
-        if (importedKeys.isEmpty()) return emptyMap()
+    private suspend fun lookupOfflineCandidates(candidates: List<OntologyCandidate>): Map<String, Boolean> {
         val resolved = linkedMapOf<String, Boolean>()
-        for ((value, keys) in candidates) {
-            val active = keys.filter { it in importedKeys }.toSet()
-            if (active.isEmpty()) continue
-            val buckets = offlineOntologySearch.search(value, active, OntologyMatchType.STARTS_WITH, limitPerType = 50)
-            val searchedAll = active.all { key -> (buckets.firstOrNull { it.typeKey == key }?.terms?.size ?: 0) < 50 }
-            val matched = buckets.flatMap { it.terms }.any { term ->
-                term.title.equals(value, ignoreCase = true) || term.accession.equals(value, ignoreCase = true)
+        val searchLimit = 50
+        for (candidate in candidates) {
+            val perName = candidate.keys.map { name ->
+                SdrfOntologyMapping.queries(name, candidate.columnName).filter { offlineOntologySearch.isImported(it.typeKey) }
             }
-            if (matched || searchedAll) {
-                resolved[ontologyCacheKey(value, keys)] = matched
+            val active = perName.flatten()
+            if (active.isEmpty()) continue
+            val everyNameSearchable = perName.all { it.isNotEmpty() }
+            val buckets = offlineOntologySearch.search(candidate.value, active, OntologyMatchType.STARTS_WITH, limitPerQuery = searchLimit)
+            val searchedAll = everyNameSearchable && active.all { (buckets[it]?.size ?: 0) < searchLimit }
+            val matched = buckets.values.flatten().any { term ->
+                term.title.equals(candidate.value, ignoreCase = true) || term.accession.equals(candidate.value, ignoreCase = true)
+            }
+            val key = ontologyCacheKey(candidate.value, candidate.keys)
+            if (matched) {
+                resolved[key] = true
+            } else if (searchedAll && key !in resolved) {
+                resolved[key] = false
             }
         }
         return resolved
@@ -473,3 +470,5 @@ class LocalSdrfEditorViewModel @AssistedInject constructor(
         }
     }
 }
+
+data class OntologyCandidate(val value: String, val keys: List<String>, val columnName: String)
