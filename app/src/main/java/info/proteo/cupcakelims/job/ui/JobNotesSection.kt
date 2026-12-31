@@ -113,7 +113,7 @@ fun JobNotesSection(
 
     val visible = if (viewModel.showsCrossedOut) notes else notes.filterNot { it.scratched }
     val canAdd = !locked && viewModel.canAdd(current, account)
-    val choosesRole = viewModel.isOwner(current, account) && viewModel.isAssignedStaff(current, account)
+    val choosesRole = viewModel.isOwner(current, account) && viewModel.runsJob(current, account)
 
     Column(modifier = Modifier.fillMaxWidth().testTag("jobNotesSection")) {
         Text(

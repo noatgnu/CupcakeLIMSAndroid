@@ -136,14 +136,22 @@ class JobNotesViewModel @AssistedInject constructor(
     fun isAssignedStaff(job: JobEntity, account: InstanceMetadataEntity?): Boolean =
         account?.username != null && job.staffUsernames.contains(account.username)
 
-    fun canAdd(job: JobEntity, account: InstanceMetadataEntity?): Boolean =
-        account?.username != null && (
-            isOwner(job, account) || isAssignedStaff(job, account) ||
-                (job.staffUsernames.isEmpty() && job.labGroupId != null)
-            )
+    fun runsJob(job: JobEntity, account: InstanceMetadataEntity?): Boolean =
+        isAssignedStaff(job, account) || job.canEditStaffOnlyColumns
 
-    fun effectiveRole(job: JobEntity, account: InstanceMetadataEntity?): JobNoteRole? =
-        if (isOwner(job, account) && isAssignedStaff(job, account)) postingRole else null
+    fun canAdd(job: JobEntity, account: InstanceMetadataEntity?): Boolean =
+        account?.username != null && (isOwner(job, account) || runsJob(job, account))
+
+    fun effectiveRole(job: JobEntity, account: InstanceMetadataEntity?): JobNoteRole? {
+        val owner = isOwner(job, account)
+        val runs = runsJob(job, account)
+        return when {
+            owner && runs -> postingRole
+            runs -> JobNoteRole.STAFF
+            owner -> JobNoteRole.USER
+            else -> null
+        }
+    }
 
     fun canRetranscribe(note: JobNoteEntity, account: InstanceMetadataEntity?): Boolean =
         note.serverId != null && note.annotationType in setOf("audio", "video") &&
