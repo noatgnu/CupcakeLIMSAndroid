@@ -8,6 +8,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import java.util.UUID
+import kotlin.math.abs
 
 @Serializable
 data class LocalSdrfBundledTemplateColumn(
@@ -57,12 +58,28 @@ object LocalSdrfTemplateCatalog {
         templates: List<LocalSdrfBundledTemplate>
     ): LocalSdrfBundledTemplate? {
         val hint = schemaHint?.trim()?.lowercase()?.takeIf { it.isNotEmpty() } ?: return null
-        return templates.firstOrNull { tpl ->
-            tpl.id.lowercase() == hint ||
-                tpl.name.lowercase() == hint ||
-                tpl.schemaNames.any { it.lowercase() == hint }
+        templates.firstOrNull { tpl -> tpl.id.lowercase() == hint || tpl.name.lowercase() == hint }?.let { return it }
+        val tokens = hint.replace("nt=", "")
+            .split(',', ';', ' ')
+            .filter { it.isNotEmpty() && !it.startsWith("vv=") && !versionToken.matches(it) }
+            .toSet()
+        if (tokens.isNotEmpty()) {
+            val best = templates.mapNotNull { tpl ->
+                val schemaSet = tpl.schemaNames.map { it.lowercase() }.toSet()
+                val overlap = schemaSet.intersect(tokens).size
+                if (overlap == 0) {
+                    null
+                } else {
+                    val exactBonus = if (schemaSet == tokens) 100 else 0
+                    tpl to exactBonus + overlap * 10 - abs(schemaSet.size - tokens.size)
+                }
+            }.maxByOrNull { it.second }?.first
+            if (best != null) return best
         }
+        return templates.firstOrNull { it.id == "ms-proteomics" }
     }
+
+    private val versionToken = Regex("^v?\\d+(\\.\\d+)*$")
 }
 
 @Serializable
@@ -209,6 +226,33 @@ data class LocalSdrfDocument(
             val lower = base.lowercase()
             return if (lower.endsWith(".sdrf.tsv") || lower.endsWith(".tsv")) base else "$base.sdrf.tsv"
         }
+
+    fun resizingSamples(newCount: Int): LocalSdrfDocument {
+        val target = newCount.coerceAtLeast(1)
+        if (target <= sampleCount) return copy(sampleCount = target)
+        val oldCount = sampleCount
+        val resizedColumns = columns.map { column ->
+            val prefix = when (column.name.lowercase()) {
+                "source name" -> "sample"
+                "assay name" -> "run"
+                else -> return@map column
+            }
+            val used = column.resolvedValues(oldCount).values.map { it.lowercase() }.toMutableSet()
+            var number = oldCount
+            val changes = ((oldCount + 1)..target).map { sampleIndex ->
+                number = maxOf(number + 1, sampleIndex)
+                while ("$prefix $number" in used) number += 1
+                used += "$prefix $number"
+                MetadataSampleCellChange(sampleIndex, "$prefix $number")
+            }
+            val merged = MetadataSpreadsheetEngine.applyChangesToModifiers(
+                column.modifiers.map { MetadataEditableModifier(it.samples, it.value) },
+                changes
+            )
+            column.copy(modifiers = merged.map { MetadataColumnModifierDto(it.samples, it.value) })
+        }
+        return copy(sampleCount = target, columns = resizedColumns)
+    }
 
     val requiredEmptyCellCount: Int
         get() {

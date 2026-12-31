@@ -82,7 +82,7 @@ import info.proteo.cupcakelims.transcription.queue.TranscriptionJobEntity
         JobNoteEntity::class,
         JobBookingEntity::class
     ],
-    version = 34,
+    version = 35,
     exportSchema = true,
     autoMigrations = [
         AutoMigration(from = 1, to = 2),

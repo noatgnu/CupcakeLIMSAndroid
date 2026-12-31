@@ -17,12 +17,15 @@ import info.proteo.cupcakelims.job.data.JobDao
 import info.proteo.cupcakelims.job.data.JobDto
 import info.proteo.cupcakelims.job.data.JobEntity
 import info.proteo.cupcakelims.job.data.JobRepository
+import info.proteo.cupcakelims.session.data.SessionAnnotationDto
+import info.proteo.cupcakelims.session.data.StepAnnotationDto
 import io.mockk.coEvery
 import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonNamingStrategy
 import kotlinx.serialization.json.JsonObject
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.MultipartBody
@@ -701,5 +704,74 @@ class LocalSdrfDocumentAndAttachTest {
         val message = LocalSdrfAttachCoordinator.replacePromptMessage("Job", "Doc.sdrf.tsv", skipped)
         assertTrue(message.contains("Staff-only columns and their values are kept."))
         assertTrue(message.contains("Values in comment[instrument] will not be uploaded"))
+    }
+
+    @Test
+    fun `template hints keep words starting with v and drop only version numbers`() {
+        val templates = loadBundledTemplatesFromAssets()
+        assertEquals("ms-proteomics-vertebrates", LocalSdrfTemplateCatalog.matchingTemplate("ms-proteomics,vertebrates", templates)?.id)
+        assertEquals("ms-proteomics-invertebrates", LocalSdrfTemplateCatalog.matchingTemplate("ms-proteomics,invertebrates", templates)?.id)
+        assertEquals("ms-proteomics-human", LocalSdrfTemplateCatalog.matchingTemplate("ms-proteomics v1.1.0 human", templates)?.id)
+        assertEquals("ms-proteomics", LocalSdrfTemplateCatalog.matchingTemplate("ms-proteomics 1.0", templates)?.id)
+        assertEquals("ms-proteomics-human", LocalSdrfTemplateCatalog.matchingTemplate("ms-proteomics-human", templates)?.id)
+    }
+
+    @Test
+    fun `a failed write to the original file is reported until a later write succeeds`() {
+        val written = mutableMapOf<String, String>()
+        var writable = true
+        val externalStore = LocalSdrfDocumentStore.forTesting(
+            File(tempDir, "external"),
+            externalWriter = { target, bytes ->
+                if (writable) {
+                    written[target] = bytes.toString(Charsets.UTF_8)
+                }
+                writable
+            }
+        )
+        var doc = externalStore.createBlank("Opened", 2)
+        doc = externalStore.save(doc.copy(externalUriString = "content://files/opened.tsv", externalDisplayName = "opened.tsv"))
+        assertFalse(doc.id in externalStore.externalWriteFailures.value)
+        assertTrue(written.containsKey("content://files/opened.tsv"))
+
+        writable = false
+        doc = externalStore.save(doc.copy(name = "Edited"))
+        assertTrue(doc.id in externalStore.externalWriteFailures.value)
+
+        externalStore.save(doc, writeExternal = false)
+        assertTrue(doc.id in externalStore.externalWriteFailures.value)
+
+        writable = true
+        doc = externalStore.save(doc.copy(name = "Edited again"))
+        assertFalse(doc.id in externalStore.externalWriteFailures.value)
+
+        writable = false
+        externalStore.save(doc.copy(name = "Failing"))
+        externalStore.delete(doc.id)
+        assertFalse(doc.id in externalStore.externalWriteFailures.value)
+    }
+
+    @Test
+    fun `session and step note payloads keep the parent annotation id`() {
+        val json = Json { ignoreUnknownKeys = true; namingStrategy = JsonNamingStrategy.SnakeCase }
+        val step = json.decodeFromString<StepAnnotationDto>("""{"id": 5, "session": 1, "step": 2, "annotation": 91}""")
+        val session = json.decodeFromString<SessionAnnotationDto>("""{"id": 6, "session": 1, "annotation": 92}""")
+        assertEquals(91L, step.annotation)
+        assertEquals(92L, session.annotation)
+    }
+
+    @Test
+    fun `adding samples numbers new source and assay names and copies other defaults`() {
+        val tsv = "source name\tcharacteristics[organism]\tassay name\nsample 1\thomo sapiens\trun 1\nsample 4\thomo sapiens\trun 2\nsample 3\thomo sapiens\trun 3\n"
+        val doc = store.importFromTsv(tsv, "Grow")
+        val grown = doc.resizingSamples(5)
+        val source = grown.columns.first { it.name == "source name" }
+        val organism = grown.columns.first { it.name == "characteristics[organism]" }
+        val assay = grown.columns.first { it.name == "assay name" }
+        assertEquals(mapOf(1 to "sample 1", 2 to "sample 4", 3 to "sample 3", 4 to "sample 5", 5 to "sample 6"), source.resolvedValues(5))
+        assertEquals(mapOf(1 to "run 1", 2 to "run 2", 3 to "run 3", 4 to "run 4", 5 to "run 5"), assay.resolvedValues(5))
+        assertEquals("homo sapiens", organism.resolvedValues(5)[5])
+        assertEquals(2, doc.resizingSamples(2).sampleCount)
+        assertEquals(doc.columns, doc.resizingSamples(2).columns)
     }
 }

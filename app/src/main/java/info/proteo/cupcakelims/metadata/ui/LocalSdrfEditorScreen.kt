@@ -108,6 +108,7 @@ fun LocalSdrfEditorScreen(
     )
 ) {
     val doc by viewModel.document.collectAsState()
+    val externalWriteFailed by viewModel.externalWriteFailed.collectAsState()
     val isSignedIn by viewModel.isSignedIn.collectAsState()
     val cachedJobs by viewModel.cachedJobs.collectAsState()
     val wideLayout by viewModel.wideLayout.collectAsState()
@@ -301,6 +302,19 @@ fun LocalSdrfEditorScreen(
         }
     ) { padding ->
         Column(modifier = Modifier.fillMaxSize().padding(padding)) {
+            if (externalWriteFailed) {
+                Surface(
+                    color = MaterialTheme.colorScheme.errorContainer,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        "Changes aren't in ${currentDoc.externalDisplayName ?: "the original file"}. Export to save them there.",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onErrorContainer,
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp).testTag("localSdrfExternalWriteFailedBanner")
+                    )
+                }
+            }
             currentDoc.attachmentState.badgeText?.let { badge ->
                 Surface(
                     color = MaterialTheme.colorScheme.secondaryContainer,

@@ -7,6 +7,7 @@ import kotlinx.serialization.Serializable
 data class SessionAnnotationDto(
     val id: Long,
     val session: Long,
+    val annotation: Long? = null,
     val annotationType: String = "text",
     val annotationText: String? = null,
     val scratched: Boolean = false,

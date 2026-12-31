@@ -147,7 +147,7 @@ class SessionNotesRepository @Inject constructor(
                 annotationData = AnnotationDataPayload(annotationType = entity.annotationType, annotation = entity.annotationText, autoTranscribe = false)
             )
         )
-        dao.upsert(entity.copy(serverId = dto.id))
+        dao.upsert(entity.copy(serverId = dto.id, annotationServerId = dto.annotation))
         return dto.id
     }
 
@@ -228,6 +228,7 @@ class SessionNotesRepository @Inject constructor(
             val entity = StepAnnotationEntity(
                 clientId = existing?.clientId ?: UUID.randomUUID().toString(),
                 serverId = dto.id,
+                annotationServerId = dto.annotation ?: existing?.annotationServerId,
                 sessionClientId = sessionClientId,
                 stepClientId = "",
                 annotationText = dto.annotationText.orEmpty(),

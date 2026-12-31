@@ -36,6 +36,7 @@ data class StepAnnotationDto(
     val id: Long,
     val session: Long,
     val step: Long,
+    val annotation: Long? = null,
     val annotationType: String = "text",
     val annotationText: String? = null,
     val fileUrl: String? = null,

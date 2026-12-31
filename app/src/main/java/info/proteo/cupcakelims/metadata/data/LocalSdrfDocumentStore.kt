@@ -17,7 +17,8 @@ import javax.inject.Singleton
 class LocalSdrfDocumentStore private constructor(
     private val context: Context?,
     private val directory: File,
-    private val templatesOverride: List<LocalSdrfBundledTemplate>?
+    private val templatesOverride: List<LocalSdrfBundledTemplate>?,
+    private val externalWriter: ((String, ByteArray) -> Boolean)? = null
 ) {
     @Inject
     constructor(@ApplicationContext context: Context) : this(
@@ -29,11 +30,13 @@ class LocalSdrfDocumentStore private constructor(
     companion object {
         fun forTesting(
             directory: File,
-            templates: List<LocalSdrfBundledTemplate> = emptyList()
+            templates: List<LocalSdrfBundledTemplate> = emptyList(),
+            externalWriter: ((String, ByteArray) -> Boolean)? = null
         ): LocalSdrfDocumentStore = LocalSdrfDocumentStore(
             context = null,
             directory = directory,
-            templatesOverride = templates
+            templatesOverride = templates,
+            externalWriter = externalWriter
         )
     }
 
@@ -45,6 +48,8 @@ class LocalSdrfDocumentStore private constructor(
 
     private val _documents = MutableStateFlow<List<LocalSdrfDocument>>(emptyList())
     val documents: StateFlow<List<LocalSdrfDocument>> = _documents.asStateFlow()
+    private val _externalWriteFailures = MutableStateFlow<Set<String>>(emptySet())
+    val externalWriteFailures: StateFlow<Set<String>> = _externalWriteFailures.asStateFlow()
 
     val bundledTemplates: List<LocalSdrfBundledTemplate> by lazy {
         templatesOverride ?: context?.let { LocalSdrfTemplateCatalog.loadFromAssets(it) }.orEmpty()
@@ -168,7 +173,11 @@ class LocalSdrfDocumentStore private constructor(
         tsvFile(updated.id).writeText(tsv)
         metaFile(updated.id).writeText(json.encodeToString(updated))
         if (writeExternal) {
-            writeBackToExternalUri(updated, tsv)
+            if (writeBackToExternalUri(updated, tsv)) {
+                _externalWriteFailures.value = _externalWriteFailures.value - updated.id
+            } else {
+                _externalWriteFailures.value = _externalWriteFailures.value + updated.id
+            }
         }
         val current = _documents.value.toMutableList()
         val idx = current.indexOfFirst { it.id == updated.id }
@@ -189,11 +198,13 @@ class LocalSdrfDocumentStore private constructor(
             out.write(tsv.toByteArray(Charsets.UTF_8))
         } ?: error("Could not write to selected location")
         val displayName = resolveDisplayName(ctx, destinationUri)
-        return save(
+        val saved = save(
             doc.copy(externalUriString = destinationUri.toString(), externalDisplayName = displayName),
             bumpVersion = false,
             writeExternal = false
         )
+        _externalWriteFailures.value = _externalWriteFailures.value - documentId
+        return saved
     }
 
     fun updateAttachmentState(documentId: String, state: LocalSdrfAttachmentState): LocalSdrfDocument? {
@@ -205,17 +216,17 @@ class LocalSdrfDocumentStore private constructor(
         tsvFile(documentId).delete()
         metaFile(documentId).delete()
         _documents.value = _documents.value.filterNot { it.id == documentId }
+        _externalWriteFailures.value = _externalWriteFailures.value - documentId
     }
 
-    private fun writeBackToExternalUri(document: LocalSdrfDocument, tsv: String) {
-        val ctx = context ?: return
-        val uriString = document.externalUriString ?: return
-        runCatching {
-            val uri = Uri.parse(uriString)
-            ctx.contentResolver.openOutputStream(uri, "wt")?.use { out ->
-                out.write(tsv.toByteArray(Charsets.UTF_8))
+    private fun writeBackToExternalUri(document: LocalSdrfDocument, tsv: String): Boolean {
+        val uriString = document.externalUriString ?: return true
+        val writer = externalWriter ?: context?.let { ctx ->
+            { target: String, bytes: ByteArray ->
+                ctx.contentResolver.openOutputStream(Uri.parse(target), "wt")?.use { out -> out.write(bytes) } != null
             }
-        }
+        } ?: return false
+        return runCatching { writer(uriString, tsv.toByteArray(Charsets.UTF_8)) }.getOrDefault(false)
     }
 
     private fun resolveDisplayName(context: Context, uri: Uri): String {

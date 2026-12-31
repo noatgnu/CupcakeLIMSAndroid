@@ -286,7 +286,7 @@ class SessionRepository @Inject constructor(
             )
         }
         return result.fold(
-            onSuccess = { dto -> stepAnnotationDao(instanceId).upsert(entity.copy(serverId = dto.id)); Result.success(Unit) },
+            onSuccess = { dto -> stepAnnotationDao(instanceId).upsert(entity.copy(serverId = dto.id, annotationServerId = dto.annotation)); Result.success(Unit) },
             onFailure = { error ->
                 if (error is ApiError.Transport) {
                     outboxRepository.enqueue(instanceId, OutboxOperationType.CREATE_TEXT_ANNOTATION, entity.clientId)
@@ -376,7 +376,7 @@ class SessionRepository @Inject constructor(
                 AnnotationDataPayload(annotationType = entity.annotationType, annotation = entity.annotationText, autoTranscribe = false)
             )
         )
-        stepAnnotationDao(instanceId).upsert(entity.copy(serverId = dto.id))
+        stepAnnotationDao(instanceId).upsert(entity.copy(serverId = dto.id, annotationServerId = dto.annotation))
     }
 
     suspend fun refetchStepAnnotations(instanceId: String?, sessionClientId: String, sessionServerId: Long) {
@@ -419,7 +419,8 @@ class SessionRepository @Inject constructor(
                         scratched = dto.scratched,
                         order = dto.order,
                         createdAt = existing?.createdAt ?: System.currentTimeMillis(),
-                        instrumentUsageServerId = existing?.instrumentUsageServerId
+                        instrumentUsageServerId = existing?.instrumentUsageServerId,
+                        annotationServerId = dto.annotation ?: existing?.annotationServerId
                     )
                 )
             }

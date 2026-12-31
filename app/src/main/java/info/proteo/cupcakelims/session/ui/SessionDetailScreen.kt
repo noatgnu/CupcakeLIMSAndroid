@@ -380,7 +380,7 @@ fun SessionDetailScreen(
                             onRetranscribe = { viewModel.retranscribe(annotation) },
                             isRetranscribing = viewModel.retranscribingClientId == annotation.clientId,
                             isServerTranscribing = annotation.serverId != null &&
-                                transcribingServerIds.contains(annotation.serverId),
+                                annotation.annotationServerId?.let(transcribingServerIds::contains) == true,
                             deviceTranscriptionJob = transcriptionJobs[annotation.clientId],
                             onCancelDeviceTranscription = { viewModel.cancelDeviceTranscription(annotation) },
                             addedBy = viewModel.addedBy(annotation, annotationAuthors),
@@ -594,7 +594,7 @@ fun SessionDetailScreen(
                                     onRetranscribe = { viewModel.retranscribe(annotation) },
                                     isRetranscribing = viewModel.retranscribingClientId == annotation.clientId,
                                     isServerTranscribing = annotation.serverId != null &&
-                                        transcribingServerIds.contains(annotation.serverId),
+                                        annotation.annotationServerId?.let(transcribingServerIds::contains) == true,
                                     deviceTranscriptionJob = transcriptionJobs[annotation.clientId],
                                     onCancelDeviceTranscription = { viewModel.cancelDeviceTranscription(annotation) },
                                     addedBy = viewModel.addedBy(annotation, annotationAuthors),

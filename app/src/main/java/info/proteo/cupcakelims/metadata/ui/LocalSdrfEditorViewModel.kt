@@ -73,6 +73,10 @@ class LocalSdrfEditorViewModel @AssistedInject constructor(
         .map { list -> list.firstOrNull { it.id == documentId } }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), store.document(documentId))
 
+    val externalWriteFailed: StateFlow<Boolean> = store.externalWriteFailures
+        .map { documentId in it }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), documentId in store.externalWriteFailures.value)
+
     private val activeContext: StateFlow<ActiveContext> = instanceRepository.activeContext
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), instanceRepository.currentContext())
 
@@ -257,7 +261,7 @@ class LocalSdrfEditorViewModel @AssistedInject constructor(
         val doc = store.document(documentId) ?: return
         val clamped = newCount.coerceIn(1, 500)
         if (clamped == doc.sampleCount) return
-        persistDirectChange(doc.copy(sampleCount = clamped))
+        persistDirectChange(doc.resizingSamples(clamped))
     }
 
     private fun persistDirectChange(updated: LocalSdrfDocument) {
