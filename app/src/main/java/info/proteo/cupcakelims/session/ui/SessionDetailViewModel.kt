@@ -1,10 +1,5 @@
 package info.proteo.cupcakelims.session.ui
 
-import info.proteo.cupcakelims.data.db.RecordAuthorKind
-import info.proteo.cupcakelims.data.db.authorKind
-import info.proteo.cupcakelims.data.backup.DeletedResourceQuery
-import info.proteo.cupcakelims.data.backup.DeletedResourceDto
-import info.proteo.cupcakelims.data.backup.BackupReplayRepository
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -24,8 +19,16 @@ import info.proteo.cupcakelims.core.network.TranscriptionEvent
 import info.proteo.cupcakelims.core.network.userFacingMessage
 import info.proteo.cupcakelims.core.storage.ActiveContext
 import info.proteo.cupcakelims.core.storage.AppearanceStore
+import info.proteo.cupcakelims.core.storage.TranscriptionStore
 import info.proteo.cupcakelims.core.storage.instanceIdOrNull
+import info.proteo.cupcakelims.data.backup.BackupReplayRepository
+import info.proteo.cupcakelims.data.backup.DeletedResourceDto
+import info.proteo.cupcakelims.data.backup.DeletedResourceQuery
 import info.proteo.cupcakelims.data.db.CupcakeDatabaseProvider
+import info.proteo.cupcakelims.data.db.RecordAuthorKind
+import info.proteo.cupcakelims.data.db.authorKind
+import info.proteo.cupcakelims.instrument.data.BookingAccess
+import info.proteo.cupcakelims.instrument.data.InstrumentBookingPermissions
 import info.proteo.cupcakelims.instrument.data.InstrumentEntity
 import info.proteo.cupcakelims.instrument.data.InstrumentRepository
 import info.proteo.cupcakelims.protocol.data.ProtocolRepository
@@ -35,26 +38,27 @@ import info.proteo.cupcakelims.session.data.PendingAnnotationFileStorage
 import info.proteo.cupcakelims.session.data.SessionEntity
 import info.proteo.cupcakelims.session.data.SessionNotesRepository
 import info.proteo.cupcakelims.session.data.SessionRepository
-import info.proteo.cupcakelims.storage.data.ReagentRepository
-import info.proteo.cupcakelims.transcription.data.DictationTermContext
-import info.proteo.cupcakelims.transcription.data.ProtocolTranscriptionContext
-import info.proteo.cupcakelims.ui.text.htmlToPlainText
-import info.proteo.cupcakelims.wear.WatchSync
-import info.proteo.cupcakelims.core.storage.TranscriptionStore
-import info.proteo.cupcakelims.transcription.data.Translator
-import info.proteo.cupcakelims.transcription.data.TranscriptionCoordinator
-import info.proteo.cupcakelims.transcription.data.SERVER_FALLBACK_MESSAGE
-import info.proteo.cupcakelims.transcription.queue.TranscriptionJobEntity
-import info.proteo.cupcakelims.transcription.queue.TranscriptionJobRequest
-import info.proteo.cupcakelims.transcription.queue.TranscriptionQueue
-import java.io.File
-import info.proteo.cupcakelims.storage.data.ReagentSuggestion
 import info.proteo.cupcakelims.session.data.StepAnnotationEntity
 import info.proteo.cupcakelims.session.data.StepVariationEntity
 import info.proteo.cupcakelims.session.data.StepVariationRepository
 import info.proteo.cupcakelims.session.data.TimeKeeperEntity
+import info.proteo.cupcakelims.storage.data.ReagentRepository
+import info.proteo.cupcakelims.storage.data.ReagentSuggestion
+import info.proteo.cupcakelims.transcription.data.DictationTermContext
+import info.proteo.cupcakelims.transcription.data.ProtocolTranscriptionContext
+import info.proteo.cupcakelims.transcription.data.SERVER_FALLBACK_MESSAGE
+import info.proteo.cupcakelims.transcription.data.TranscriptionCoordinator
+import info.proteo.cupcakelims.transcription.data.Translator
+import info.proteo.cupcakelims.transcription.queue.TranscriptionJobEntity
+import info.proteo.cupcakelims.transcription.queue.TranscriptionJobRequest
+import info.proteo.cupcakelims.transcription.queue.TranscriptionQueue
 import info.proteo.cupcakelims.ui.components.DurationFieldValues
+import info.proteo.cupcakelims.ui.text.htmlToPlainText
+import info.proteo.cupcakelims.wear.WatchSync
+import java.io.File
+import javax.inject.Inject
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
@@ -66,7 +70,6 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.scan
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
-import javax.inject.Inject
 
 @OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel(assistedFactory = SessionDetailViewModel.Factory::class)
@@ -76,6 +79,7 @@ class SessionDetailViewModel @AssistedInject constructor(
     private val sessionRepository: SessionRepository,
     private val protocolRepository: ProtocolRepository,
     private val instrumentRepository: InstrumentRepository,
+    private val bookingPermissions: InstrumentBookingPermissions,
     private val reagentRepository: ReagentRepository,
     private val transcriptionCoordinator: TranscriptionCoordinator,
     private val notificationSocket: NotificationSocket,
@@ -526,9 +530,17 @@ class SessionDetailViewModel @AssistedInject constructor(
         sketchPreviewErrorMessage = null
     }
 
+    private val bookingAccess = MutableStateFlow(BookingAccess())
+
+    private fun refreshBookingAccess() {
+        viewModelScope.launch {
+            bookingAccess.value = bookingPermissions.load(activeContext.value.instanceIdOrNull())
+        }
+    }
+
     val bookableInstruments: StateFlow<List<InstrumentEntity>> = activeContext
         .flatMapLatest { ctx -> instrumentRepository.observeAvailableInstruments(ctx.instanceIdOrNull()) }
-        .map { list -> list.filter { it.enabled && it.acceptsBookings } }
+        .combine(bookingAccess) { list, access -> list.filter(access::canBook) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     var bookingDialogStepClientId by mutableStateOf<String?>(null)
@@ -540,6 +552,7 @@ class SessionDetailViewModel @AssistedInject constructor(
 
     fun openBookingDialog(stepClientId: String) {
         bookingAnnotationErrorMessage = null
+        refreshBookingAccess()
         bookingDialogStepClientId = stepClientId
     }
 

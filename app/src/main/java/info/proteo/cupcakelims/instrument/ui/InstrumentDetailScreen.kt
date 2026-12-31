@@ -194,7 +194,7 @@ fun InstrumentDetailScreen(
             }
             Button(
                 onClick = viewModel::openBookingDialog,
-                enabled = current.acceptsBookings,
+                enabled = viewModel.canBook(current),
                 modifier = Modifier.padding(top = 8.dp)
             ) {
                 Text("Book")

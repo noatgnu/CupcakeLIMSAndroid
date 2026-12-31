@@ -87,6 +87,14 @@ class InstrumentManagementRepository @Inject constructor(
     suspend fun permissions(instanceId: String?, instrumentId: Long, userId: Long? = null) =
         call(instanceId) { api, auth -> api.instrumentPermissions(auth, instrumentId, userId, 200).results }
 
+    suspend fun bookableInstrumentIds(instanceId: String?, userId: Long) =
+        call(instanceId) { api, auth ->
+            api.bookingPermissions(auth, userId, true, 1000).results
+                .filter { it.user == userId && it.canBook }
+                .map { it.instrument }
+                .toSet()
+        }
+
     suspend fun grantPermission(instanceId: String?, request: CreateInstrumentPermissionRequest) =
         call(instanceId) { api, auth -> api.createInstrumentPermission(auth, request) }
 

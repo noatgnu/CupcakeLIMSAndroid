@@ -3,7 +3,10 @@ package info.proteo.cupcakelims.job.ui
 import info.proteo.cupcakelims.auth.data.InstanceRepository
 import info.proteo.cupcakelims.core.storage.ActiveContext
 import info.proteo.cupcakelims.core.storage.KnownInstance
+import info.proteo.cupcakelims.data.db.InstanceMetadataEntity
+import info.proteo.cupcakelims.instrument.data.BookingAccess
 import info.proteo.cupcakelims.instrument.data.BookingEntity
+import info.proteo.cupcakelims.instrument.data.InstrumentBookingPermissions
 import info.proteo.cupcakelims.instrument.data.InstrumentEntity
 import info.proteo.cupcakelims.instrument.data.InstrumentRepository
 import info.proteo.cupcakelims.job.data.JobBookingEntity
@@ -51,7 +54,14 @@ class JobDetailViewModelTest {
         Dispatchers.resetMain()
     }
 
-    private fun viewModel(): JobDetailViewModel {
+    private val vanquish = InstrumentEntity(serverId = 7, name = "Vanquish Neo")
+    private val ownedTimsTof = InstrumentEntity(serverId = 8, name = "timsTOF", ownerUsername = "seconduser")
+    private val regularUser = InstanceMetadataEntity(currentUserId = 62, username = "seconduser")
+
+    private fun viewModel(
+        available: List<InstrumentEntity> = listOf(exploris, offline),
+        access: BookingAccess = BookingAccess()
+    ): JobDetailViewModel {
         val instanceRepository = mockk<InstanceRepository> {
             every { activeContext } returns flowOf(ActiveContext.Instance(instance))
             every { currentContext() } returns ActiveContext.Instance(instance)
@@ -68,7 +78,7 @@ class JobDetailViewModelTest {
         )
         val instrumentRepository = mockk<InstrumentRepository>(relaxed = true) {
             every { observeInstruments("inst-1") } returns flowOf(listOf(retired, exploris, offline))
-            every { observeAvailableInstruments("inst-1") } returns flowOf(listOf(exploris, offline))
+            every { observeAvailableInstruments("inst-1") } returns flowOf(available)
             every { observeSyncedBookings("inst-1") } returns flowOf(
                 listOf(
                     BookingEntity("u70", 70, 4, 1_700_000_000_000, null, "Run", createdAt = 1),
@@ -79,7 +89,9 @@ class JobDetailViewModelTest {
         val sdrfStore = mockk<LocalSdrfDocumentStore>(relaxed = true) { every { documents } returns MutableStateFlow(emptyList()) }
         return JobDetailViewModel(
             "job-1", instanceRepository, jobRepository, mockk(relaxed = true), mockk(relaxed = true),
-            sdrfStore, bookingRepository, instrumentRepository, mockk(relaxed = true)
+            sdrfStore, bookingRepository, instrumentRepository,
+            mockk<InstrumentBookingPermissions> { coEvery { load(any()) } returns access },
+            mockk(relaxed = true)
         )
     }
 
@@ -118,5 +130,47 @@ class JobDetailViewModelTest {
         advanceUntilIdle()
         assertEquals(true, viewModel.showBookingDialog)
         assertEquals("Instrument is fully booked", viewModel.bookingErrorMessage)
+    }
+
+    @Test
+    fun `the booking picker offers only instruments the user may book`() = runTest(testDispatcher) {
+        val viewModel = viewModel(
+            available = listOf(exploris, vanquish, offline, ownedTimsTof),
+            access = BookingAccess(regularUser, bookableInstrumentIds = setOf(5))
+        )
+        val collector = launch { viewModel.bookableInstruments.collect {} }
+        viewModel.openBookingDialog()
+        advanceUntilIdle()
+
+        assertEquals(listOf(exploris, ownedTimsTof), viewModel.bookableInstruments.value)
+        collector.cancel()
+    }
+
+    @Test
+    fun `staff can book every instrument, including closed ones`() = runTest(testDispatcher) {
+        val viewModel = viewModel(
+            available = listOf(exploris, vanquish, offline),
+            access = BookingAccess(regularUser.copy(isStaff = true), bookableInstrumentIds = emptySet())
+        )
+        val collector = launch { viewModel.bookableInstruments.collect {} }
+        viewModel.openBookingDialog()
+        advanceUntilIdle()
+
+        assertEquals(listOf(exploris, vanquish, offline), viewModel.bookableInstruments.value)
+        collector.cancel()
+    }
+
+    @Test
+    fun `when permissions cannot be loaded every open instrument stays bookable`() = runTest(testDispatcher) {
+        val viewModel = viewModel(
+            available = listOf(exploris, vanquish, offline),
+            access = BookingAccess(regularUser, bookableInstrumentIds = null)
+        )
+        val collector = launch { viewModel.bookableInstruments.collect {} }
+        viewModel.openBookingDialog()
+        advanceUntilIdle()
+
+        assertEquals(listOf(exploris, vanquish), viewModel.bookableInstruments.value)
+        collector.cancel()
     }
 }

@@ -95,6 +95,7 @@ class SessionDetailViewModelTest {
             sessionRepository = sessionRepository,
             protocolRepository = mockk<ProtocolRepository>(relaxed = true),
             instrumentRepository = instrumentRepository,
+            bookingPermissions = mockk<info.proteo.cupcakelims.instrument.data.InstrumentBookingPermissions>(relaxed = true),
             reagentRepository = mockk<ReagentRepository>(relaxed = true),
             transcriptionCoordinator = mockk<TranscriptionCoordinator>(relaxed = true),
             notificationSocket = notificationSocket,

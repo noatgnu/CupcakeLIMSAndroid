@@ -16,7 +16,9 @@ import info.proteo.cupcakelims.core.storage.instanceIdOrNull
 import info.proteo.cupcakelims.data.backup.BackupReplayRepository
 import info.proteo.cupcakelims.data.backup.DeletedResourceDto
 import info.proteo.cupcakelims.data.backup.DeletedResourceQuery
+import info.proteo.cupcakelims.instrument.data.BookingAccess
 import info.proteo.cupcakelims.instrument.data.BookingEntity
+import info.proteo.cupcakelims.instrument.data.InstrumentBookingPermissions
 import info.proteo.cupcakelims.instrument.data.InstrumentEntity
 import info.proteo.cupcakelims.instrument.data.InstrumentRepository
 import info.proteo.cupcakelims.job.data.JobAutocompleteFields
@@ -38,6 +40,7 @@ import info.proteo.cupcakelims.project.data.ProjectRepository
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
@@ -58,6 +61,7 @@ class JobDetailViewModel @AssistedInject constructor(
     localSdrfDocumentStore: LocalSdrfDocumentStore,
     private val jobBookingRepository: JobBookingRepository,
     instrumentRepository: InstrumentRepository,
+    private val bookingPermissions: InstrumentBookingPermissions,
     private val backupReplayRepository: BackupReplayRepository
 ) : ViewModel() {
 
@@ -275,9 +279,17 @@ class JobDetailViewModel @AssistedInject constructor(
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
+    private val bookingAccess = MutableStateFlow(BookingAccess())
+
+    private fun refreshBookingAccess() {
+        viewModelScope.launch {
+            bookingAccess.value = bookingPermissions.load(activeContext.value.instanceIdOrNull())
+        }
+    }
+
     val bookableInstruments: StateFlow<List<InstrumentEntity>> = activeContext
         .flatMapLatest { ctx -> instrumentRepository.observeAvailableInstruments(ctx.instanceIdOrNull()) }
-        .map { list -> list.filter { it.enabled && it.acceptsBookings } }
+        .combine(bookingAccess) { list, access -> list.filter(access::canBook) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     var showBookingDialog by mutableStateOf(false)
@@ -289,6 +301,7 @@ class JobDetailViewModel @AssistedInject constructor(
 
     fun openBookingDialog() {
         bookingErrorMessage = null
+        refreshBookingAccess()
         showBookingDialog = true
     }
 

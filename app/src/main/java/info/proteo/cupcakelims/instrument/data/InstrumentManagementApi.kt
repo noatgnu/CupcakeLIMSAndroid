@@ -83,6 +83,14 @@ interface InstrumentManagementApi {
         @Query("limit") limit: Int
     ): PaginatedResponse<InstrumentPermissionDto>
 
+    @GET("instrument-permissions/")
+    suspend fun bookingPermissions(
+        @Header("Authorization") authorization: String,
+        @Query("user") userId: Long,
+        @Query("can_book") canBook: Boolean,
+        @Query("limit") limit: Int
+    ): PaginatedResponse<InstrumentPermissionDto>
+
     @POST("instrument-permissions/")
     suspend fun createInstrumentPermission(
         @Header("Authorization") authorization: String,

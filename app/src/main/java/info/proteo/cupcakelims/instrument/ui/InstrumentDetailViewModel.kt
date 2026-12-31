@@ -18,7 +18,9 @@ import info.proteo.cupcakelims.core.storage.instanceIdOrNull
 import info.proteo.cupcakelims.data.backup.BackupReplayRepository
 import info.proteo.cupcakelims.data.backup.DeletedResourceDto
 import info.proteo.cupcakelims.data.backup.DeletedResourceQuery
+import info.proteo.cupcakelims.instrument.data.BookingAccess
 import info.proteo.cupcakelims.instrument.data.BookingEntity
+import info.proteo.cupcakelims.instrument.data.InstrumentBookingPermissions
 import info.proteo.cupcakelims.instrument.data.InstrumentEntity
 import info.proteo.cupcakelims.instrument.data.InstrumentRepository
 import info.proteo.cupcakelims.instrument.data.MaintenanceLogDto
@@ -57,6 +59,7 @@ class InstrumentDetailViewModel @AssistedInject constructor(
     @Assisted val serverId: Long,
     instanceRepository: InstanceRepository,
     private val instrumentRepository: InstrumentRepository,
+    private val bookingPermissions: InstrumentBookingPermissions,
     private val metadataColumnRepository: MetadataColumnRepository,
     private val metadataOntologySuggester: MetadataOntologySuggester,
     private val ontologyPreferencesStore: OntologyPreferencesStore,
@@ -117,6 +120,11 @@ class InstrumentDetailViewModel @AssistedInject constructor(
         private set
     var logErrorMessage by mutableStateOf<String?>(null)
         private set
+
+    var bookingAccess by mutableStateOf(BookingAccess())
+        private set
+
+    fun canBook(instrument: InstrumentEntity): Boolean = bookingAccess.canBook(instrument)
 
     var showBookingDialog by mutableStateOf(false)
         private set
@@ -206,6 +214,7 @@ class InstrumentDetailViewModel @AssistedInject constructor(
     init {
         viewModelScope.launch {
             val instanceId = activeContext.first { it is ActiveContext.Instance }.instanceIdOrNull()
+            bookingAccess = bookingPermissions.load(instanceId)
             if (!bookingsRefreshed) {
                 instrumentRepository.refetchBookings(instanceId, serverId)
                 bookingsRefreshed = true
