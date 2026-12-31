@@ -272,7 +272,13 @@ class AnnotationFoldersViewModel @AssistedInject constructor(
             isMoving = true
             moveErrorMessage = null
             val instanceId = currentInstanceId()
-            val result = annotationFolderRepository.moveFolder(instanceId, folder.id, destinationId)
+            val sessionServerId = sessionRepository.getSession(instanceId, sessionClientId)?.serverId
+            if (sessionServerId == null) {
+                isMoving = false
+                moveErrorMessage = "Session must be synced online before moving folders."
+                return@launch
+            }
+            val result = annotationFolderRepository.moveFolder(instanceId, sessionServerId, folder.id, destinationId)
             isMoving = false
             result.fold(
                 onSuccess = {

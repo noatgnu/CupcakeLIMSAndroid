@@ -14,8 +14,15 @@ interface AnnotationFolderApi {
     @GET("session-annotation-folders/")
     suspend fun listSessionAnnotationFolders(
         @Header("Authorization") authorization: String,
-        @Query("session") sessionId: Long
+        @Query("session") sessionId: Long,
+        @Query("folder") folderId: Long? = null
     ): PaginatedResponse<SessionAnnotationFolderDto>
+
+    @DELETE("session-annotation-folders/{id}/")
+    suspend fun detachSessionAnnotationFolder(
+        @Header("Authorization") authorization: String,
+        @Path("id") id: Long
+    )
 
     @POST("session-annotation-folders/")
     suspend fun attachSessionAnnotationFolder(

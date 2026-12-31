@@ -1,6 +1,9 @@
 package info.proteo.cupcakelims.session.data
 
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonPrimitive
 
 @Serializable
 data class AnnotationFolderDto(
@@ -24,8 +27,10 @@ data class RenameAnnotationFolderRequest(
 
 @Serializable
 data class MoveAnnotationFolderRequest(
-    val parentFolder: Long?
-)
+    val parentFolder: JsonElement
+) {
+    constructor(parentFolder: Long?) : this(parentFolder?.let { JsonPrimitive(it) } ?: JsonNull)
+}
 
 @Serializable
 data class FolderChildrenResponse(

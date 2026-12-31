@@ -86,13 +86,28 @@ class AnnotationFolderRepository @Inject constructor(
         }
     }
 
-    suspend fun moveFolder(instanceId: String?, folderId: Long, newParentFolderId: Long?): Result<AnnotationFolderDto> {
+    suspend fun moveFolder(
+        instanceId: String?,
+        sessionServerId: Long,
+        folderId: Long,
+        newParentFolderId: Long?
+    ): Result<AnnotationFolderDto> {
         val baseUrl = resolveBaseUrl(instanceId)
         val auth = authHeader(instanceId)
         if (baseUrl == null || auth == null) return Result.failure(ApiError.Transport(IOException("Not signed in")))
 
         return safeApiCall {
-            apiClientProvider.annotationFolderApi(baseUrl).moveFolder(auth, folderId, MoveAnnotationFolderRequest(newParentFolderId))
+            val api = apiClientProvider.annotationFolderApi(baseUrl)
+            val links = api.listSessionAnnotationFolders(auth, sessionServerId, folderId).results
+                .filter { it.session == sessionServerId && it.folder == folderId }
+            if (newParentFolderId == null && links.isEmpty()) {
+                api.attachSessionAnnotationFolder(auth, AttachSessionAnnotationFolderRequest(sessionServerId, folderId))
+            }
+            val moved = api.moveFolder(auth, folderId, MoveAnnotationFolderRequest(newParentFolderId))
+            if (newParentFolderId != null) {
+                links.forEach { api.detachSessionAnnotationFolder(auth, it.id) }
+            }
+            moved
         }
     }
 
