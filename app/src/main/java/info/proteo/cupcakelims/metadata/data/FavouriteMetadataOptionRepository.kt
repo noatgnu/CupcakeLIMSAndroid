@@ -9,12 +9,13 @@ import info.proteo.cupcakelims.core.storage.SecureTokenStore
 import info.proteo.cupcakelims.data.db.CupcakeDatabaseProvider
 import info.proteo.cupcakelims.data.sync.OutboxOperationType
 import info.proteo.cupcakelims.data.sync.OutboxRepository
-import kotlinx.coroutines.flow.first
+import info.proteo.cupcakelims.protocol.data.PaginatedResponse
 import java.io.IOException
 import java.util.UUID
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlin.math.absoluteValue
+import kotlinx.coroutines.flow.first
 
 @Singleton
 class FavouriteMetadataOptionRepository @Inject constructor(
@@ -71,16 +72,20 @@ class FavouriteMetadataOptionRepository @Inject constructor(
             return Result.success(readCached(instanceId, columnName, userId, labGroupId, isGlobal))
         }
         val result = safeApiCall {
-            apiClientProvider.metadataApi(baseUrl)
-                .listFavouriteMetadataOptions(
-                    auth,
-                    name = columnName,
-                    userId = userId,
-                    labGroupId = labGroupId,
-                    isGlobal = if (isGlobal) true else null,
-                    limit = limit
-                )
-                .results
+            val api = apiClientProvider.metadataApi(baseUrl)
+            readAllFavouritePages(
+                first = {
+                    api.listFavouriteMetadataOptions(
+                        auth,
+                        name = columnName,
+                        userId = userId,
+                        labGroupId = labGroupId,
+                        isGlobal = if (isGlobal) true else null,
+                        limit = limit
+                    )
+                },
+                next = { url -> api.listFavouriteMetadataOptionsPage(url, auth) }
+            )
         }
         return result.fold(
             onSuccess = { dtos ->
@@ -357,3 +362,21 @@ class FavouriteMetadataOptionRepository @Inject constructor(
         }
     }
 }
+
+internal suspend fun readAllFavouritePages(
+    first: suspend () -> PaginatedResponse<FavouriteMetadataOptionDto>,
+    next: suspend (String) -> PaginatedResponse<FavouriteMetadataOptionDto>
+): List<FavouriteMetadataOptionDto> {
+    val results = mutableListOf<FavouriteMetadataOptionDto>()
+    var page = first()
+    val seenUrls = mutableSetOf<String>()
+    while (true) {
+        results += page.results
+        val nextUrl = page.next ?: break
+        if (page.results.isEmpty() || !seenUrls.add(nextUrl)) break
+        page = next(nextUrl)
+    }
+    return results
+}
+
+fun FavouriteMetadataOptionDto.valueWrittenWhenPicked(): String = value ?: displayValue ?: ""

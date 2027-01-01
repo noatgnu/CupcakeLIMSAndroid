@@ -1,6 +1,6 @@
 {
   "id": "bench-mode-commands",
-  "version": 1,
+  "version": 2,
   "language": "en",
   "title": "Bench Mode commands for stock and measurements",
   "summary": "Log structured measurements to Bench Values, reserve reagent stock, and record a protocol variation directly from the Bench Mode command bar.",

@@ -28,7 +28,7 @@ Java_info_proteo_cupcakelims_transcription_data_WhisperNative_freeContext(
 JNIEXPORT jint JNICALL
 Java_info_proteo_cupcakelims_transcription_data_WhisperNative_transcribe(
         JNIEnv *env, jobject, jlong contextPtr, jfloatArray samples, jstring language,
-        jint threads, jstring initialPrompt) {
+        jint threads, jstring initialPrompt, jboolean translate) {
     auto *context = reinterpret_cast<whisper_context *>(contextPtr);
     if (context == nullptr) {
         return -1;
@@ -43,7 +43,7 @@ Java_info_proteo_cupcakelims_transcription_data_WhisperNative_transcribe(
     params.print_progress = false;
     params.print_timestamps = false;
     params.print_special = false;
-    params.translate = false;
+    params.translate = translate == JNI_TRUE;
     params.single_segment = false;
     params.no_timestamps = false;
     params.n_threads = threads > 0 ? threads : 4;

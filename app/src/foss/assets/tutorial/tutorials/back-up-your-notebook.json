@@ -1,6 +1,6 @@
 {
   "id": "back-up-your-notebook",
-  "version": 1,
+  "version": 2,
   "language": "en",
   "title": "Back up your notebook",
   "summary": "Export an encrypted backup of your notebook and learn how restoring one works.",

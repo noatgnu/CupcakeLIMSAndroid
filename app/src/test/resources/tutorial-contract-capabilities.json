@@ -23,7 +23,7 @@
     },
     "translation.onDevice": {
       "kind": "static",
-      "description": "Build ships on-device text translation (Apple Translation or ML Kit Translation)."
+      "description": "Build ships on-device translation into English (Apple Translation, ML Kit Translation, or Whisper translate mode)."
     },
     "scanner.camera": {
       "kind": "static",

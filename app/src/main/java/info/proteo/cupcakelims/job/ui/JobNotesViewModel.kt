@@ -26,7 +26,7 @@ import info.proteo.cupcakelims.job.data.JobRepository
 import info.proteo.cupcakelims.session.data.SessionRepository
 import info.proteo.cupcakelims.transcription.data.DictationTermContext
 import info.proteo.cupcakelims.transcription.data.TranscriptionCoordinator
-import info.proteo.cupcakelims.transcription.data.Translator
+import info.proteo.cupcakelims.transcription.data.RecordingTranslation
 import info.proteo.cupcakelims.transcription.queue.TranscriptionJobEntity
 import info.proteo.cupcakelims.transcription.queue.TranscriptionJobRequest
 import info.proteo.cupcakelims.transcription.queue.TranscriptionQueue
@@ -53,11 +53,11 @@ class JobNotesViewModel @AssistedInject constructor(
     private val transcriptionCoordinator: TranscriptionCoordinator,
     private val transcriptionQueue: TranscriptionQueue,
     private val sessionRepository: SessionRepository,
-    private val translator: Translator
+    private val recordingTranslation: RecordingTranslation
 ) : ViewModel() {
 
     val translationAvailable: Boolean
-        get() = translator.isAvailable
+        get() = recordingTranslation.isAvailable
 
     @AssistedFactory
     interface Factory {
@@ -256,7 +256,7 @@ class JobNotesViewModel @AssistedInject constructor(
                         if (snapshot != null) {
                             transcriptionQueue.enqueue(
                                 instance, noteClientId, audioFile,
-                                TranscriptionJobRequest(snapshot, translateToEnglish && translator.isAvailable, clipDuration)
+                                TranscriptionJobRequest(snapshot, translateToEnglish && recordingTranslation.isAvailable, clipDuration)
                             )
                         }
                     }

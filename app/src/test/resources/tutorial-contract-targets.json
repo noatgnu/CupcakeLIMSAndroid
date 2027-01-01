@@ -81,7 +81,7 @@
         "transcription.whisperCpp": true,
         "transcription.androidOnDevice": true,
         "transcription.npu": false,
-        "translation.onDevice": false,
+        "translation.onDevice": true,
         "scanner.camera": true,
         "watch": false,
         "bench.wakeWord": false,

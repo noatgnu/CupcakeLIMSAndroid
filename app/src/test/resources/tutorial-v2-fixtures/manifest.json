@@ -161,8 +161,8 @@
       }
     },
     {
-      "id": "media-transcription-android-foss-static-variant-wins",
-      "description": "Android FOSS matches the first static variant before the runtime model variant.",
+      "id": "media-transcription-android-foss-no-model",
+      "description": "Android FOSS translates with Whisper, so with no model downloaded it resolves like Play and keeps the speech step.",
       "tutorialFile": "tutorials/media-transcription.json",
       "target": "android-foss",
       "runtimeCapabilities": {
@@ -181,7 +181,7 @@
           {
             "id": "transcription-overview",
             "title": "Offline transcription",
-            "body": "Cupcake transcribes audio notes on this device with {{transcription.engines}}. Translation is not included in this build.",
+            "body": "Cupcake can transcribe audio notes with {{transcription.engines}}. {{transcription.modelsHint}}",
             "anchor": null,
             "fallbackAnchor": "session.addTextNote",
             "completion": {

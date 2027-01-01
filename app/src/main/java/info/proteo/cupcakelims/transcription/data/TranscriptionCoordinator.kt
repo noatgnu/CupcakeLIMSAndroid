@@ -157,6 +157,15 @@ class TranscriptionCoordinator @Inject constructor(
         }
     }
 
+    suspend fun translateRecordingToEnglish(file: File, languageCode: String, clipDuration: Double): String? {
+        val result = runCatching { whisperEngine.translateToEnglish(file, languageCode) }.getOrNull() ?: return null
+        return if (result.segments.isNotEmpty()) {
+            WebVTTFormatter.format(result.segments)
+        } else {
+            WebVTTFormatter.formatSingleCue(result.text, clipDuration)
+        }
+    }
+
     suspend fun <T> withEnginesWarm(block: suspend () -> T): T = whisperEngine.withModelRetained(block)
 
     suspend fun supportsSelectedLanguageOnDevice(): Boolean {

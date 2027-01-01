@@ -1,6 +1,6 @@
 {
   "id": "accessible-bench",
-  "version": 1,
+  "version": 2,
   "language": "en",
   "title": "Accessible & interruption-safe Bench Mode",
   "summary": "Configure reading comfort and external controllers, track steps with checklists, switch to Focus Mode, and practice simulated hardware and safe confirmations.",
@@ -56,7 +56,7 @@
     {
       "id": "practice-simulated-hardware",
       "title": "Practice simulated controllers & confirmations",
-      "body": "Open the Bench menu and choose Simulate Controller to test external controller buttons and simulated photo capture without physical hardware. Resetting a timer, clearing a sketch, or deleting a note always asks for confirmation that you can answer with C / Escape or your controller.",
+      "body": "Open the Bench menu and choose Simulate Controller to test external controller buttons, keyboard shortcuts, and simulated photo capture without physical hardware. You can also control steps from a paired Wear OS watch. Resetting a timer, clearing a sketch, or deleting a note always asks for confirmation that you can answer with C, Escape, or your controller.",
       "completion": {
         "kind": "manual"
       }

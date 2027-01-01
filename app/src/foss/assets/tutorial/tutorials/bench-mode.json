@@ -1,6 +1,6 @@
 {
   "id": "bench-mode",
-  "version": 1,
+  "version": 2,
   "language": "en",
   "title": "Use hands-free Bench Mode",
   "summary": "Launch Bench Mode on a session, log a bench note by command, start a step timer, and explore sensors and wearables.",
@@ -30,7 +30,7 @@
     {
       "id": "log-bench-note",
       "title": "Log a note by command",
-      "body": "Type a command such as \"note Culture looks clear\" in the command box and run it. At the bench you can speak the same command with push-to-talk or wake word.",
+      "body": "Type a command such as \"note Culture looks clear\" in the command box and run it. At the bench you can speak the same command with push-to-talk.",
       "anchor": "bench.commandField",
       "completion": {
         "kind": "recordCount",
@@ -69,8 +69,18 @@
     },
     {
       "id": "bench-sensors-and-wearables",
-      "title": "Sensors, OCR, and wearables",
-      "body": "From Bench Mode you can connect BLE lab sensors (scans are simulated in the tutorial), capture instrument readouts with OCR, scan reagent barcodes continuously, and sync the active step to an Apple Watch or Wear OS companion.",
+      "title": "Sensors, OCR, and scanning",
+      "body": "From Bench Mode you can connect BLE lab sensors (scans are simulated in the tutorial), capture instrument readouts with OCR, and scan reagent barcodes continuously.",
+      "variants": [
+        {
+          "when": {
+            "not": "device.ocrModelDownloaded"
+          },
+          "id": "no-watch-ocr-download",
+          "title": "Sensors, OCR, and scanning",
+          "body": "From Bench Mode you can connect BLE lab sensors (scans are simulated in the tutorial), scan reagent barcodes continuously, and download an offline OCR model in Settings to capture instrument readouts."
+        }
+      ],
       "completion": {
         "kind": "manual"
       }

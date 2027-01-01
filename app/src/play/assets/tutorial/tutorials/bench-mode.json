@@ -1,6 +1,6 @@
 {
   "id": "bench-mode",
-  "version": 1,
+  "version": 2,
   "language": "en",
   "title": "Use hands-free Bench Mode",
   "summary": "Launch Bench Mode on a session, log a bench note by command, start a step timer, and explore sensors and wearables.",
@@ -70,7 +70,7 @@
     {
       "id": "bench-sensors-and-wearables",
       "title": "Sensors, OCR, and wearables",
-      "body": "From Bench Mode you can connect BLE lab sensors (scans are simulated in the tutorial), capture instrument readouts with OCR, scan reagent barcodes continuously, and sync the active step to an Apple Watch or Wear OS companion.",
+      "body": "From Bench Mode you can connect BLE lab sensors (scans are simulated in the tutorial), capture instrument readouts with OCR, scan reagent barcodes continuously, and sync the active step to a Wear OS watch companion.",
       "completion": {
         "kind": "manual"
       }

@@ -1,6 +1,6 @@
 {
   "id": "rich-media-notes",
-  "version": 1,
+  "version": 2,
   "language": "en",
   "title": "Sketches and media notes",
   "summary": "Review bundled photo and audio transcripts, draw and save a Sketch annotation, log step observations, and learn about offline transcription.",
@@ -69,7 +69,16 @@
     {
       "id": "media-transcription-overview",
       "title": "Audio, video, and offline transcription",
-      "body": "Cupcake also lets you record audio and video notes directly on any step. With an on-device Whisper model downloaded in Settings, recordings are transcribed (and optionally translated) locally without sending audio to the cloud.",
+      "body": "Record audio and video notes on any step. Cupcake can transcribe and translate them on this device with {{transcription.engines}}, without sending audio to the cloud.",
+      "variants": [
+        {
+          "when": {
+            "not": "device.whisperModelDownloaded"
+          },
+          "id": "no-whisper-model",
+          "body": "Record audio and video notes on any step. Cupcake can transcribe and translate them on this device with {{transcription.engines}}, without sending audio to the cloud. {{transcription.modelsHint}}"
+        }
+      ],
       "completion": {
         "kind": "manual"
       }

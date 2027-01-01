@@ -1,7 +1,7 @@
 package info.proteo.cupcakelims.metadata.ui
 
-import info.proteo.cupcakelims.ui.restored.isEditableInContext
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -9,12 +9,18 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.FindReplace
+import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -22,12 +28,6 @@ import androidx.compose.material3.RadioButton
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Delete
-import androidx.compose.material.icons.outlined.FindReplace
-import androidx.compose.material.icons.outlined.MoreVert
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -36,27 +36,28 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.foundation.layout.Box
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
-import info.proteo.cupcakelims.metadata.data.METADATA_COLUMN_TYPE_OPTIONS
-import info.proteo.cupcakelims.metadata.data.MetadataColumnDto
+import androidx.hilt.navigation.compose.hiltViewModel
 import info.proteo.cupcakelims.metadata.data.COLUMN_TEMPLATE_MIN_QUERY_LENGTH
 import info.proteo.cupcakelims.metadata.data.FavouriteMetadataOptionDto
 import info.proteo.cupcakelims.metadata.data.FavouriteScope
 import info.proteo.cupcakelims.metadata.data.GroupedColumnTemplateDto
+import info.proteo.cupcakelims.metadata.data.METADATA_COLUMN_TYPE_OPTIONS
+import info.proteo.cupcakelims.metadata.data.MetadataColumnDto
 import info.proteo.cupcakelims.metadata.data.MetadataColumnTemplateDto
 import info.proteo.cupcakelims.metadata.data.MetadataValueSuggestion
 import info.proteo.cupcakelims.metadata.data.StaffOnlyFilter
 import info.proteo.cupcakelims.metadata.data.canEditMetadataColumn
 import info.proteo.cupcakelims.metadata.data.filterByStaffOnly
 import info.proteo.cupcakelims.metadata.data.groupSubtitle
+import info.proteo.cupcakelims.metadata.data.valueWrittenWhenPicked
 import info.proteo.cupcakelims.ontology.data.OntologyMatchType
-import androidx.hilt.navigation.compose.hiltViewModel
+import info.proteo.cupcakelims.ui.restored.isEditableInContext
 
 enum class AddFieldMode { MANUAL, TEMPLATE }
 
@@ -583,7 +584,7 @@ private fun FavouritesSection(
         } else {
             Column(modifier = Modifier.heightIn(max = 160.dp).verticalScroll(rememberScrollState())) {
                 filtered.forEach { favourite ->
-                    FavouriteRow(favourite, onClick = { onSelectFavourite(favourite.displayValue ?: favourite.value ?: "") })
+                    FavouriteRow(favourite, onClick = { onSelectFavourite(favourite.valueWrittenWhenPicked()) })
                 }
             }
         }

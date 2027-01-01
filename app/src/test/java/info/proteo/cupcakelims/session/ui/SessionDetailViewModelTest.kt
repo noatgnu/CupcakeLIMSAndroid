@@ -16,6 +16,7 @@ import info.proteo.cupcakelims.session.data.SessionRepository
 import info.proteo.cupcakelims.session.data.StepAnnotationEntity
 import info.proteo.cupcakelims.storage.data.ReagentRepository
 import info.proteo.cupcakelims.transcription.data.TranscriptionCoordinator
+import info.proteo.cupcakelims.transcription.data.RecordingTranslation
 import info.proteo.cupcakelims.transcription.data.Translator
 import info.proteo.cupcakelims.core.storage.AppearanceStore
 import info.proteo.cupcakelims.core.storage.TranscriptionStore
@@ -100,6 +101,7 @@ class SessionDetailViewModelTest {
             transcriptionCoordinator = mockk<TranscriptionCoordinator>(relaxed = true),
             notificationSocket = notificationSocket,
             onDeviceTranslator = mockk<Translator>(relaxed = true),
+            recordingTranslation = mockk<RecordingTranslation>(relaxed = true),
             transcriptionStore = mockk<TranscriptionStore>(relaxed = true),
             databaseProvider = mockk<CupcakeDatabaseProvider>(relaxed = true),
             wearBenchSyncManager = mockk<info.proteo.cupcakelims.wear.WatchSync>(relaxed = true) {

@@ -29,7 +29,8 @@ object WhisperNative {
         samples: FloatArray,
         language: String,
         threads: Int,
-        initialPrompt: String?
+        initialPrompt: String?,
+        translate: Boolean
     ): Int
 
     external fun segmentCount(contextPtr: Long): Int

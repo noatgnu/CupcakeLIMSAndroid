@@ -41,6 +41,13 @@ class TranscriptionQueueWorker @AssistedInject constructor(
             translate = { text, language ->
                 if (translator.isAvailable) translator.translateToEnglish(text, language).getOrNull() else null
             },
+            translateRecording = { job, language ->
+                if (translator.isAvailable) {
+                    null
+                } else {
+                    coordinator.translateRecordingToEnglish(queue.audioFile(instanceId, job), language, job.clipDurationSeconds)
+                }
+            },
             applyTranscript = { clientId, transcript, language, translation ->
                 if (jobNotesRepository.contains(instanceId, clientId)) {
                     jobNotesRepository.updateTranscription(instanceId, clientId, transcript, language, translation).isSuccess
@@ -126,6 +133,7 @@ class TranscriptionQueueProcessor(
     private val queue: TranscriptionQueueStore,
     private val transcribe: suspend (TranscriptionJobEntity) -> TranscriptionOutcome,
     private val translate: suspend (String, String) -> String?,
+    private val translateRecording: suspend (TranscriptionJobEntity, String) -> String? = { _, _ -> null },
     private val applyTranscript: suspend (String, String, String, String?) -> Boolean,
     private val requestServerTranscription: suspend (String) -> Unit,
     private val onProgress: suspend (Int) -> Unit = {}
@@ -169,6 +177,7 @@ class TranscriptionQueueProcessor(
                 val translation = if (job.translateToEnglish && !outcome.languageCode.startsWith("en")) {
                     translate(outcome.plainText, outcome.languageCode)
                         ?.let { WebVTTFormatter.formatSingleCue(it, job.clipDurationSeconds) }
+                        ?: translateRecording(job, outcome.languageCode)
                 } else {
                     null
                 }

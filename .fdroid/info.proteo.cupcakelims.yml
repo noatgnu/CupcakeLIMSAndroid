@@ -31,6 +31,8 @@ Builds:
       - app/src/main/cpp/whisper.cpp/examples
       - app/src/main/cpp/whisper.cpp/models
       - cupcake-portable-format/package.json
+      - cupcake-tutorials/cupcake-portable-format/package.json
+      - cupcake-tutorials/package.json
     ndk: 28.2.13676358
 
 AutoUpdateMode: Version

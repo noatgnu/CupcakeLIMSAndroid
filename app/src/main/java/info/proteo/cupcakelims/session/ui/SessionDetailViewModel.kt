@@ -48,6 +48,7 @@ import info.proteo.cupcakelims.transcription.data.DictationTermContext
 import info.proteo.cupcakelims.transcription.data.ProtocolTranscriptionContext
 import info.proteo.cupcakelims.transcription.data.SERVER_FALLBACK_MESSAGE
 import info.proteo.cupcakelims.transcription.data.TranscriptionCoordinator
+import info.proteo.cupcakelims.transcription.data.RecordingTranslation
 import info.proteo.cupcakelims.transcription.data.Translator
 import info.proteo.cupcakelims.transcription.queue.TranscriptionJobEntity
 import info.proteo.cupcakelims.transcription.queue.TranscriptionJobRequest
@@ -84,6 +85,7 @@ class SessionDetailViewModel @AssistedInject constructor(
     private val transcriptionCoordinator: TranscriptionCoordinator,
     private val notificationSocket: NotificationSocket,
     private val onDeviceTranslator: Translator,
+    private val recordingTranslation: RecordingTranslation,
     private val transcriptionStore: TranscriptionStore,
     private val databaseProvider: CupcakeDatabaseProvider,
     private val wearBenchSyncManager: WatchSync,
@@ -133,7 +135,7 @@ class SessionDetailViewModel @AssistedInject constructor(
         get() = wearBenchSyncManager.isAvailable
 
     val translationAvailable: Boolean
-        get() = onDeviceTranslator.isAvailable
+        get() = recordingTranslation.isAvailable
 
     val isPinnedToWear: StateFlow<Boolean> = wearBenchSyncManager.pinnedSessionIds
         .map { clientId in it }
@@ -812,7 +814,7 @@ class SessionDetailViewModel @AssistedInject constructor(
                         if (snapshot != null) {
                             transcriptionQueue.enqueue(
                                 instanceId, annotationClientId, audioFile,
-                                TranscriptionJobRequest(snapshot, translateToEnglish && onDeviceTranslator.isAvailable, clipDuration)
+                                TranscriptionJobRequest(snapshot, translateToEnglish && recordingTranslation.isAvailable, clipDuration)
                             )
                         }
                     }

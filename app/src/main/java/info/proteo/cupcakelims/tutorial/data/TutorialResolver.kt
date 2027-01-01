@@ -67,7 +67,7 @@ data class TutorialTargetsContract(
                         "transcription.whisperCpp" to true,
                         "transcription.androidOnDevice" to true,
                         "transcription.npu" to false,
-                        "translation.onDevice" to false,
+                        "translation.onDevice" to true,
                         "scanner.camera" to true,
                         "watch" to false,
                         "bench.wakeWord" to false,

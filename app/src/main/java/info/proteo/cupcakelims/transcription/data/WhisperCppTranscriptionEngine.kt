@@ -59,10 +59,29 @@ class WhisperCppTranscriptionEngine @Inject constructor(
         file: File,
         languageCode: String,
         vocabulary: List<String>
-    ): TranscriptionResult = withContext(Dispatchers.Default) {
-        if (!WhisperNative.ensureLoaded()) throw TranscriptionError.RecognizerUnavailable
+    ): TranscriptionResult {
         val variant = modelStore.firstDownloadedFor(languageCode)
             ?: throw TranscriptionError.LanguageUnavailable
+        return run(file, languageCode, variant, TranscriptionHints.whisperPrompt(vocabulary, MAX_PROMPT_CHARACTERS), translate = false)
+    }
+
+    fun canTranslateToEnglish(languageCode: String): Boolean =
+        WhisperTranslation.canTranslate(languageCode, modelStore.downloadedVariants())
+
+    suspend fun translateToEnglish(file: File, languageCode: String): TranscriptionResult? {
+        if (!canTranslateToEnglish(languageCode)) return null
+        val variant = modelStore.downloadedVariants().firstOrNull { it.multilingual } ?: return null
+        return run(file, languageCode, variant, prompt = null, translate = true)
+    }
+
+    private suspend fun run(
+        file: File,
+        languageCode: String,
+        variant: WhisperModelVariant,
+        prompt: String?,
+        translate: Boolean
+    ): TranscriptionResult = withContext(Dispatchers.Default) {
+        if (!WhisperNative.ensureLoaded()) throw TranscriptionError.RecognizerUnavailable
         val modelFile = modelStore.fileFor(variant)
         if (!modelFile.exists()) throw TranscriptionError.RecognizerUnavailable
 
@@ -74,19 +93,20 @@ class WhisperCppTranscriptionEngine @Inject constructor(
             val contextPtr = contextFor(modelFile.absolutePath)
             try {
                 val whisperLanguage = languageCode.substringBefore('-').lowercase()
-                val prompt = TranscriptionHints.whisperPrompt(vocabulary, MAX_PROMPT_CHARACTERS)
                 val status = WhisperNative.transcribe(
                     contextPtr,
                     samples,
                     if (variant.multilingual) whisperLanguage else "en",
                     Runtime.getRuntime().availableProcessors().coerceIn(2, 8),
-                    prompt
+                    prompt,
+                    translate
                 )
                 if (status != 0) throw TranscriptionError.Failed("Whisper failed to process the recording.")
 
+                val outputLanguage = if (translate) "en" else languageCode
                 val count = WhisperNative.segmentCount(contextPtr)
                 val segments = (0 until count).mapNotNull { index ->
-                    val text = ChineseScript.simplified(WhisperNative.segmentText(contextPtr, index).trim(), languageCode)
+                    val text = ChineseScript.simplified(WhisperNative.segmentText(contextPtr, index).trim(), outputLanguage)
                     if (text.isEmpty()) return@mapNotNull null
                     val startMs = WhisperNative.segmentStartMs(contextPtr, index)
                     val endMs = WhisperNative.segmentEndMs(contextPtr, index)
@@ -101,7 +121,7 @@ class WhisperCppTranscriptionEngine @Inject constructor(
 
                 TranscriptionResult(
                     text = text,
-                    languageCode = languageCode,
+                    languageCode = outputLanguage,
                     isOnDevice = true,
                     segments = segments
                 )
@@ -146,4 +166,9 @@ class WhisperCppTranscriptionEngine @Inject constructor(
         const val TARGET_SAMPLE_RATE = 16_000
         const val MAX_PROMPT_CHARACTERS = 560
     }
+}
+
+object WhisperTranslation {
+    fun canTranslate(languageCode: String, downloaded: List<WhisperModelVariant>): Boolean =
+        !languageCode.substringBefore('-').equals("en", ignoreCase = true) && downloaded.any { it.multilingual }
 }

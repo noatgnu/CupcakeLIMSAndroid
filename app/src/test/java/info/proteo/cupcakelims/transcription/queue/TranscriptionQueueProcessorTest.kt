@@ -108,6 +108,45 @@ class TranscriptionQueueProcessorTest {
     }
 
     @Test
+    fun withoutATextTranslatorTheRecordingIsTranslatedByASecondWhisperPass() = runTest {
+        val store = FakeStore(listOf(job("fr", 1, translate = true), job("en", 2, language = "en-US", translate = true), job("plain", 3)))
+        val recordingPasses = mutableListOf<String>()
+        val applied = mutableListOf<Applied>()
+        TranscriptionQueueProcessor(
+            queue = store,
+            transcribe = { if (it.languageCode.startsWith("en")) onDevice("hello", "en-US") else onDevice("bonjour") },
+            translate = { _, _ -> null },
+            translateRecording = { job, language -> recordingPasses += "${job.annotationClientId}:$language"; "WEBVTT\n\n00:00.000 --> 00:08.000\nhello" },
+            applyTranscript = { id, transcript, language, translation -> applied += Applied(id, transcript, language, translation); true },
+            requestServerTranscription = { error("not expected") }
+        ).drain(null)
+
+        assertEquals(listOf("fr:fr-FR"), recordingPasses)
+        val french = applied.first { it.clientId == "fr" }
+        assertTrue(french.transcript.contains("bonjour"))
+        assertTrue(french.translation!!.contains("hello"))
+        assertNull(applied.first { it.clientId == "plain" }.translation)
+    }
+
+    @Test
+    fun aTextTranslationSkipsTheSecondWhisperPass() = runTest {
+        val store = FakeStore(listOf(job("fr", 1, translate = true)))
+        var recordingPasses = 0
+        val applied = mutableListOf<Applied>()
+        TranscriptionQueueProcessor(
+            queue = store,
+            transcribe = { onDevice("bonjour") },
+            translate = { _, _ -> "hello" },
+            translateRecording = { _, _ -> recordingPasses += 1; null },
+            applyTranscript = { id, transcript, language, translation -> applied += Applied(id, transcript, language, translation); true },
+            requestServerTranscription = { error("not expected") }
+        ).drain(null)
+
+        assertEquals(0, recordingPasses)
+        assertTrue(applied.single().translation!!.contains("hello"))
+    }
+
+    @Test
     fun translatesOnlyWhenRequestedAndTheSpeechIsNotEnglish() = runTest {
         val store = FakeStore(listOf(job("fr", 1, translate = true), job("en", 2, language = "en-US", translate = true), job("plain", 3)))
         val translated = mutableListOf<String>()

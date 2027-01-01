@@ -1,6 +1,6 @@
 {
   "id": "scan-a-reagent",
-  "version": 1,
+  "version": 2,
   "language": "en",
   "title": "Scan a reagent",
   "summary": "Find a stored reagent by scanning its barcode, and link a new label to a reagent that has none.",
@@ -54,6 +54,15 @@
       "id": "scan-stand",
       "title": "Scanning many bottles",
       "body": "For stocktakes, Continuous Scan Stand in the same menu keeps the camera open, so you can scan bottle after bottle. A label that matches no reagent can be added as a new reagent or bound to an existing one.",
+      "variants": [
+        {
+          "when": {
+            "not": "device.camera"
+          },
+          "id": "no-camera-attached",
+          "body": "On devices with a camera, Continuous Scan Stand keeps the camera open so you can scan bottle after bottle. Without a camera attached, you can still search by barcode or connect an external camera or USB barcode scanner."
+        }
+      ],
       "completion": {
         "kind": "manual"
       }
