@@ -27,13 +27,15 @@ import info.proteo.cupcakelims.metadata.data.MetadataCellRange
 import info.proteo.cupcakelims.metadata.data.MetadataColumnPatch
 import info.proteo.cupcakelims.metadata.data.MetadataEditableColumn
 import info.proteo.cupcakelims.metadata.data.MetadataEditorPreferences
-import info.proteo.cupcakelims.metadata.data.SdrfAnnotationTool
 import info.proteo.cupcakelims.metadata.data.MetadataEditorWideLayout
 import info.proteo.cupcakelims.metadata.data.MetadataFillSeriesConfig
 import info.proteo.cupcakelims.metadata.data.MetadataSampleCellChange
 import info.proteo.cupcakelims.metadata.data.MetadataSpreadsheetEngine
 import info.proteo.cupcakelims.metadata.data.MetadataSpreadsheetSession
 import info.proteo.cupcakelims.metadata.data.MetadataSpreadsheetSessionState
+import info.proteo.cupcakelims.metadata.data.OfflineOntologyTermCheck
+import info.proteo.cupcakelims.metadata.data.OntologyCandidate
+import info.proteo.cupcakelims.metadata.data.SdrfAnnotationTool
 import info.proteo.cupcakelims.ontology.data.OfflineOntologySearch
 import info.proteo.cupcakelims.ontology.data.OntologyBundleStore
 import info.proteo.cupcakelims.ontology.data.OntologyMatchType
@@ -434,33 +436,11 @@ class LocalSdrfEditorViewModel @AssistedInject constructor(
             .values.flatten().take(12)
     }
 
-    private suspend fun lookupOfflineCandidates(candidates: List<OntologyCandidate>): Map<String, Boolean> {
-        val resolved = linkedMapOf<String, Boolean>()
-        val searchLimit = 50
-        for (candidate in candidates) {
-            val perName = candidate.keys.map { name ->
-                SdrfOntologyMapping.queries(name, candidate.columnName).filter { offlineOntologySearch.isImported(it.typeKey) }
-            }
-            val active = perName.flatten()
-            if (active.isEmpty()) continue
-            val everyNameSearchable = perName.all { it.isNotEmpty() }
-            val buckets = offlineOntologySearch.search(candidate.value, active, OntologyMatchType.STARTS_WITH, limitPerQuery = searchLimit)
-            val searchedAll = everyNameSearchable && active.all { (buckets[it]?.size ?: 0) < searchLimit }
-            val matched = buckets.values.flatten().any { term ->
-                term.title.equals(candidate.value, ignoreCase = true) || term.accession.equals(candidate.value, ignoreCase = true)
-            }
-            val key = ontologyCacheKey(candidate.value, candidate.keys)
-            if (matched) {
-                resolved[key] = true
-            } else if (searchedAll && key !in resolved) {
-                resolved[key] = false
-            }
-        }
-        return resolved
-    }
+    private suspend fun lookupOfflineCandidates(candidates: List<OntologyCandidate>): Map<String, Boolean> =
+        OfflineOntologyTermCheck(offlineOntologySearch).lookup(candidates)
 
     private fun ontologyCacheKey(value: String, keys: List<String>): String =
-        "${keys.joinToString("|")}::${value.trim().lowercase()}"
+        OfflineOntologyTermCheck.cacheKey(value, keys)
 
     private fun surfaceError() {
         val msg = sessionState.errorMessage
@@ -471,4 +451,3 @@ class LocalSdrfEditorViewModel @AssistedInject constructor(
     }
 }
 
-data class OntologyCandidate(val value: String, val keys: List<String>, val columnName: String)

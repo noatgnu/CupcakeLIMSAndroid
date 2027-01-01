@@ -1,7 +1,9 @@
 package info.proteo.cupcakelims.tutorial.data
 
 import android.content.Context
+import info.proteo.cupcakelims.BuildConfig
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
@@ -25,6 +27,19 @@ sealed class TutorialPredicate {
     data class NotNull(val expectedNonNull: Boolean) : TutorialPredicate()
 }
 
+sealed class TutorialCondition {
+    data class Leaf(val value: String) : TutorialCondition()
+    data class All(val children: List<TutorialCondition>) : TutorialCondition()
+    data class AnyOf(val children: List<TutorialCondition>) : TutorialCondition()
+    data class Not(val inner: TutorialCondition) : TutorialCondition()
+}
+
+sealed class TutorialOptionalOverride<out T> {
+    data object Absent : TutorialOptionalOverride<Nothing>()
+    data object Clear : TutorialOptionalOverride<Nothing>()
+    data class Set<T>(val value: T) : TutorialOptionalOverride<T>()
+}
+
 sealed class TutorialCompletion {
     data class ScreenVisible(val screen: String) : TutorialCompletion()
     data class RecordExists(
@@ -45,6 +60,16 @@ sealed class TutorialCompletion {
     data object Manual : TutorialCompletion()
 }
 
+data class TutorialStepVariant(
+    val id: String? = null,
+    val whenCondition: TutorialCondition,
+    val title: String? = null,
+    val body: String? = null,
+    val anchor: TutorialOptionalOverride<String> = TutorialOptionalOverride.Absent,
+    val fallbackAnchor: TutorialOptionalOverride<String> = TutorialOptionalOverride.Absent,
+    val completion: TutorialCompletion? = null
+)
+
 data class TutorialStep(
     val id: String,
     val title: String,
@@ -52,10 +77,16 @@ data class TutorialStep(
     val anchor: String?,
     val anchorOverrides: Map<String, String> = emptyMap(),
     val bodyOverrides: Map<String, String> = emptyMap(),
-    val completion: TutorialCompletion
+    val completion: TutorialCompletion,
+    val fallbackAnchor: String? = null,
+    val whenCondition: TutorialCondition? = null,
+    val variants: List<TutorialStepVariant> = emptyList()
 ) {
     val resolvedAnchor: String?
         get() = anchorOverrides["android"] ?: anchor
+
+    val resolvedFallbackAnchor: String?
+        get() = fallbackAnchor
 
     val resolvedBody: String
         get() = bodyOverrides["android"] ?: body
@@ -68,7 +99,9 @@ data class TutorialDefinition(
     val summary: String,
     val estimatedMinutes: Int,
     val steps: List<TutorialStep>,
-    val topic: String? = null
+    val topic: String? = null,
+    val language: String = "en",
+    val requires: TutorialCondition? = null
 ) {
     fun matchesSearch(query: String): Boolean {
         val terms = query.split(Regex("\\s+")).filter { it.isNotEmpty() }
@@ -97,17 +130,41 @@ data class TutorialTopicGroup(val topic: String, val tutorials: List<TutorialDef
 }
 
 object TutorialCatalog {
-    data class Index(val tutorials: List<String>, val seedVersion: Int, val seedSHA256: String)
+    val currentTargetId: String
+        get() = if (BuildConfig.FLAVOR == "foss") "android-foss" else "android-play"
+
+    data class Index(
+        val version: Int = 1,
+        val target: String? = null,
+        val language: String = "en",
+        val languages: List<String> = listOf("en"),
+        val tutorials: List<String>,
+        val seedVersion: Int,
+        val seedSHA256: String,
+        val tokenFallbacks: Map<String, String> = emptyMap()
+    )
 
     fun decodeIndex(jsonText: String): Index {
         val root = Json.parseToJsonElement(jsonText).jsonObject
-        if (root.requiredInt("version") != 1) {
-            throw TutorialDecodeException("Unsupported tutorial catalog version")
+        val version = root.requiredInt("version")
+        if (version != 1 && version != 2) {
+            throw TutorialDecodeException("Unsupported tutorial catalog version: $version")
         }
+        val target = root["target"]?.jsonPrimitive?.takeIf { it.isString }?.content
+        val language = root["language"]?.jsonPrimitive?.takeIf { it.isString }?.content ?: "en"
+        val languages = root["languages"]?.jsonArray?.map { it.jsonPrimitive.content } ?: listOf(language)
+        val tokenFallbacks = root["tokenFallbacks"]?.jsonObject?.mapValues { (_, v) ->
+            v.jsonPrimitive.content
+        } ?: emptyMap()
         return Index(
+            version = version,
+            target = target,
+            language = language,
+            languages = languages,
             tutorials = root.getValue("tutorials").jsonArray.map { it.jsonPrimitive.content },
             seedVersion = root.requiredInt("seedVersion"),
-            seedSHA256 = root.requiredString("seedSHA256")
+            seedSHA256 = root.requiredString("seedSHA256"),
+            tokenFallbacks = tokenFallbacks
         )
     }
 
@@ -124,9 +181,11 @@ object TutorialCatalog {
         }
         val id = root.requiredString("id")
         val version = root.requiredInt("version")
+        val language = root["language"]?.jsonPrimitive?.takeIf { it.isString }?.content ?: "en"
         val title = root.requiredString("title")
         val summary = root.requiredString("summary")
         val estimatedMinutes = root.requiredInt("estimatedMinutes")
+        val requires = root["requires"]?.let { parseCondition(it) }
         val stepsArray = root["steps"]?.jsonArray
             ?: throw TutorialDecodeException("Missing required field: steps")
         val steps = stepsArray.map { element -> parseStep(element.jsonObject) }
@@ -137,7 +196,9 @@ object TutorialCatalog {
             summary = summary,
             estimatedMinutes = estimatedMinutes,
             steps = steps,
-            topic = root["topic"]?.jsonPrimitive?.takeIf { it.isString }?.content
+            topic = root["topic"]?.jsonPrimitive?.takeIf { it.isString }?.content,
+            language = language,
+            requires = requires
         )
     }
 
@@ -147,11 +208,77 @@ object TutorialCatalog {
         decode(jsonText)
     }
 
+    fun parseCondition(element: kotlinx.serialization.json.JsonElement): TutorialCondition {
+        if (element is JsonPrimitive && element.isString) {
+            val value = element.content
+            if (value.isEmpty()) {
+                throw TutorialDecodeException("Condition leaf must be non-empty")
+            }
+            return TutorialCondition.Leaf(value)
+        }
+        if (element !is JsonObject || element.keys.size != 1) {
+            throw TutorialDecodeException("Condition object must have exactly one operator")
+        }
+        val key = element.keys.first()
+        return when (key) {
+            "all" -> {
+                val items = element.getValue("all").jsonArray.map { parseCondition(it) }
+                if (items.isEmpty()) {
+                    throw TutorialDecodeException("Condition operator all must be non-empty")
+                }
+                TutorialCondition.All(items)
+            }
+            "any" -> {
+                val items = element.getValue("any").jsonArray.map { parseCondition(it) }
+                if (items.isEmpty()) {
+                    throw TutorialDecodeException("Condition operator any must be non-empty")
+                }
+                TutorialCondition.AnyOf(items)
+            }
+            "not" -> TutorialCondition.Not(parseCondition(element.getValue("not")))
+            else -> throw TutorialDecodeException("Unknown condition operator: $key")
+        }
+    }
+
+    private fun parseOptionalStringOverride(obj: JsonObject, key: String): TutorialOptionalOverride<String> {
+        if (!obj.containsKey(key)) return TutorialOptionalOverride.Absent
+        val element = obj.getValue(key)
+        if (element is JsonNull) return TutorialOptionalOverride.Clear
+        val primitive = element.jsonPrimitive
+        if (!primitive.isString) {
+            throw TutorialDecodeException("Override $key must be a string or null")
+        }
+        return TutorialOptionalOverride.Set(primitive.content)
+    }
+
+    private fun parseVariant(obj: JsonObject): TutorialStepVariant {
+        val whenElement = obj["when"]
+            ?: throw TutorialDecodeException("Variant is missing required field: when")
+        val id = obj["id"]?.jsonPrimitive?.takeIf { it.isString }?.content
+        val title = obj["title"]?.jsonPrimitive?.takeIf { it.isString }?.content
+        val body = obj["body"]?.jsonPrimitive?.takeIf { it.isString }?.content
+        val anchor = parseOptionalStringOverride(obj, "anchor")
+        val fallbackAnchor = parseOptionalStringOverride(obj, "fallbackAnchor")
+        val completion = obj["completion"]?.jsonObject?.let { parseCompletion(it) }
+        return TutorialStepVariant(
+            id = id,
+            whenCondition = parseCondition(whenElement),
+            title = title,
+            body = body,
+            anchor = anchor,
+            fallbackAnchor = fallbackAnchor,
+            completion = completion
+        )
+    }
+
     private fun parseStep(obj: JsonObject): TutorialStep {
         val id = obj.requiredString("id")
         val title = obj.requiredString("title")
         val body = obj.requiredString("body")
-        val anchor = obj["anchor"]?.jsonPrimitive?.takeIf { it.isString }?.content
+        val anchor = obj["anchor"]?.takeIf { it !is JsonNull }?.jsonPrimitive?.takeIf { it.isString }?.content
+        val fallbackAnchor = obj["fallbackAnchor"]?.takeIf { it !is JsonNull }?.jsonPrimitive?.takeIf { it.isString }?.content
+        val whenCondition = obj["when"]?.let { parseCondition(it) }
+        val variants = obj["variants"]?.jsonArray?.map { parseVariant(it.jsonObject) } ?: emptyList()
         val overrides = obj["anchorOverrides"]?.jsonObject?.mapValues { (_, value) ->
             value.jsonPrimitive.content
         } ?: emptyMap()
@@ -167,11 +294,14 @@ object TutorialCatalog {
             anchor = anchor,
             anchorOverrides = overrides,
             bodyOverrides = bodyOverrides,
-            completion = parseCompletion(completionObj)
+            completion = parseCompletion(completionObj),
+            fallbackAnchor = fallbackAnchor,
+            whenCondition = whenCondition,
+            variants = variants
         )
     }
 
-    private fun parseCompletion(obj: JsonObject): TutorialCompletion {
+    fun parseCompletion(obj: JsonObject): TutorialCompletion {
         val kind = obj.requiredString("kind")
         return when (kind) {
             "screenVisible" -> {

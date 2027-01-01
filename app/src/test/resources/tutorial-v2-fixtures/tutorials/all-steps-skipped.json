@@ -1,0 +1,33 @@
+{
+  "id": "all-steps-skipped",
+  "version": 2,
+  "title": "Optional hardware steps",
+  "summary": "Hidden whenever every step is skipped at runtime.",
+  "topic": "bench-mode",
+  "estimatedMinutes": 1,
+  "steps": [
+    {
+      "id": "camera-step",
+      "title": "Use camera",
+      "body": "Point the camera at the label.",
+      "when": "device.camera",
+      "completion": {
+        "kind": "manual"
+      }
+    },
+    {
+      "id": "watch-only",
+      "title": "Use watch",
+      "body": "Tap next on your watch.",
+      "when": {
+        "all": [
+          "watch",
+          "device.watchPaired"
+        ]
+      },
+      "completion": {
+        "kind": "manual"
+      }
+    }
+  ]
+}

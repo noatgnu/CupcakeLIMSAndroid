@@ -137,7 +137,7 @@ class ScanStandAndQRTests {
             serverBaseUrl = "https://lab.example.org/api/v1/",
             mode = CupcakeQRLabelEncodingMode.WEB_SHARE_URL
         )
-        assertEquals("https://lab.example.org/storage/12?reagentId=77", reagentWeb.payload)
+        assertEquals("https://lab.example.org/#/storage/12?reagentId=77", reagentWeb.payload)
         assertEquals(
             CupcakeScanPayload.StoredReagent(77L, 12L),
             CupcakeScanPayloadParser.parse(reagentWeb.payload)

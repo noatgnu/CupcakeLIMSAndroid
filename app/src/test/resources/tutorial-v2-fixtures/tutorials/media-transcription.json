@@ -1,0 +1,60 @@
+{
+  "id": "media-transcription",
+  "version": 2,
+  "title": "Audio notes and {{transcription.engines}}",
+  "summary": "Transcribe recordings offline on this device.",
+  "topic": "running-sessions",
+  "estimatedMinutes": 3,
+  "requires": "feature.transcription",
+  "steps": [
+    {
+      "id": "transcription-overview",
+      "title": "Offline transcription",
+      "body": "Cupcake transcribes audio notes on this device with {{transcription.engines}}.",
+      "fallbackAnchor": "session.addTextNote",
+      "variants": [
+        {
+          "id": "foss-no-translation",
+          "when": {
+            "all": [
+              "transcription.whisperCpp",
+              {
+                "not": "translation.onDevice"
+              }
+            ]
+          },
+          "body": "Cupcake transcribes audio notes on this device with {{transcription.engines}}. Translation is not included in this build."
+        },
+        {
+          "id": "no-whisper-model",
+          "when": {
+            "not": "device.whisperModelDownloaded"
+          },
+          "body": "Cupcake can transcribe audio notes with {{transcription.engines}}. {{transcription.modelsHint}}"
+        }
+      ],
+      "completion": {
+        "kind": "manual"
+      }
+    },
+    {
+      "id": "speech-recognizer-note",
+      "title": "Built-in speech recognizer",
+      "body": "Your device's built-in speech recognizer is ready for offline dictation.",
+      "when": {
+        "all": [
+          {
+            "any": [
+              "transcription.appleSpeech",
+              "transcription.androidOnDevice"
+            ]
+          },
+          "device.speechRecognizer"
+        ]
+      },
+      "completion": {
+        "kind": "manual"
+      }
+    }
+  ]
+}

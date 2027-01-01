@@ -1,0 +1,54 @@
+{
+  "id": "camera-and-watch",
+  "version": 2,
+  "title": "Scan and control from a watch",
+  "summary": "Use the camera scanner and optional companion watch.",
+  "topic": "inventory",
+  "estimatedMinutes": 2,
+  "requires": {
+    "all": [
+      "scanner.camera",
+      "device.camera"
+    ]
+  },
+  "steps": [
+    {
+      "id": "scan-label",
+      "title": "Scan a reagent label",
+      "body": "Tap Scan to read a barcode with your camera.",
+      "anchor": "storage.scanBarcode",
+      "fallbackAnchor": "tab.inventory",
+      "variants": [
+        {
+          "id": "android-fallback",
+          "when": "platform:android",
+          "fallbackAnchor": "tab.storage"
+        },
+        {
+          "id": "macos-unanchored",
+          "when": "target:macos",
+          "anchor": null,
+          "fallbackAnchor": null,
+          "title": "Scan with your Mac camera"
+        }
+      ],
+      "completion": {
+        "kind": "manual"
+      }
+    },
+    {
+      "id": "watch-step",
+      "title": "Check your watch",
+      "body": "Use your paired watch to advance Bench Mode steps.",
+      "when": {
+        "all": [
+          "watch",
+          "device.watchPaired"
+        ]
+      },
+      "completion": {
+        "kind": "manual"
+      }
+    }
+  ]
+}

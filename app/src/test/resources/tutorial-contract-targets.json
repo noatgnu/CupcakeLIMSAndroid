@@ -1,0 +1,120 @@
+{
+  "version": 2,
+  "platforms": [
+    "apple",
+    "android",
+    "windows"
+  ],
+  "targets": {
+    "ios": {
+      "platform": "apple",
+      "description": "Cupcake for iPhone and iPad.",
+      "capabilities": {
+        "transcription.appleSpeech": true,
+        "transcription.whisperKit": true,
+        "transcription.whisperCpp": false,
+        "transcription.androidOnDevice": false,
+        "transcription.npu": false,
+        "translation.onDevice": true,
+        "scanner.camera": true,
+        "watch": true,
+        "bench.wakeWord": true,
+        "bench.ocr": true,
+        "feature.protocols": true,
+        "feature.inventory": true,
+        "feature.jobs": true,
+        "feature.benchMode": true,
+        "feature.backup": true,
+        "feature.transcription": true
+      }
+    },
+    "macos": {
+      "platform": "apple",
+      "description": "Cupcake for macOS.",
+      "capabilities": {
+        "transcription.appleSpeech": true,
+        "transcription.whisperKit": true,
+        "transcription.whisperCpp": false,
+        "transcription.androidOnDevice": false,
+        "transcription.npu": false,
+        "translation.onDevice": true,
+        "scanner.camera": true,
+        "watch": false,
+        "bench.wakeWord": true,
+        "bench.ocr": true,
+        "feature.protocols": true,
+        "feature.inventory": true,
+        "feature.jobs": true,
+        "feature.benchMode": true,
+        "feature.backup": true,
+        "feature.transcription": true
+      }
+    },
+    "android-play": {
+      "platform": "android",
+      "description": "Cupcake LIMS for Android (Google Play flavor).",
+      "capabilities": {
+        "transcription.appleSpeech": false,
+        "transcription.whisperKit": false,
+        "transcription.whisperCpp": true,
+        "transcription.androidOnDevice": true,
+        "transcription.npu": false,
+        "translation.onDevice": true,
+        "scanner.camera": true,
+        "watch": true,
+        "bench.wakeWord": true,
+        "bench.ocr": true,
+        "feature.protocols": true,
+        "feature.inventory": true,
+        "feature.jobs": true,
+        "feature.benchMode": true,
+        "feature.backup": true,
+        "feature.transcription": true
+      }
+    },
+    "android-foss": {
+      "platform": "android",
+      "description": "Cupcake LIMS for Android (FOSS / F-Droid flavor, no Google services).",
+      "capabilities": {
+        "transcription.appleSpeech": false,
+        "transcription.whisperKit": false,
+        "transcription.whisperCpp": true,
+        "transcription.androidOnDevice": true,
+        "transcription.npu": false,
+        "translation.onDevice": false,
+        "scanner.camera": true,
+        "watch": false,
+        "bench.wakeWord": false,
+        "bench.ocr": true,
+        "feature.protocols": true,
+        "feature.inventory": true,
+        "feature.jobs": true,
+        "feature.benchMode": true,
+        "feature.backup": true,
+        "feature.transcription": true
+      }
+    },
+    "windows": {
+      "platform": "windows",
+      "description": "Cupcake for Windows (WinUI 3, x64 and ARM64).",
+      "capabilities": {
+        "transcription.appleSpeech": false,
+        "transcription.whisperKit": false,
+        "transcription.whisperCpp": false,
+        "transcription.androidOnDevice": false,
+        "transcription.npu": false,
+        "translation.onDevice": false,
+        "scanner.camera": false,
+        "watch": false,
+        "bench.wakeWord": false,
+        "bench.ocr": false,
+        "feature.protocols": true,
+        "feature.inventory": true,
+        "feature.jobs": true,
+        "feature.benchMode": false,
+        "feature.backup": false,
+        "feature.transcription": false
+      }
+    }
+  }
+}

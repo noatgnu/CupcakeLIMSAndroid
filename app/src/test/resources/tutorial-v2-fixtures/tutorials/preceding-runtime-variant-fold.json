@@ -1,0 +1,31 @@
+{
+  "id": "preceding-runtime-variant-fold",
+  "version": 2,
+  "title": "Variant fold order",
+  "summary": "Verifies first-match-wins when a runtime variant precedes a static variant.",
+  "topic": "getting-started",
+  "estimatedMinutes": 1,
+  "steps": [
+    {
+      "id": "check-order",
+      "title": "Check anchor and body",
+      "body": "Base body.",
+      "anchor": "tab.inventory",
+      "variants": [
+        {
+          "id": "runtime-whisper",
+          "when": "device.whisperModelDownloaded",
+          "body": "Whisper model is downloaded."
+        },
+        {
+          "id": "static-android",
+          "when": "platform:android",
+          "anchor": "tab.storage"
+        }
+      ],
+      "completion": {
+        "kind": "manual"
+      }
+    }
+  ]
+}

@@ -1,0 +1,27 @@
+{
+  "id": "basic-v1-compat",
+  "version": 1,
+  "title": "Basic v1 compatibility",
+  "summary": "Tests legacy anchorOverrides and bodyOverrides lowering.",
+  "topic": "getting-started",
+  "estimatedMinutes": 2,
+  "steps": [
+    {
+      "id": "open-inventory",
+      "title": "Open Inventory",
+      "body": "Open the Inventory tab.",
+      "anchor": "tab.inventory",
+      "anchorOverrides": {
+        "android": "tab.storage"
+      },
+      "bodyOverrides": {
+        "android": "Open the Storage tab.",
+        "windows": "Select Inventory in the navigation pane."
+      },
+      "completion": {
+        "kind": "screenVisible",
+        "screen": "storageList"
+      }
+    }
+  ]
+}

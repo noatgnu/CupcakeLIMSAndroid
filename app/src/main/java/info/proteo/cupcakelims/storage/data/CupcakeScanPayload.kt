@@ -80,7 +80,7 @@ object CupcakeScanPayloadParser {
     ): String {
         val origin = webOrigin(serverBaseUrl)
         if (origin != null && storageObjectServerId != null) {
-            return "$origin/storage/$storageObjectServerId?reagentId=$storedReagentServerId"
+            return "$origin/#/storage/$storageObjectServerId?reagentId=$storedReagentServerId"
         }
         return if (storageObjectServerId != null) {
             "cupcake://reagent/$storedReagentServerId?storage=$storageObjectServerId"
@@ -91,12 +91,12 @@ object CupcakeScanPayloadParser {
 
     fun shareUrlForStorageObject(serverBaseUrl: String?, storageObjectServerId: Long): String {
         val origin = webOrigin(serverBaseUrl)
-        return if (origin != null) "$origin/storage/$storageObjectServerId" else "cupcake://storage/$storageObjectServerId"
+        return if (origin != null) "$origin/#/storage/$storageObjectServerId" else "cupcake://storage/$storageObjectServerId"
     }
 
     fun shareUrlForInstrument(serverBaseUrl: String?, instrumentServerId: Long): String {
         val origin = webOrigin(serverBaseUrl)
-        return if (origin != null) "$origin/instruments/$instrumentServerId" else "cupcake://instrument/$instrumentServerId"
+        return if (origin != null) "$origin/#/instruments/$instrumentServerId" else "cupcake://instrument/$instrumentServerId"
     }
 
     fun actionUri(action: CupcakeBenchAction): String = "cupcake://action/${action.wireValue}"
@@ -149,8 +149,17 @@ object CupcakeScanPayloadParser {
     }
 
     private fun parseWebUrl(uri: URI): CupcakeScanPayload? {
-        val segments = (uri.path ?: "").split("/").filter { it.isNotBlank() }
-        val query = parseQueryParams(uri.rawQuery)
+        val fragment = uri.rawFragment
+        if (fragment != null && fragment.startsWith("/")) {
+            val routePath = fragment.substringBefore("?")
+            val routeQuery = fragment.substringAfter("?", "").ifEmpty { null }
+            parseWebRoute(routePath, parseQueryParams(routeQuery))?.let { return it }
+        }
+        return parseWebRoute(uri.path ?: "", parseQueryParams(uri.rawQuery))
+    }
+
+    private fun parseWebRoute(path: String, query: Map<String, String>): CupcakeScanPayload? {
+        val segments = path.split("/").filter { it.isNotBlank() }
 
         val storageIndex = segments.indexOfLast { it.equals("storage", ignoreCase = true) }
         if (storageIndex >= 0 && storageIndex + 1 < segments.size) {

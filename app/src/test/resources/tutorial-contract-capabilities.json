@@ -1,0 +1,119 @@
+{
+  "version": 2,
+  "capabilities": {
+    "transcription.appleSpeech": {
+      "kind": "static",
+      "description": "Apple Speech framework on-device transcription (SFSpeechRecognizer)."
+    },
+    "transcription.whisperKit": {
+      "kind": "static",
+      "description": "WhisperKit Core ML on-device transcription engine."
+    },
+    "transcription.whisperCpp": {
+      "kind": "static",
+      "description": "whisper.cpp native on-device transcription engine."
+    },
+    "transcription.androidOnDevice": {
+      "kind": "static",
+      "description": "Android platform on-device speech recognizer (SpeechRecognizer)."
+    },
+    "transcription.npu": {
+      "kind": "static",
+      "description": "Build includes an NPU-accelerated transcription backend."
+    },
+    "translation.onDevice": {
+      "kind": "static",
+      "description": "Build ships on-device text translation (Apple Translation or ML Kit Translation)."
+    },
+    "scanner.camera": {
+      "kind": "static",
+      "description": "Build ships a live camera barcode and QR scanner."
+    },
+    "watch": {
+      "kind": "static",
+      "description": "Build includes companion watch integration (Apple Watch or Wear OS)."
+    },
+    "bench.wakeWord": {
+      "kind": "static",
+      "description": "Build includes offline wake-word spotting in Bench Mode."
+    },
+    "bench.ocr": {
+      "kind": "static",
+      "description": "Build includes on-device instrument display OCR in Bench Mode."
+    },
+    "feature.protocols": {
+      "kind": "static",
+      "description": "Client supports protocols and sessions."
+    },
+    "feature.inventory": {
+      "kind": "static",
+      "description": "Client supports storage locations and reagent inventory."
+    },
+    "feature.jobs": {
+      "kind": "static",
+      "description": "Client supports projects, instrument jobs, and metadata tables."
+    },
+    "feature.benchMode": {
+      "kind": "static",
+      "description": "Client supports hands-free Bench Mode."
+    },
+    "feature.backup": {
+      "kind": "static",
+      "description": "Client supports encrypted portable-format notebook backup and restore."
+    },
+    "feature.transcription": {
+      "kind": "static",
+      "description": "Client supports offline audio and video transcription."
+    },
+    "device.camera": {
+      "kind": "runtime",
+      "description": "A usable camera is attached and available on this device."
+    },
+    "device.npu": {
+      "kind": "runtime",
+      "description": "This device has a usable NPU for accelerated on-device transcription."
+    },
+    "device.speechRecognizer": {
+      "kind": "runtime",
+      "description": "The platform's built-in on-device speech recognizer is installed and available on this device."
+    },
+    "device.whisperModelDownloaded": {
+      "kind": "runtime",
+      "description": "At least one Whisper model is downloaded on this device."
+    },
+    "device.ocrModelDownloaded": {
+      "kind": "runtime",
+      "description": "An on-device OCR model is ready on this device."
+    },
+    "device.watchPaired": {
+      "kind": "runtime",
+      "description": "A companion watch is currently paired with this device."
+    }
+  },
+  "tokens": {
+    "transcription.engines": {
+      "valueKind": "list",
+      "description": "Human-readable names of the on-device transcription engines available on this device. Formatted as a localized list in the tutorial's language.",
+      "example": "Apple Speech and Whisper",
+      "fallback": {
+        "ios": "Apple Speech and Whisper",
+        "macos": "Apple Speech and Whisper",
+        "android-play": "Whisper and on-device speech recognition",
+        "android-foss": "Whisper and on-device speech recognition",
+        "windows": "on-device speech recognition"
+      }
+    },
+    "transcription.modelsHint": {
+      "valueKind": "string",
+      "description": "Short guidance naming where to download or choose an on-device transcription model on this device.",
+      "example": "Download a Whisper model in Settings to transcribe offline.",
+      "fallback": {
+        "ios": "Download a WhisperKit model in Settings or use Apple Speech.",
+        "macos": "Download a WhisperKit model in Settings or use Apple Speech.",
+        "android-play": "Download a Whisper model in Settings or use Android on-device speech recognition.",
+        "android-foss": "Download a Whisper model in Settings or install an on-device speech recognizer.",
+        "windows": "Download a transcription model in Settings when available."
+      }
+    }
+  }
+}

@@ -7,12 +7,42 @@ import { fileURLToPath } from "node:url";
 
 const SCRIPT_DIR = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.resolve(SCRIPT_DIR, "..");
-const BUNDLE_DEST = path.join(REPO_ROOT, "app", "src", "main", "assets", "tutorial");
+const SEED_DEST = path.join(
+  REPO_ROOT,
+  "app",
+  "src",
+  "main",
+  "assets",
+  "tutorial",
+  "tutorial-seed-v1.cupcakebackup"
+);
+const LEGACY_TUTORIALS_DIR = path.join(
+  REPO_ROOT,
+  "app",
+  "src",
+  "main",
+  "assets",
+  "tutorial",
+  "tutorials"
+);
+const FLAVOR_TARGETS = [
+  {
+    target: "android-play",
+    dest: path.join(REPO_ROOT, "app", "src", "play", "assets", "tutorial", "tutorials")
+  },
+  {
+    target: "android-foss",
+    dest: path.join(REPO_ROOT, "app", "src", "foss", "assets", "tutorial", "tutorials")
+  }
+];
 const CONTRACT_DEST = path.join(REPO_ROOT, "app", "src", "test", "resources");
+const FIXTURES_DEST = path.join(REPO_ROOT, "app", "src", "test", "resources", "tutorial-v2-fixtures");
 const CONTRACT_FILES = [
   "tutorial-contract-screens.json",
   "tutorial-contract-anchors.json",
-  "tutorial-contract-fields.json"
+  "tutorial-contract-fields.json",
+  "tutorial-contract-targets.json",
+  "tutorial-contract-capabilities.json"
 ];
 
 function parseArgs(argv) {
@@ -120,6 +150,10 @@ function main() {
   if (!fs.existsSync(buildScript)) {
     throw new Error(`cupcake-tutorials build script not found at ${buildScript}`);
   }
+  const fixturesSrc = path.join(sourceDir, "fixtures", "v2");
+  if (!fs.existsSync(path.join(fixturesSrc, "manifest.json"))) {
+    throw new Error(`cupcake-tutorials v2 fixtures not found at ${fixturesSrc}`);
+  }
 
   const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "cupcake-tutorials-sync-"));
   try {
@@ -133,38 +167,61 @@ function main() {
     }
 
     const args = [buildScript, "--out", tempDir];
-    const existingSeed = path.join(BUNDLE_DEST, "tutorial-seed-v1.cupcakebackup");
-    if (fs.existsSync(existingSeed)) {
-      args.push("--existing-seed", existingSeed);
+    if (fs.existsSync(SEED_DEST)) {
+      args.push("--existing-seed", SEED_DEST);
     }
 
     execFileSync(process.execPath, args, { env, stdio: "inherit" });
 
-    const builtBundle = path.join(tempDir, "bundle");
+    const builtSeed = path.join(tempDir, "android-play", "tutorial-seed-v1.cupcakebackup");
     const builtContract = path.join(tempDir, "contract");
 
     if (checkOnly) {
-      const diffs = [
-        ...compareDirectoryExact(builtBundle, BUNDLE_DEST, "bundle"),
-        ...compareSelectedFiles(builtContract, CONTRACT_DEST, CONTRACT_FILES, "contract")
-      ];
+      const diffs = [];
+      if (fs.existsSync(LEGACY_TUTORIALS_DIR)) {
+        diffs.push("bundle: unexpected legacy main/assets/tutorial/tutorials directory");
+      }
+      if (!fs.existsSync(SEED_DEST)) {
+        diffs.push("seed: missing tutorial-seed-v1.cupcakebackup");
+      } else if (!fs.readFileSync(builtSeed).equals(fs.readFileSync(SEED_DEST))) {
+        diffs.push("seed: modified tutorial-seed-v1.cupcakebackup");
+      }
+      for (const { target, dest } of FLAVOR_TARGETS) {
+        diffs.push(
+          ...compareDirectoryExact(
+            path.join(tempDir, target, "tutorials"),
+            dest,
+            `target:${target}`
+          )
+        );
+      }
+      diffs.push(
+        ...compareSelectedFiles(builtContract, CONTRACT_DEST, CONTRACT_FILES, "contract"),
+        ...compareDirectoryExact(fixturesSrc, FIXTURES_DEST, "fixtures:v2")
+      );
       if (diffs.length > 0) {
-        console.error("Tutorial bundle is out of sync:");
+        console.error("Android tutorial bundles are out of sync:");
         for (const line of diffs) {
           console.error(`  - ${line}`);
         }
         process.exit(1);
       }
-      console.log("Android tutorial bundle and test contract are in sync.");
+      console.log("Android tutorial bundles (android-play, android-foss), contracts, and v2 fixtures are in sync.");
       return;
     }
 
-    copyDirectoryExact(builtBundle, BUNDLE_DEST);
+    fs.mkdirSync(path.dirname(SEED_DEST), { recursive: true });
+    fs.copyFileSync(builtSeed, SEED_DEST);
+    fs.rmSync(LEGACY_TUTORIALS_DIR, { recursive: true, force: true });
+    for (const { target, dest } of FLAVOR_TARGETS) {
+      copyDirectoryExact(path.join(tempDir, target, "tutorials"), dest);
+    }
     fs.mkdirSync(CONTRACT_DEST, { recursive: true });
     for (const name of CONTRACT_FILES) {
       fs.copyFileSync(path.join(builtContract, name), path.join(CONTRACT_DEST, name));
     }
-    console.log("Synced Android tutorial bundle and test contract.");
+    copyDirectoryExact(fixturesSrc, FIXTURES_DEST);
+    console.log("Synced Android tutorial bundles (android-play, android-foss), contracts, and v2 fixtures.");
   } finally {
     fs.rmSync(tempDir, { recursive: true, force: true });
   }

@@ -22,6 +22,7 @@ import info.proteo.cupcakelims.data.sync.OutboxOperationType
 import info.proteo.cupcakelims.job.data.JobEntity
 import info.proteo.cupcakelims.job.data.JobRepository
 import info.proteo.cupcakelims.job.data.ProjectColumnHistory
+import info.proteo.cupcakelims.metadata.data.AdvancedAutofillDraft
 import info.proteo.cupcakelims.metadata.data.BulkSampleValueEntry
 import info.proteo.cupcakelims.metadata.data.COLUMN_TEMPLATE_MIN_QUERY_LENGTH
 import info.proteo.cupcakelims.metadata.data.ColumnTemplateChoice
@@ -32,15 +33,13 @@ import info.proteo.cupcakelims.metadata.data.MetadataCellRange
 import info.proteo.cupcakelims.metadata.data.MetadataColumnApplyOutcome
 import info.proteo.cupcakelims.metadata.data.MetadataColumnDto
 import info.proteo.cupcakelims.metadata.data.MetadataColumnPatch
+import info.proteo.cupcakelims.metadata.data.MetadataColumnSettingsDraft
 import info.proteo.cupcakelims.metadata.data.MetadataColumnTemplateDto
 import info.proteo.cupcakelims.metadata.data.MetadataEditableColumn
 import info.proteo.cupcakelims.metadata.data.MetadataEditableModifier
 import info.proteo.cupcakelims.metadata.data.MetadataEditorColumnRules
-import info.proteo.cupcakelims.metadata.data.AdvancedAutofillDraft
-import info.proteo.cupcakelims.metadata.data.MetadataColumnSettingsDraft
 import info.proteo.cupcakelims.metadata.data.MetadataEditorEngine
 import info.proteo.cupcakelims.metadata.data.MetadataEditorPreferences
-import info.proteo.cupcakelims.metadata.data.SdrfAnnotationTool
 import info.proteo.cupcakelims.metadata.data.MetadataEditorWideLayout
 import info.proteo.cupcakelims.metadata.data.MetadataFillSeriesConfig
 import info.proteo.cupcakelims.metadata.data.MetadataImportScope
@@ -52,9 +51,12 @@ import info.proteo.cupcakelims.metadata.data.MetadataSpreadsheetEngine
 import info.proteo.cupcakelims.metadata.data.MetadataSpreadsheetSession
 import info.proteo.cupcakelims.metadata.data.MetadataSpreadsheetSessionState
 import info.proteo.cupcakelims.metadata.data.MetadataValueSuggestion
+import info.proteo.cupcakelims.metadata.data.OfflineOntologyTermCheck
+import info.proteo.cupcakelims.metadata.data.OntologyCandidate
 import info.proteo.cupcakelims.metadata.data.QueuedBulkMetadataColumnValuesPayload
 import info.proteo.cupcakelims.metadata.data.QueuedMetadataValueUpdatePayload
 import info.proteo.cupcakelims.metadata.data.SamplePoolDto
+import info.proteo.cupcakelims.metadata.data.SdrfAnnotationTool
 import info.proteo.cupcakelims.metadata.data.formatSampleIndices
 import info.proteo.cupcakelims.metadata.data.parseSampleIndices
 import info.proteo.cupcakelims.metadata.data.resolveColumnTemplateChoice
@@ -69,8 +71,8 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
@@ -111,6 +113,18 @@ class MetadataTableEditorViewModel @AssistedInject constructor(
         private const val STANDALONE_PREFIX = "metadata-table:"
 
         fun standaloneKey(tableId: Long): String = "$STANDALONE_PREFIX$tableId"
+
+        fun shareLinkFor(baseUrl: String, token: String): String {
+            var origin = baseUrl
+            for (suffix in listOf("api/v1/", "api/v1")) {
+                if (origin.endsWith(suffix)) {
+                    origin = origin.removeSuffix(suffix)
+                    break
+                }
+            }
+            if (!origin.endsWith("/")) origin += "/"
+            return "${origin}#/shared/$token"
+        }
 
         fun standaloneTableId(key: String): Long? =
             key.takeIf { it.startsWith(STANDALONE_PREFIX) }?.removePrefix(STANDALONE_PREFIX)?.toLongOrNull()
@@ -248,8 +262,7 @@ class MetadataTableEditorViewModel @AssistedInject constructor(
         keys: List<String>,
         cache: Map<String, Boolean> = tableOntologyCache
     ): Boolean {
-        val cacheKey = "${keys.joinToString("|")}::${value.trim().lowercase()}"
-        return cache[cacheKey] ?: true
+        return cache[OfflineOntologyTermCheck.cacheKey(value, keys)] ?: true
     }
 
     private fun refreshTableOntologyCache(columns: List<MetadataColumnDto>, rulesMap: Map<Long, MetadataEditorColumnRules>) {
@@ -260,21 +273,19 @@ class MetadataTableEditorViewModel @AssistedInject constructor(
         }
         tableOntologyJob = viewModelScope.launch {
             val sentinels = setOf("not applicable", "not available", "anonymized", "pooled")
-            val candidates = mutableListOf<Pair<String, List<String>>>()
+            val candidates = mutableListOf<OntologyCandidate>()
             val seen = mutableSetOf<String>()
             for (col in columns) {
                 val rules = rulesMap[col.id] ?: MetadataEditorColumnRules.from(col)
-                val importedKeys = rules.effectiveOntologyKeys.filter { ontologyBundleStore.stateFor(it).isImported }
-                if (!rules.isOntologyColumn || importedKeys.isEmpty()) continue
+                if (!rules.isOntologyColumn || rules.effectiveOntologyKeys.isEmpty()) continue
                 val uniqueValues = linkedSetOf<String>()
                 col.value?.let { uniqueValues += it }
                 col.modifiers.forEach { uniqueValues += it.value }
                 for (rawVal in uniqueValues) {
                     val trimmed = rawVal.trim()
                     if (trimmed.length < 2 || trimmed.lowercase() in sentinels || "NT=" in trimmed || "AC=" in trimmed) continue
-                    val cacheKey = "${rules.effectiveOntologyKeys.joinToString("|")}::${trimmed.lowercase()}"
-                    if (seen.add(cacheKey)) {
-                        candidates += trimmed to rules.effectiveOntologyKeys
+                    if (seen.add(OfflineOntologyTermCheck.cacheKey(trimmed, rules.effectiveOntologyKeys))) {
+                        candidates += OntologyCandidate(trimmed, rules.effectiveOntologyKeys, col.name)
                     }
                     if (candidates.size >= 200) break
                 }
@@ -288,29 +299,8 @@ class MetadataTableEditorViewModel @AssistedInject constructor(
         }
     }
 
-    private suspend fun lookupOfflineOntologyCandidates(
-        candidates: List<Pair<String, List<String>>>
-    ): Map<String, Boolean> {
-        val updated = mutableMapOf<String, Boolean>()
-        for ((value, allKeys) in candidates) {
-            val importedKeys = allKeys.filter { ontologyBundleStore.stateFor(it).isImported }.toSet()
-            if (importedKeys.isEmpty()) continue
-            val cacheKey = "${allKeys.joinToString("|")}::${value.lowercase()}"
-            val searchLimit = 50
-            val buckets = offlineOntologySearch.search(value, importedKeys, OntologyMatchType.STARTS_WITH, limitPerType = searchLimit)
-            val searchedEverything = importedKeys.all { key ->
-                (buckets.firstOrNull { it.typeKey == key }?.terms?.size ?: 0) < searchLimit
-            }
-            val matched = buckets.flatMap { it.terms }.any { term ->
-                term.title.equals(value, ignoreCase = true) ||
-                    term.accession?.equals(value, ignoreCase = true) == true
-            }
-            if (matched || searchedEverything) {
-                updated[cacheKey] = matched
-            }
-        }
-        return updated
-    }
+    private suspend fun lookupOfflineOntologyCandidates(candidates: List<OntologyCandidate>): Map<String, Boolean> =
+        OfflineOntologyTermCheck(offlineOntologySearch).lookup(candidates)
 
     fun toEditableColumns(
         columns: List<MetadataColumnDto>,
@@ -415,7 +405,7 @@ class MetadataTableEditorViewModel @AssistedInject constructor(
             return
         }
         pasteOntologyJob = viewModelScope.launch {
-            val candidates = mutableListOf<Pair<String, List<String>>>()
+            val candidates = mutableListOf<OntologyCandidate>()
             val seen = mutableSetOf<String>()
             for ((rowOffset, row) in matrix.withIndex()) {
                 val targetSample = startCoord.sampleIndex + rowOffset
@@ -425,11 +415,10 @@ class MetadataTableEditorViewModel @AssistedInject constructor(
                     if (!col.canEdit) continue
                     val trimmed = rawVal.trim()
                     if (trimmed.length < 2 || "NT=" in trimmed || "AC=" in trimmed) continue
-                    val keys = col.rules.effectiveOntologyKeys.filter { ontologyBundleStore.stateFor(it).isImported }
+                    val keys = col.rules.effectiveOntologyKeys
                     if (!col.rules.isOntologyColumn || keys.isEmpty()) continue
-                    val cacheKey = "${col.rules.effectiveOntologyKeys.joinToString("|")}::${trimmed.lowercase()}"
-                    if (seen.add(cacheKey)) {
-                        candidates += trimmed to col.rules.effectiveOntologyKeys
+                    if (seen.add(OfflineOntologyTermCheck.cacheKey(trimmed, keys))) {
+                        candidates += OntologyCandidate(trimmed, keys, col.name)
                     }
                     if (candidates.size >= 50) break
                 }
@@ -613,15 +602,7 @@ class MetadataTableEditorViewModel @AssistedInject constructor(
         get() {
             val token = shareToken ?: return null
             val instance = (activeContext.value as? ActiveContext.Instance)?.instance ?: return null
-            var origin = instance.baseUrl
-            for (suffix in listOf("api/v1/", "api/v1")) {
-                if (origin.endsWith(suffix)) {
-                    origin = origin.removeSuffix(suffix)
-                    break
-                }
-            }
-            if (!origin.endsWith("/")) origin += "/"
-            return "${origin}shared/$token"
+            return shareLinkFor(instance.baseUrl, token)
         }
 
     var editFieldProjectHistory by mutableStateOf(ProjectColumnHistory())

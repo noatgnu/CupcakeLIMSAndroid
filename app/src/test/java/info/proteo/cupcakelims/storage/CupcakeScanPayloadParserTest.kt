@@ -13,6 +13,18 @@ class CupcakeScanPayloadParserTest {
     fun parsesWebShareUrlsAndCupcakeUris() {
         assertEquals(
             CupcakeScanPayload.StoredReagent(99L, 42L),
+            CupcakeScanPayloadParser.parse("https://lab.example.org/#/storage/42?reagentId=99")
+        )
+        assertEquals(
+            CupcakeScanPayload.StorageObject(42L),
+            CupcakeScanPayloadParser.parse("http://127.0.0.1:8003/cupcake/#/storage/42")
+        )
+        assertEquals(
+            CupcakeScanPayload.Instrument(7L),
+            CupcakeScanPayloadParser.parse("https://lab.example.org/#/instruments/7")
+        )
+        assertEquals(
+            CupcakeScanPayload.StoredReagent(99L, 42L),
             CupcakeScanPayloadParser.parse("https://lab.example.org/storage/42?reagentId=99")
         )
         assertEquals(
@@ -57,7 +69,7 @@ class CupcakeScanPayloadParserTest {
             CupcakeScanPayloadParser.webOrigin("https://lab.example.org/api/v1/")
         )
         assertEquals(
-            "http://127.0.0.1:8003/storage/42?reagentId=99",
+            "http://127.0.0.1:8003/#/storage/42?reagentId=99",
             CupcakeScanPayloadParser.shareUrlForStoredReagent("http://127.0.0.1:8003/api/v1/", 99L, 42L)
         )
         assertEquals(
@@ -65,11 +77,11 @@ class CupcakeScanPayloadParserTest {
             CupcakeScanPayloadParser.shareUrlForStoredReagent(null, 99L, 42L)
         )
         assertEquals(
-            "https://lab.example.org/storage/42",
+            "https://lab.example.org/#/storage/42",
             CupcakeScanPayloadParser.shareUrlForStorageObject("https://lab.example.org/api/v1", 42L)
         )
         assertEquals(
-            "https://lab.example.org/instruments/7",
+            "https://lab.example.org/#/instruments/7",
             CupcakeScanPayloadParser.shareUrlForInstrument("https://lab.example.org/api/v1", 7L)
         )
     }

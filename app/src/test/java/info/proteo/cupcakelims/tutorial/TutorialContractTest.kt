@@ -1,8 +1,10 @@
 package info.proteo.cupcakelims.tutorial
 
+import info.proteo.cupcakelims.tutorial.data.TutorialTargetsContract
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.jsonObject
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
@@ -42,8 +44,30 @@ class TutorialContractTest {
         }
     }
 
-    private fun contract(name: String) = Json.parseToJsonElement(
-        requireNotNull(javaClass.getResourceAsStream("/tutorial-contract-$name.json"))
+    @Test
+    fun builtInAndroidTargetsMatchContract() {
+        val parsed = TutorialTargetsContract.decode(readContractText("targets"))
+        for (targetId in listOf("android-play", "android-foss")) {
+            assertEquals(
+                parsed.targets[targetId],
+                TutorialTargetsContract.builtInAndroid.targets[targetId]
+            )
+        }
+    }
+
+    private fun readContractText(name: String): String {
+        val repoCandidates = buildList {
+            System.getenv("CUPCAKE_TUTORIALS_REPO")?.let { add(File(it, "contract/$name.json")) }
+            add(File("../cupcake-tutorials/contract/$name.json"))
+            add(File("cupcake-tutorials/contract/$name.json"))
+        }
+        val repoFile = repoCandidates.firstOrNull { it.isFile }
+        if (repoFile != null) {
+            return repoFile.readText()
+        }
+        return requireNotNull(javaClass.getResourceAsStream("/tutorial-contract-$name.json"))
             .bufferedReader().use { it.readText() }
-    ).jsonObject
+    }
+
+    private fun contract(name: String) = Json.parseToJsonElement(readContractText(name)).jsonObject
 }

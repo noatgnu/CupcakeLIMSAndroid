@@ -131,6 +131,20 @@ class TutorialOverlayViewModel @Inject constructor(
     val engine: TutorialEngine
 ) : ViewModel()
 
+internal fun resolveTutorialAnchorTarget(
+    step: TutorialStep,
+    anchors: Map<String, Rect>
+): Pair<String, Rect>? {
+    val candidates = listOfNotNull(step.resolvedAnchor, step.resolvedFallbackAnchor)
+    for (anchorId in candidates) {
+        val rect = anchors[anchorId] ?: continue
+        if (rect.width > 0f && rect.height > 0f) {
+            return anchorId to rect
+        }
+    }
+    return null
+}
+
 @Composable
 fun TutorialOverlayHost(
     onExitedToNone: () -> Unit,
@@ -260,9 +274,8 @@ fun TutorialOverlayHost(
             val activeTutorial = uiState.activeTutorial
             val currentStep = uiState.currentStep
             if (uiState.isShowingOverlay && activeTutorial != null && currentStep != null) {
-                val anchorRect = currentStep.resolvedAnchor
-                    ?.let { controller.anchors[it] }
-                    ?.takeIf { it.width > 0f && it.height > 0f }
+                val resolvedTarget = resolveTutorialAnchorTarget(currentStep, controller.anchors)
+                val anchorRect = resolvedTarget?.second
 
                 val highlightColor = MaterialTheme.colorScheme.primary
                 if (anchorRect != null && hostBounds.width > 0f && hostBounds.height > 0f) {
@@ -289,7 +302,7 @@ fun TutorialOverlayHost(
                     }
                 }
 
-                val isBottomTabAnchor = currentStep.resolvedAnchor?.startsWith("tab.") == true
+                val isBottomTabAnchor = resolvedTarget?.first?.startsWith("tab.") == true
                 val placeAtTop = !isBottomTabAnchor &&
                     anchorRect != null &&
                     hostBounds.height > 0f &&

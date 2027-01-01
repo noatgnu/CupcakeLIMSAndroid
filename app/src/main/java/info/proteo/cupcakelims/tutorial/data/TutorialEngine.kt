@@ -1,11 +1,11 @@
 package info.proteo.cupcakelims.tutorial.data
 
 import android.content.Context
+import android.database.SQLException
 import dagger.hilt.android.qualifiers.ApplicationContext
 import info.proteo.cupcakelims.auth.data.InstanceRepository
 import info.proteo.cupcakelims.bench.data.BenchChecklistStore
 import info.proteo.cupcakelims.core.storage.ActiveContext
-import android.database.SQLException
 import info.proteo.cupcakelims.data.backup.TutorialNotebook
 import info.proteo.cupcakelims.data.db.CupcakeDatabase
 import info.proteo.cupcakelims.data.db.CupcakeDatabaseProvider
@@ -32,15 +32,17 @@ import javax.inject.Singleton
 data class TutorialUiState(
     val tutorials: List<TutorialDefinition> = emptyList(),
     val activeTutorialId: String? = null,
+    val activeResolvedTutorial: TutorialDefinition? = null,
     val currentStepIndex: Int = 0,
     val completedTutorialIds: Set<String> = emptySet(),
-    val stepIndexByTutorial: Map<String, Int> = emptyMap(),
+    val stepIdByTutorial: Map<String, String> = emptyMap(),
     val completedDialogTutorial: TutorialDefinition? = null,
     val isExploringAfterCompletion: Boolean = false,
     val isTutorialContextActive: Boolean = false
 ) {
     val activeTutorial: TutorialDefinition?
-        get() = activeTutorialId?.let { id -> tutorials.firstOrNull { it.id == id } }
+        get() = activeResolvedTutorial
+            ?: activeTutorialId?.let { id -> tutorials.firstOrNull { it.id == id } }
 
     val currentStep: TutorialStep?
         get() {
@@ -60,8 +62,48 @@ data class TutorialUiState(
 
     fun isCompleted(tutorialId: String): Boolean = tutorialId in completedTutorialIds
 
-    fun savedStepIndex(tutorialId: String): Int? =
-        stepIndexByTutorial[tutorialId]?.takeIf { it > 0 }
+    fun savedStepIndex(tutorialId: String): Int? {
+        val stepId = stepIdByTutorial[tutorialId] ?: return null
+        val tutorial = tutorials.firstOrNull { it.id == tutorialId } ?: return null
+        val index = tutorial.steps.indexOfFirst { it.id == stepId }
+        return index.takeIf { it > 0 }
+    }
+}
+
+internal object TutorialProgressMapping {
+    fun stepIdsFromRawIndices(
+        rawIndices: Map<String, Int>,
+        rawTutorials: List<TutorialDefinition>
+    ): Map<String, String> = buildMap {
+        for (tutorial in rawTutorials) {
+            val index = rawIndices[tutorial.id] ?: continue
+            val step = tutorial.steps.getOrNull(index) ?: continue
+            put(tutorial.id, step.id)
+        }
+    }
+
+    fun rawIndicesFromStepIds(
+        stepIds: Map<String, String>,
+        rawTutorials: List<TutorialDefinition>
+    ): Map<String, Int> = buildMap {
+        for (tutorial in rawTutorials) {
+            val stepId = stepIds[tutorial.id] ?: continue
+            val index = tutorial.steps.indexOfFirst { it.id == stepId }
+            if (index >= 0) put(tutorial.id, index)
+        }
+    }
+
+    fun resolveStartIndex(
+        tutorialId: String,
+        resolved: TutorialDefinition,
+        completedTutorialIds: Set<String>,
+        stepIdByTutorial: Map<String, String>
+    ): Int {
+        if (tutorialId in completedTutorialIds) return 0
+        val savedStepId = stepIdByTutorial[tutorialId] ?: return 0
+        val resolvedIndex = resolved.steps.indexOfFirst { it.id == savedStepId }
+        return if (resolvedIndex >= 0) resolvedIndex else 0
+    }
 }
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -70,13 +112,18 @@ class TutorialEngine @Inject constructor(
     @ApplicationContext private val context: Context,
     private val instanceRepository: InstanceRepository,
     private val databaseProvider: CupcakeDatabaseProvider,
-    private val benchChecklistStore: BenchChecklistStore
+    private val benchChecklistStore: BenchChecklistStore,
+    private val capabilityProvider: AndroidTutorialCapabilityProvider
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val evaluationMutex = Mutex()
     private val progressStore = TutorialProgressStore(context)
     private val visibleScreenCounts = mutableMapOf<String, Int>()
     private var stepBaselineCount: Int? = null
+    private val tokenFallbacks: Map<String, String> =
+        runCatching { TutorialCatalog.loadIndex(context).tokenFallbacks }.getOrDefault(emptyMap())
+    private val rawTutorials: List<TutorialDefinition> =
+        runCatching { TutorialCatalog.loadBundled(context) }.getOrDefault(emptyList())
 
     private val _uiState = MutableStateFlow(loadInitialState())
     val uiState: StateFlow<TutorialUiState> = _uiState.asStateFlow()
@@ -92,6 +139,7 @@ class TutorialEngine @Inject constructor(
                         state.copy(
                             isTutorialContextActive = false,
                             activeTutorialId = null,
+                            activeResolvedTutorial = null,
                             completedDialogTutorial = null,
                             isExploringAfterCompletion = false
                         )
@@ -131,41 +179,65 @@ class TutorialEngine @Inject constructor(
     }
 
     private fun loadInitialState(): TutorialUiState {
-        val tutorials = runCatching { TutorialCatalog.loadBundled(context) }.getOrDefault(emptyList())
-        val saved = progressStore.load(tutorials)
+        val snapshot = capabilityProvider.capture(tokenFallbacks)
+        val resolvedCatalog = resolveCatalog(rawTutorials, snapshot)
+        val saved = progressStore.load(rawTutorials)
         return TutorialUiState(
-            tutorials = tutorials,
+            tutorials = resolvedCatalog,
             completedTutorialIds = saved.completedTutorialIds.toSet(),
-            stepIndexByTutorial = saved.stepIndexByTutorial
+            stepIdByTutorial = TutorialProgressMapping.stepIdsFromRawIndices(
+                saved.stepIndexByTutorial,
+                rawTutorials
+            )
         )
     }
 
+    fun refreshCatalog() {
+        val snapshot = capabilityProvider.capture(tokenFallbacks)
+        val resolvedCatalog = resolveCatalog(rawTutorials, snapshot)
+        _uiState.update { it.copy(tutorials = resolvedCatalog) }
+    }
+
     suspend fun startOrResume(tutorialId: String) {
-        val tutorial = _uiState.value.tutorials.firstOrNull { it.id == tutorialId }
+        val runSnapshot = capabilityProvider.capture(tokenFallbacks)
+        val rawTutorial = rawTutorials.firstOrNull { it.id == tutorialId }
             ?: throw IllegalArgumentException("Unknown tutorial: $tutorialId")
+        val resolved = resolveSingle(rawTutorial, runSnapshot)
+            ?: throw IllegalArgumentException("Tutorial is unavailable on this device: $tutorialId")
+        val resolvedCatalog = resolveCatalog(rawTutorials, runSnapshot)
         val currentContext = instanceRepository.activeContext.first()
         if (currentContext !is ActiveContext.Tutorial) {
             instanceRepository.enterTutorial()
-            val saved = progressStore.load(_uiState.value.tutorials)
+            val saved = progressStore.load(rawTutorials)
             _uiState.update {
                 it.copy(
-                    stepIndexByTutorial = saved.stepIndexByTutorial,
+                    tutorials = resolvedCatalog,
+                    stepIdByTutorial = TutorialProgressMapping.stepIdsFromRawIndices(
+                        saved.stepIndexByTutorial,
+                        rawTutorials
+                    ),
                     completedTutorialIds = saved.completedTutorialIds.toSet()
                 )
             }
+        } else {
+            _uiState.update { it.copy(tutorials = resolvedCatalog) }
         }
         val state = _uiState.value
-        val startIndex = if (tutorialId in state.completedTutorialIds) {
-            0
-        } else {
-            val saved = state.stepIndexByTutorial[tutorialId] ?: 0
-            saved.coerceIn(0, (tutorial.steps.size - 1).coerceAtLeast(0))
-        }
-        val updatedSteps = state.stepIndexByTutorial + (tutorialId to startIndex)
+        val startIndex = TutorialProgressMapping.resolveStartIndex(
+            tutorialId = tutorialId,
+            resolved = resolved,
+            completedTutorialIds = state.completedTutorialIds,
+            stepIdByTutorial = state.stepIdByTutorial
+        )
+        val updatedSteps = resolved.steps.getOrNull(startIndex)?.let { step ->
+            state.stepIdByTutorial + (tutorialId to step.id)
+        } ?: state.stepIdByTutorial
         _uiState.value = state.copy(
+            tutorials = resolvedCatalog,
             activeTutorialId = tutorialId,
+            activeResolvedTutorial = resolved,
             currentStepIndex = startIndex,
-            stepIndexByTutorial = updatedSteps,
+            stepIdByTutorial = updatedSteps,
             completedDialogTutorial = null,
             isExploringAfterCompletion = false,
             isTutorialContextActive = true
@@ -254,9 +326,10 @@ class TutorialEngine @Inject constructor(
                 val tutorial = state.activeTutorial ?: return@withLock
                 if (state.currentStepIndex <= 0) return@withLock
                 val prev = state.currentStepIndex - 1
+                val prevStepId = tutorial.steps[prev].id
                 _uiState.value = state.copy(
                     currentStepIndex = prev,
-                    stepIndexByTutorial = state.stepIndexByTutorial + (tutorial.id to prev)
+                    stepIdByTutorial = state.stepIdByTutorial + (tutorial.id to prevStepId)
                 )
                 persistProgress()
                 captureBaselineForCurrentStep()
@@ -271,6 +344,7 @@ class TutorialEngine @Inject constructor(
             _uiState.update {
                 it.copy(
                     activeTutorialId = null,
+                    activeResolvedTutorial = null,
                     completedDialogTutorial = null,
                     isExploringAfterCompletion = false
                 )
@@ -285,6 +359,7 @@ class TutorialEngine @Inject constructor(
         _uiState.update {
             it.copy(
                 activeTutorialId = null,
+                activeResolvedTutorial = null,
                 completedDialogTutorial = null,
                 isExploringAfterCompletion = true
             )
@@ -308,6 +383,7 @@ class TutorialEngine @Inject constructor(
             _uiState.update {
                 it.copy(
                     activeTutorialId = null,
+                    activeResolvedTutorial = null,
                     completedDialogTutorial = null,
                     isExploringAfterCompletion = false
                 )
@@ -324,13 +400,22 @@ class TutorialEngine @Inject constructor(
         benchChecklistStore.clearContext(TutorialNotebook.attachmentContextKey())
         progressStore.clear()
         evaluationMutex.withLock {
-            val state = _uiState.value
-            val validResumeId = resumeId?.takeIf { id -> state.tutorials.any { it.id == id } }
-            _uiState.value = state.copy(
+            val runSnapshot = capabilityProvider.capture(tokenFallbacks)
+            val resolvedCatalog = resolveCatalog(rawTutorials, runSnapshot)
+            val resumedResolved = resumeId?.let { id ->
+                rawTutorials.firstOrNull { it.id == id }?.let { resolveSingle(it, runSnapshot) }
+            }
+            val validResumeId = resumedResolved?.id
+            val firstStepMap = resumedResolved?.steps?.firstOrNull()?.let { step ->
+                mapOf(resumedResolved.id to step.id)
+            } ?: emptyMap()
+            _uiState.value = _uiState.value.copy(
+                tutorials = resolvedCatalog,
                 activeTutorialId = validResumeId,
+                activeResolvedTutorial = resumedResolved,
                 currentStepIndex = 0,
                 completedTutorialIds = emptySet(),
-                stepIndexByTutorial = if (validResumeId != null) mapOf(validResumeId to 0) else emptyMap(),
+                stepIdByTutorial = firstStepMap,
                 completedDialogTutorial = null,
                 isExploringAfterCompletion = false
             )
@@ -345,16 +430,17 @@ class TutorialEngine @Inject constructor(
         val tutorial = state.activeTutorial ?: return
         if (state.currentStepIndex + 1 < tutorial.steps.size) {
             val nextIndex = state.currentStepIndex + 1
+            val nextStepId = tutorial.steps[nextIndex].id
             _uiState.value = state.copy(
                 currentStepIndex = nextIndex,
-                stepIndexByTutorial = state.stepIndexByTutorial + (tutorial.id to nextIndex)
+                stepIdByTutorial = state.stepIdByTutorial + (tutorial.id to nextStepId)
             )
             persistProgress()
             captureBaselineForCurrentStep()
         } else {
             _uiState.value = state.copy(
                 completedTutorialIds = state.completedTutorialIds + tutorial.id,
-                stepIndexByTutorial = state.stepIndexByTutorial - tutorial.id,
+                stepIdByTutorial = state.stepIdByTutorial - tutorial.id,
                 completedDialogTutorial = tutorial
             )
             stepBaselineCount = null
@@ -398,10 +484,32 @@ class TutorialEngine @Inject constructor(
         progressStore.save(
             TutorialProgress(
                 activeTutorialId = state.activeTutorialId,
-                stepIndexByTutorial = state.stepIndexByTutorial,
+                stepIndexByTutorial = TutorialProgressMapping.rawIndicesFromStepIds(
+                    state.stepIdByTutorial,
+                    rawTutorials
+                ),
                 completedTutorialIds = state.completedTutorialIds.sorted()
             ),
-            state.tutorials
+            rawTutorials
         )
+    }
+
+    companion object {
+        fun resolveSingle(
+            tutorial: TutorialDefinition,
+            snapshot: TutorialRuntimeSnapshot
+        ): TutorialDefinition? {
+            val resolved = TutorialResolver.resolve(
+                tutorial = tutorial,
+                targetId = snapshot.targetId,
+                runtimeCapabilities = snapshot.runtimeCapabilities
+            ) ?: return null
+            return TutorialResolver.applyTokens(resolved, snapshot)
+        }
+
+        fun resolveCatalog(
+            tutorials: List<TutorialDefinition>,
+            snapshot: TutorialRuntimeSnapshot
+        ): List<TutorialDefinition> = tutorials.mapNotNull { resolveSingle(it, snapshot) }
     }
 }

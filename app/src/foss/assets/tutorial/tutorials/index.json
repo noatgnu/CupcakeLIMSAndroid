@@ -1,0 +1,34 @@
+{
+  "version": 2,
+  "target": "android-foss",
+  "language": "en",
+  "languages": [
+    "en"
+  ],
+  "tutorials": [
+    "find-your-way-around",
+    "back-up-your-notebook",
+    "run-a-session",
+    "active-timers",
+    "lab-annotations",
+    "rich-media-notes",
+    "author-a-protocol",
+    "template-reagents",
+    "edit-a-protocol",
+    "use-a-reagent",
+    "manage-inventory",
+    "scan-a-reagent",
+    "bench-mode",
+    "bench-mode-commands",
+    "accessible-bench",
+    "explore-instruments",
+    "project-and-job",
+    "describe-job-samples"
+  ],
+  "seedVersion": 4,
+  "seedSHA256": "f0f58c6a149d34b4442d4755cd0834f04b910b3fc953fc59e2437ac95f674257",
+  "tokenFallbacks": {
+    "transcription.engines": "Whisper and on-device speech recognition",
+    "transcription.modelsHint": "Download a Whisper model in Settings or install an on-device speech recognizer."
+  }
+}

@@ -1,10 +1,12 @@
 package info.proteo.cupcakelims.tutorial
 
+import info.proteo.cupcakelims.BuildConfig
 import info.proteo.cupcakelims.tutorial.data.TutorialCatalog
 import info.proteo.cupcakelims.tutorial.data.TutorialCompletion
 import info.proteo.cupcakelims.tutorial.data.TutorialDecodeException
 import info.proteo.cupcakelims.tutorial.data.TutorialTopicGroup
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
@@ -12,11 +14,27 @@ import java.io.File
 class TutorialModelsTest {
 
     private fun assetTutorialFile(id: String): File {
+        val flavor = BuildConfig.FLAVOR
         val candidates = listOf(
-            File("src/main/assets/tutorial/tutorials/$id.json"),
-            File("app/src/main/assets/tutorial/tutorials/$id.json")
+            File("src/$flavor/assets/tutorial/tutorials/$id.json"),
+            File("app/src/$flavor/assets/tutorial/tutorials/$id.json")
         )
         return candidates.first { it.isFile }
+    }
+
+    @Test
+    fun flavorIndexMatchesCurrentAndroidTargetAndHasNoLegacyMainDir() {
+        val index = TutorialCatalog.decodeIndex(assetTutorialFile("index").readText())
+        assertEquals(2, index.version)
+        assertEquals(TutorialCatalog.currentTargetId, index.target)
+        assertEquals("en", index.language)
+        assertTrue(index.tokenFallbacks.containsKey("transcription.engines"))
+        assertTrue(index.tokenFallbacks.containsKey("transcription.modelsHint"))
+        val legacyDirs = listOf(
+            File("src/main/assets/tutorial/tutorials"),
+            File("app/src/main/assets/tutorial/tutorials")
+        )
+        assertFalse(legacyDirs.any { it.exists() })
     }
 
     @Test

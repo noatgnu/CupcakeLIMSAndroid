@@ -1,0 +1,509 @@
+{
+  "version": 2,
+  "cases": [
+    {
+      "id": "v1-compat-ios",
+      "description": "v1 tutorial uses base anchor and body on ios.",
+      "tutorialFile": "tutorials/basic-v1-compat.json",
+      "target": "ios",
+      "runtimeCapabilities": {},
+      "expected": {
+        "id": "basic-v1-compat",
+        "version": 1,
+        "language": "en",
+        "title": "Basic v1 compatibility",
+        "summary": "Tests legacy anchorOverrides and bodyOverrides lowering.",
+        "topic": "getting-started",
+        "estimatedMinutes": 2,
+        "steps": [
+          {
+            "id": "open-inventory",
+            "title": "Open Inventory",
+            "body": "Open the Inventory tab.",
+            "anchor": "tab.inventory",
+            "fallbackAnchor": null,
+            "completion": {
+              "kind": "screenVisible",
+              "screen": "storageList"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "v1-compat-android-play",
+      "description": "v1 tutorial applies android anchorOverrides and bodyOverrides.",
+      "tutorialFile": "tutorials/basic-v1-compat.json",
+      "target": "android-play",
+      "runtimeCapabilities": {},
+      "expected": {
+        "id": "basic-v1-compat",
+        "version": 1,
+        "language": "en",
+        "title": "Basic v1 compatibility",
+        "summary": "Tests legacy anchorOverrides and bodyOverrides lowering.",
+        "topic": "getting-started",
+        "estimatedMinutes": 2,
+        "steps": [
+          {
+            "id": "open-inventory",
+            "title": "Open Inventory",
+            "body": "Open the Storage tab.",
+            "anchor": "tab.storage",
+            "fallbackAnchor": null,
+            "completion": {
+              "kind": "screenVisible",
+              "screen": "storageList"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "v1-compat-windows",
+      "description": "v1 tutorial applies windows bodyOverrides while keeping tab.inventory anchor.",
+      "tutorialFile": "tutorials/basic-v1-compat.json",
+      "target": "windows",
+      "runtimeCapabilities": {},
+      "expected": {
+        "id": "basic-v1-compat",
+        "version": 1,
+        "language": "en",
+        "title": "Basic v1 compatibility",
+        "summary": "Tests legacy anchorOverrides and bodyOverrides lowering.",
+        "topic": "getting-started",
+        "estimatedMinutes": 2,
+        "steps": [
+          {
+            "id": "open-inventory",
+            "title": "Open Inventory",
+            "body": "Select Inventory in the navigation pane.",
+            "anchor": "tab.inventory",
+            "fallbackAnchor": null,
+            "completion": {
+              "kind": "screenVisible",
+              "screen": "storageList"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "media-transcription-ios-model-and-speech",
+      "description": "iOS with whisper model and speech recognizer keeps both steps and leaves tokens unfilled.",
+      "tutorialFile": "tutorials/media-transcription.json",
+      "target": "ios",
+      "runtimeCapabilities": {
+        "device.whisperModelDownloaded": true,
+        "device.speechRecognizer": true
+      },
+      "expected": {
+        "id": "media-transcription",
+        "version": 2,
+        "language": "en",
+        "title": "Audio notes and {{transcription.engines}}",
+        "summary": "Transcribe recordings offline on this device.",
+        "topic": "running-sessions",
+        "estimatedMinutes": 3,
+        "steps": [
+          {
+            "id": "transcription-overview",
+            "title": "Offline transcription",
+            "body": "Cupcake transcribes audio notes on this device with {{transcription.engines}}.",
+            "anchor": null,
+            "fallbackAnchor": "session.addTextNote",
+            "completion": {
+              "kind": "manual"
+            }
+          },
+          {
+            "id": "speech-recognizer-note",
+            "title": "Built-in speech recognizer",
+            "body": "Your device's built-in speech recognizer is ready for offline dictation.",
+            "anchor": null,
+            "fallbackAnchor": null,
+            "completion": {
+              "kind": "manual"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "media-transcription-android-play-no-model",
+      "description": "Android Play with no whisper model and no speech recognizer selects runtime variant and drops speech step.",
+      "tutorialFile": "tutorials/media-transcription.json",
+      "target": "android-play",
+      "runtimeCapabilities": {
+        "device.whisperModelDownloaded": false,
+        "device.speechRecognizer": false
+      },
+      "expected": {
+        "id": "media-transcription",
+        "version": 2,
+        "language": "en",
+        "title": "Audio notes and {{transcription.engines}}",
+        "summary": "Transcribe recordings offline on this device.",
+        "topic": "running-sessions",
+        "estimatedMinutes": 3,
+        "steps": [
+          {
+            "id": "transcription-overview",
+            "title": "Offline transcription",
+            "body": "Cupcake can transcribe audio notes with {{transcription.engines}}. {{transcription.modelsHint}}",
+            "anchor": null,
+            "fallbackAnchor": "session.addTextNote",
+            "completion": {
+              "kind": "manual"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "media-transcription-android-foss-static-variant-wins",
+      "description": "Android FOSS matches the first static variant before the runtime model variant.",
+      "tutorialFile": "tutorials/media-transcription.json",
+      "target": "android-foss",
+      "runtimeCapabilities": {
+        "device.whisperModelDownloaded": false,
+        "device.speechRecognizer": true
+      },
+      "expected": {
+        "id": "media-transcription",
+        "version": 2,
+        "language": "en",
+        "title": "Audio notes and {{transcription.engines}}",
+        "summary": "Transcribe recordings offline on this device.",
+        "topic": "running-sessions",
+        "estimatedMinutes": 3,
+        "steps": [
+          {
+            "id": "transcription-overview",
+            "title": "Offline transcription",
+            "body": "Cupcake transcribes audio notes on this device with {{transcription.engines}}. Translation is not included in this build.",
+            "anchor": null,
+            "fallbackAnchor": "session.addTextNote",
+            "completion": {
+              "kind": "manual"
+            }
+          },
+          {
+            "id": "speech-recognizer-note",
+            "title": "Built-in speech recognizer",
+            "body": "Your device's built-in speech recognizer is ready for offline dictation.",
+            "anchor": null,
+            "fallbackAnchor": null,
+            "completion": {
+              "kind": "manual"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "media-transcription-windows-hidden",
+      "description": "Windows hides tutorial because feature.transcription is statically false.",
+      "tutorialFile": "tutorials/media-transcription.json",
+      "target": "windows",
+      "runtimeCapabilities": {
+        "device.whisperModelDownloaded": true,
+        "device.speechRecognizer": true
+      },
+      "expected": null
+    },
+    {
+      "id": "camera-and-watch-ios-both-present",
+      "description": "iOS with camera and paired watch shows both steps.",
+      "tutorialFile": "tutorials/camera-and-watch.json",
+      "target": "ios",
+      "runtimeCapabilities": {
+        "device.camera": true,
+        "device.watchPaired": true
+      },
+      "expected": {
+        "id": "camera-and-watch",
+        "version": 2,
+        "language": "en",
+        "title": "Scan and control from a watch",
+        "summary": "Use the camera scanner and optional companion watch.",
+        "topic": "inventory",
+        "estimatedMinutes": 2,
+        "steps": [
+          {
+            "id": "scan-label",
+            "title": "Scan a reagent label",
+            "body": "Tap Scan to read a barcode with your camera.",
+            "anchor": "storage.scanBarcode",
+            "fallbackAnchor": "tab.inventory",
+            "completion": {
+              "kind": "manual"
+            }
+          },
+          {
+            "id": "watch-step",
+            "title": "Check your watch",
+            "body": "Use your paired watch to advance Bench Mode steps.",
+            "anchor": null,
+            "fallbackAnchor": null,
+            "completion": {
+              "kind": "manual"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "camera-and-watch-macos-clears-anchors",
+      "description": "macOS with camera clears anchor and fallbackAnchor via variant and drops watch step.",
+      "tutorialFile": "tutorials/camera-and-watch.json",
+      "target": "macos",
+      "runtimeCapabilities": {
+        "device.camera": true,
+        "device.watchPaired": true
+      },
+      "expected": {
+        "id": "camera-and-watch",
+        "version": 2,
+        "language": "en",
+        "title": "Scan and control from a watch",
+        "summary": "Use the camera scanner and optional companion watch.",
+        "topic": "inventory",
+        "estimatedMinutes": 2,
+        "steps": [
+          {
+            "id": "scan-label",
+            "title": "Scan with your Mac camera",
+            "body": "Tap Scan to read a barcode with your camera.",
+            "anchor": null,
+            "fallbackAnchor": null,
+            "completion": {
+              "kind": "manual"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "camera-and-watch-macos-no-camera-hidden",
+      "description": "macOS without an attached camera hides tutorial via runtime requires.",
+      "tutorialFile": "tutorials/camera-and-watch.json",
+      "target": "macos",
+      "runtimeCapabilities": {
+        "device.camera": false
+      },
+      "expected": null
+    },
+    {
+      "id": "camera-and-watch-android-foss-fallback",
+      "description": "Android FOSS with camera switches fallbackAnchor to tab.storage and omits watch step.",
+      "tutorialFile": "tutorials/camera-and-watch.json",
+      "target": "android-foss",
+      "runtimeCapabilities": {
+        "device.camera": true,
+        "device.watchPaired": true
+      },
+      "expected": {
+        "id": "camera-and-watch",
+        "version": 2,
+        "language": "en",
+        "title": "Scan and control from a watch",
+        "summary": "Use the camera scanner and optional companion watch.",
+        "topic": "inventory",
+        "estimatedMinutes": 2,
+        "steps": [
+          {
+            "id": "scan-label",
+            "title": "Scan a reagent label",
+            "body": "Tap Scan to read a barcode with your camera.",
+            "anchor": "storage.scanBarcode",
+            "fallbackAnchor": "tab.storage",
+            "completion": {
+              "kind": "manual"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "preceding-runtime-variant-fold-android-true",
+      "description": "When runtime variant matches on Android, it keeps base anchor instead of the later static Android variant's anchor.",
+      "tutorialFile": "tutorials/preceding-runtime-variant-fold.json",
+      "target": "android-play",
+      "runtimeCapabilities": {
+        "device.whisperModelDownloaded": true
+      },
+      "expected": {
+        "id": "preceding-runtime-variant-fold",
+        "version": 2,
+        "language": "en",
+        "title": "Variant fold order",
+        "summary": "Verifies first-match-wins when a runtime variant precedes a static variant.",
+        "topic": "getting-started",
+        "estimatedMinutes": 1,
+        "steps": [
+          {
+            "id": "check-order",
+            "title": "Check anchor and body",
+            "body": "Whisper model is downloaded.",
+            "anchor": "tab.inventory",
+            "fallbackAnchor": null,
+            "completion": {
+              "kind": "manual"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "preceding-runtime-variant-fold-android-false",
+      "description": "When runtime variant is false on Android, the static Android variant applies its anchor.",
+      "tutorialFile": "tutorials/preceding-runtime-variant-fold.json",
+      "target": "android-play",
+      "runtimeCapabilities": {
+        "device.whisperModelDownloaded": false
+      },
+      "expected": {
+        "id": "preceding-runtime-variant-fold",
+        "version": 2,
+        "language": "en",
+        "title": "Variant fold order",
+        "summary": "Verifies first-match-wins when a runtime variant precedes a static variant.",
+        "topic": "getting-started",
+        "estimatedMinutes": 1,
+        "steps": [
+          {
+            "id": "check-order",
+            "title": "Check anchor and body",
+            "body": "Base body.",
+            "anchor": "tab.storage",
+            "fallbackAnchor": null,
+            "completion": {
+              "kind": "manual"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "all-steps-skipped-hidden",
+      "description": "Tutorial whose steps are all skipped at runtime resolves to null.",
+      "tutorialFile": "tutorials/all-steps-skipped.json",
+      "target": "ios",
+      "runtimeCapabilities": {
+        "device.camera": false,
+        "device.watchPaired": false
+      },
+      "expected": null
+    },
+    {
+      "id": "all-steps-skipped-missing-runtime-defaults-false",
+      "description": "Omitted runtime capabilities default to false and hide the tutorial when no step matches.",
+      "tutorialFile": "tutorials/all-steps-skipped.json",
+      "target": "android-foss",
+      "runtimeCapabilities": {},
+      "expected": null
+    },
+    {
+      "id": "translated-ja-preserves-language",
+      "description": "Japanese tutorial preserves language tag ja and leaves tokens unexpanded.",
+      "tutorialFile": "tutorials/translated-ja.json",
+      "target": "ios",
+      "runtimeCapabilities": {},
+      "expected": {
+        "id": "translated-ja",
+        "version": 2,
+        "language": "ja",
+        "title": "オフライン文字起こし",
+        "summary": "この端末で音声メモを文字起こしします。",
+        "topic": "running-sessions",
+        "estimatedMinutes": 2,
+        "steps": [
+          {
+            "id": "ja-overview",
+            "title": "文字起こしエンジン",
+            "body": "Cupcake は {{transcription.engines}} を使用して音声メモを文字起こしします。",
+            "anchor": null,
+            "fallbackAnchor": null,
+            "completion": {
+              "kind": "manual"
+            }
+          }
+        ]
+      }
+    }
+  ],
+  "tokenCases": [
+    {
+      "id": "list-en-two-items",
+      "text": "Transcribe with {{transcription.engines}}.",
+      "target": "ios",
+      "language": "en",
+      "tokenValues": {
+        "transcription.engines": [
+          "Apple Speech",
+          "Whisper"
+        ]
+      },
+      "expected": "Transcribe with Apple Speech and Whisper."
+    },
+    {
+      "id": "list-en-three-items",
+      "text": "Transcribe with {{transcription.engines}}.",
+      "target": "windows",
+      "language": "en",
+      "tokenValues": {
+        "transcription.engines": [
+          "Whisper (NPU)",
+          "Whisper (GPU)",
+          "Whisper (CPU)"
+        ]
+      },
+      "expected": "Transcribe with Whisper (NPU), Whisper (GPU), and Whisper (CPU)."
+    },
+    {
+      "id": "list-fr-two-items",
+      "text": "Transcrire avec {{transcription.engines}}.",
+      "target": "ios",
+      "language": "fr",
+      "tokenValues": {
+        "transcription.engines": [
+          "Apple Speech",
+          "Whisper"
+        ]
+      },
+      "expected": "Transcrire avec Apple Speech et Whisper."
+    },
+    {
+      "id": "list-ja-two-items",
+      "text": "{{transcription.engines}} を使用します。",
+      "target": "ios",
+      "language": "ja",
+      "tokenValues": {
+        "transcription.engines": [
+          "Apple Speech",
+          "Whisper"
+        ]
+      },
+      "expected": "Apple Speech、Whisper を使用します。"
+    },
+    {
+      "id": "fallback-when-missing",
+      "text": "Transcribe with {{transcription.engines}}. {{transcription.modelsHint}}",
+      "target": "android-foss",
+      "language": "en",
+      "tokenValues": {},
+      "expected": "Transcribe with Whisper and on-device speech recognition. Download a Whisper model in Settings or install an on-device speech recognizer."
+    },
+    {
+      "id": "fallback-when-empty-list",
+      "text": "Transcribe with {{transcription.engines}}.",
+      "target": "ios",
+      "language": "en",
+      "tokenValues": {
+        "transcription.engines": []
+      },
+      "expected": "Transcribe with Apple Speech and Whisper."
+    }
+  ]
+}
