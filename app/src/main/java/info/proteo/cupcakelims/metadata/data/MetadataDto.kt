@@ -34,7 +34,8 @@ data class MetadataColumnDto(
     val units: List<String>? = null,
     val customValidationRules: JsonObject? = null,
     val modifiers: List<MetadataColumnModifierDto> = emptyList(),
-    val updatedAt: String? = null
+    val updatedAt: String? = null,
+    val template: Long? = null
 )
 
 @Serializable
@@ -118,7 +119,8 @@ data class AddMetadataColumnRequest(
     val name: String,
     val type: String,
     val value: String?,
-    val ontologyType: String? = null
+    val ontologyType: String? = null,
+    val templateId: Long? = null
 )
 
 @Serializable
@@ -138,7 +140,8 @@ data class CreateMetadataColumnRequest(
     val name: String,
     val type: String,
     val value: String?,
-    val ontologyType: String? = null
+    val ontologyType: String? = null,
+    val template: Long? = null
 )
 
 @Serializable
@@ -225,6 +228,7 @@ data class MetadataColumnTemplateDto(
     val ownerUsername: String? = null,
     val labGroupName: String? = null,
     val schemaName: String? = null,
+    val schema: Long? = null,
     val sourceSchema: String? = null,
     val isActive: Boolean = true,
     val usageCount: Int = 0,

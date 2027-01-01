@@ -81,5 +81,7 @@ data class QueuedAddMetadataColumnPayload(
     val type: String,
     val value: String? = null,
     val ontologyType: String? = null,
-    val localColumnId: Long
+    val localColumnId: Long,
+    val templateId: Long? = null,
+    val linkTemplate: Boolean = false
 )

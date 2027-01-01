@@ -15,6 +15,7 @@ import info.proteo.cupcakelims.metadata.data.AdvancedAutofillRequestDto
 import info.proteo.cupcakelims.metadata.data.AdvancedAutofillResponseDto
 import info.proteo.cupcakelims.metadata.data.BulkSampleValueEntry
 import info.proteo.cupcakelims.metadata.data.BulkUpdateSampleValuesRequest
+import info.proteo.cupcakelims.metadata.data.ColumnTemplateLookup
 import info.proteo.cupcakelims.metadata.data.CreateMetadataColumnRequest
 import info.proteo.cupcakelims.metadata.data.CreateMetadataTableTemplateRequest
 import info.proteo.cupcakelims.metadata.data.MetadataColumnDto
@@ -31,6 +32,7 @@ import info.proteo.cupcakelims.metadata.data.QueuedMetadataValueUpdatePayload
 import info.proteo.cupcakelims.metadata.data.RemoveSamplesRequestDto
 import info.proteo.cupcakelims.metadata.data.SamplePoolDto
 import info.proteo.cupcakelims.metadata.data.SamplesRemovedResponseDto
+import info.proteo.cupcakelims.metadata.data.templateIdToSend
 import info.proteo.cupcakelims.metadata.data.UpdateColumnValueRequest
 import info.proteo.cupcakelims.metadata.data.UpdateMetadataColumnSettingsRequest
 import info.proteo.cupcakelims.metadata.data.UpdateSamplePoolRequest
@@ -441,23 +443,6 @@ class JobRepository @Inject constructor(
         }
     }
 
-    suspend fun columnTemplateInSchema(
-        instanceId: String?,
-        columnName: String,
-        sourceSchema: String
-    ): Result<MetadataColumnTemplateDto?> {
-        val baseUrl = resolveBaseUrl(instanceId)
-        val auth = authHeader(instanceId)
-        if (baseUrl == null || auth == null) return Result.failure(ApiError.Transport(IOException("Not signed in")))
-
-        return safeApiCall {
-            apiClientProvider.metadataApi(baseUrl)
-                .searchColumnTemplatesInSchema(auth, columnName, sourceSchema)
-                .results
-                .firstOrNull()
-        }
-    }
-
     fun observeMetadataTable(instanceId: String?, tableId: Long): Flow<MetadataTableDto?> =
         metadataTableCacheStore.observeTable(instanceId, MetadataTableCacheStore.tableKey(tableId))
 
@@ -525,16 +510,27 @@ class JobRepository @Inject constructor(
         }
     }
 
-    suspend fun addMetadataColumn(instanceId: String?, tableId: Long, name: String, type: String, value: String?): Result<MetadataColumnDto> {
+    suspend fun addMetadataColumn(
+        instanceId: String?,
+        tableId: Long,
+        name: String,
+        type: String,
+        value: String?,
+        templateId: Long? = null,
+        linkTemplate: Boolean = false
+    ): Result<MetadataColumnDto> {
         val cacheKey = MetadataTableCacheStore.tableKey(tableId)
         val baseUrl = resolveBaseUrl(instanceId)
         val auth = authHeader(instanceId)
         if (baseUrl == null || auth == null) {
-            return queueLocalAddColumn(instanceId, cacheKey, tableId, name, type, value)
+            return queueLocalAddColumn(instanceId, cacheKey, tableId, name, type, value, templateId, linkTemplate)
         }
 
         return safeApiCall {
-            apiClientProvider.metadataApi(baseUrl).createMetadataColumn(auth, CreateMetadataColumnRequest(tableId, name, type, value))
+            apiClientProvider.metadataApi(baseUrl).createMetadataColumn(
+                auth,
+                CreateMetadataColumnRequest(tableId, name, type, value, template = templateId)
+            )
         }.fold(
             onSuccess = { dto ->
                 metadataTableCacheStore.appendServerColumn(instanceId, cacheKey, dto)
@@ -542,7 +538,7 @@ class JobRepository @Inject constructor(
             },
             onFailure = { error ->
                 if (error is ApiError.Transport) {
-                    queueLocalAddColumn(instanceId, cacheKey, tableId, name, type, value)
+                    queueLocalAddColumn(instanceId, cacheKey, tableId, name, type, value, templateId, linkTemplate)
                 } else {
                     Result.failure(error)
                 }
@@ -556,7 +552,9 @@ class JobRepository @Inject constructor(
         tableId: Long,
         name: String,
         type: String,
-        value: String?
+        value: String?,
+        templateId: Long?,
+        linkTemplate: Boolean
     ): Result<MetadataColumnDto> {
         val localColumn = metadataTableCacheStore.applyLocalAddColumn(
             instanceId = instanceId,
@@ -574,7 +572,9 @@ class JobRepository @Inject constructor(
             name = name,
             type = type,
             value = value,
-            localColumnId = localColumn.id
+            localColumnId = localColumn.id,
+            templateId = templateId,
+            linkTemplate = linkTemplate
         )
         outboxRepository.enqueue(
             instanceId = instanceId,
@@ -738,9 +738,14 @@ class JobRepository @Inject constructor(
         val auth = authHeader(instanceId) ?: throw IOException("Not signed in")
         val cacheKey = MetadataTableCacheStore.tableKey(payload.tableId)
         val latestValue = metadataTableCacheStore.currentLocalColumnValue(instanceId, cacheKey, payload.localColumnId) ?: payload.value
-        val dto = apiClientProvider.metadataApi(baseUrl).createMetadataColumn(
+        val api = apiClientProvider.metadataApi(baseUrl)
+        val templateId = payload.templateIdToSend(
+            ColumnTemplateLookup.from(api, auth),
+            metadataTableCacheStore.loadTable(instanceId, cacheKey)?.columns.orEmpty()
+        )
+        val dto = api.createMetadataColumn(
             auth,
-            CreateMetadataColumnRequest(payload.tableId, payload.name, payload.type, latestValue, payload.ontologyType)
+            CreateMetadataColumnRequest(payload.tableId, payload.name, payload.type, latestValue, payload.ontologyType, templateId)
         )
         metadataTableCacheStore.replaceLocalColumn(instanceId, cacheKey, payload.localColumnId, dto)
         return dto.id

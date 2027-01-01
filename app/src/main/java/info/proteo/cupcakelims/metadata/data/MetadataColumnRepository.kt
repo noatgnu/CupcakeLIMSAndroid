@@ -56,18 +56,32 @@ class MetadataColumnRepository @Inject constructor(
     suspend fun columnTemplateInSchema(
         instanceId: String?,
         columnName: String,
+        columnType: String,
         sourceSchema: String
     ): Result<MetadataColumnTemplateDto?> {
-        val baseUrl = resolveBaseUrl(instanceId)
-        val auth = authHeader(instanceId)
-        if (baseUrl == null || auth == null) return Result.failure(ApiError.Transport(IOException("Not signed in")))
+        val lookup = lookup(instanceId) ?: return Result.failure(ApiError.Transport(IOException("Not signed in")))
+        return safeApiCall { lookup.templateInSchema(columnName, columnType, sourceSchema) }
+    }
 
-        return safeApiCall {
-            apiClientProvider.metadataApi(baseUrl)
-                .searchColumnTemplatesInSchema(auth, columnName, sourceSchema, limit = 1)
-                .results
-                .firstOrNull()
-        }
+    suspend fun tableSchemas(instanceId: String?, columns: List<MetadataColumnDto>): Set<String> {
+        val lookup = lookup(instanceId) ?: return emptySet()
+        return safeApiCall { lookup.tableSchemas(columns) }.getOrDefault(emptySet())
+    }
+
+    suspend fun queuedTemplateId(
+        instanceId: String?,
+        columnName: String,
+        columnType: String,
+        columns: List<MetadataColumnDto>
+    ): Long? {
+        val lookup = lookup(instanceId) ?: return null
+        return safeApiCall { lookup.queuedTemplateId(columnName, columnType, columns) }.getOrNull()
+    }
+
+    private suspend fun lookup(instanceId: String?): ColumnTemplateLookup? {
+        val baseUrl = resolveBaseUrl(instanceId) ?: return null
+        val auth = authHeader(instanceId) ?: return null
+        return ColumnTemplateLookup.from(apiClientProvider.metadataApi(baseUrl), auth)
     }
 }
 

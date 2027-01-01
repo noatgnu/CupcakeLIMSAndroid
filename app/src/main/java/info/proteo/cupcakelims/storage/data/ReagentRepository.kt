@@ -15,12 +15,14 @@ import info.proteo.cupcakelims.data.sync.OutboxOperationType
 import info.proteo.cupcakelims.data.sync.OutboxRepository
 import info.proteo.cupcakelims.data.sync.SyncDependencyException
 import info.proteo.cupcakelims.metadata.data.AddMetadataColumnRequest
+import info.proteo.cupcakelims.metadata.data.ColumnTemplateLookup
 import info.proteo.cupcakelims.metadata.data.MetadataColumnDto
 import info.proteo.cupcakelims.metadata.data.MetadataTableCacheStore
 import info.proteo.cupcakelims.metadata.data.MetadataTableDto
 import info.proteo.cupcakelims.metadata.data.QueuedAddMetadataColumnPayload
 import info.proteo.cupcakelims.metadata.data.QueuedMetadataValueUpdatePayload
 import info.proteo.cupcakelims.metadata.data.UpdateMetadataValueRequest
+import info.proteo.cupcakelims.metadata.data.templateIdToSend
 import java.io.IOException
 import java.util.UUID
 import javax.inject.Inject
@@ -642,18 +644,20 @@ class ReagentRepository @Inject constructor(
         name: String,
         type: String,
         value: String?,
-        ontologyType: String? = null
+        ontologyType: String? = null,
+        templateId: Long? = null,
+        linkTemplate: Boolean = false
     ): Result<MetadataColumnDto> {
         val cacheKey = MetadataTableCacheStore.storedReagentKey(serverId)
         val baseUrl = resolveBaseUrl(instanceId)
         val auth = authHeader(instanceId)
         if (baseUrl == null || auth == null) {
-            return queueLocalAddColumn(instanceId, cacheKey, serverId, name, type, value, ontologyType)
+            return queueLocalAddColumn(instanceId, cacheKey, serverId, name, type, value, ontologyType, templateId, linkTemplate)
         }
 
         return safeApiCall {
             apiClientProvider.reagentApi(baseUrl)
-                .addStoredReagentMetadataColumn(auth, serverId, AddMetadataColumnRequest(name, type, value, ontologyType))
+                .addStoredReagentMetadataColumn(auth, serverId, AddMetadataColumnRequest(name, type, value, ontologyType, templateId))
         }.map { it.column }.fold(
             onSuccess = { dto ->
                 metadataTableCacheStore.appendServerColumn(instanceId, cacheKey, dto)
@@ -661,7 +665,7 @@ class ReagentRepository @Inject constructor(
             },
             onFailure = { error ->
                 if (error is ApiError.Transport) {
-                    queueLocalAddColumn(instanceId, cacheKey, serverId, name, type, value, ontologyType)
+                    queueLocalAddColumn(instanceId, cacheKey, serverId, name, type, value, ontologyType, templateId, linkTemplate)
                 } else {
                     Result.failure(error)
                 }
@@ -676,7 +680,9 @@ class ReagentRepository @Inject constructor(
         name: String,
         type: String,
         value: String?,
-        ontologyType: String?
+        ontologyType: String?,
+        templateId: Long?,
+        linkTemplate: Boolean
     ): Result<MetadataColumnDto> {
         val cachedTableId = metadataTableCacheStore.loadTable(instanceId, cacheKey)?.id ?: 0L
         val localColumn = metadataTableCacheStore.applyLocalAddColumn(
@@ -696,7 +702,9 @@ class ReagentRepository @Inject constructor(
             type = type,
             value = value,
             ontologyType = ontologyType,
-            localColumnId = localColumn.id
+            localColumnId = localColumn.id,
+            templateId = templateId,
+            linkTemplate = linkTemplate
         )
         outboxRepository.enqueue(
             instanceId = instanceId,
@@ -760,11 +768,15 @@ class ReagentRepository @Inject constructor(
         val auth = authHeader(instanceId) ?: throw IOException("Not signed in")
         val cacheKey = MetadataTableCacheStore.storedReagentKey(payload.ownerServerId)
         val latestValue = metadataTableCacheStore.currentLocalColumnValue(instanceId, cacheKey, payload.localColumnId) ?: payload.value
+        val templateId = payload.templateIdToSend(
+            ColumnTemplateLookup.from(apiClientProvider.metadataApi(baseUrl), auth),
+            metadataTableCacheStore.loadTable(instanceId, cacheKey)?.columns.orEmpty()
+        )
         val dto = apiClientProvider.reagentApi(baseUrl)
             .addStoredReagentMetadataColumn(
                 auth,
                 payload.ownerServerId,
-                AddMetadataColumnRequest(payload.name, payload.type, latestValue, payload.ontologyType)
+                AddMetadataColumnRequest(payload.name, payload.type, latestValue, payload.ontologyType, templateId)
             )
             .column
         metadataTableCacheStore.replaceLocalColumn(instanceId, cacheKey, payload.localColumnId, dto)

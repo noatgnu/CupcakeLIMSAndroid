@@ -449,7 +449,7 @@ fun StoredReagentDetailScreen(
                         style = MaterialTheme.typography.bodyMedium,
                         modifier = Modifier.padding(bottom = 8.dp)
                     )
-                    group.schemas.forEach { schema ->
+                    viewModel.schemaPickerSchemas.forEach { schema ->
                         ListItem(
                             headlineContent = { Text(schema) },
                             modifier = Modifier
@@ -458,6 +458,12 @@ fun StoredReagentDetailScreen(
                                 .testTag("addColumnSchemaOption_$schema")
                         )
                         HorizontalDivider()
+                    }
+                    if (viewModel.schemaPickerSchemas.size < group.schemas.size) {
+                        TextButton(
+                            onClick = viewModel::showAllSchemas,
+                            modifier = Modifier.testTag("addColumnAnotherSchemaButton")
+                        ) { Text("Another schema") }
                     }
                 }
             },

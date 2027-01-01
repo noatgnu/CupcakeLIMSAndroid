@@ -336,6 +336,28 @@ interface MetadataApi {
         @Query("limit") limit: Int = 50
     ): PaginatedResponse<MetadataColumnTemplateDto>
 
+    @GET("column-templates/{id}/")
+    suspend fun getColumnTemplate(
+        @Header("Authorization") authorization: String,
+        @Path("id") id: Long
+    ): MetadataColumnTemplateDto
+
+    @GET("column-templates/")
+    suspend fun listColumnTemplatesInSchema(
+        @Header("Authorization") authorization: String,
+        @Query("schema_id") schemaId: Long,
+        @Query("limit") limit: Int,
+        @Query("offset") offset: Int
+    ): PaginatedResponse<MetadataColumnTemplateDto>
+
+    @GET("column-templates/")
+    suspend fun searchColumnTemplatesPaged(
+        @Header("Authorization") authorization: String,
+        @Query("search") search: String,
+        @Query("limit") limit: Int,
+        @Query("offset") offset: Int
+    ): PaginatedResponse<MetadataColumnTemplateDto>
+
     @GET
     suspend fun listColumnTemplatesPage(
         @Url absoluteUrl: String,

@@ -33,6 +33,7 @@ import info.proteo.cupcakelims.metadata.data.MetadataCellRange
 import info.proteo.cupcakelims.metadata.data.MetadataColumnApplyOutcome
 import info.proteo.cupcakelims.metadata.data.MetadataColumnDto
 import info.proteo.cupcakelims.metadata.data.MetadataColumnPatch
+import info.proteo.cupcakelims.metadata.data.MetadataColumnRepository
 import info.proteo.cupcakelims.metadata.data.MetadataColumnSettingsDraft
 import info.proteo.cupcakelims.metadata.data.MetadataColumnTemplateDto
 import info.proteo.cupcakelims.metadata.data.MetadataEditableColumn
@@ -101,7 +102,8 @@ class MetadataTableEditorViewModel @AssistedInject constructor(
     private val metadataOntologySuggester: MetadataOntologySuggester,
     private val offlineOntologySearch: OfflineOntologySearch,
     private val ontologyBundleStore: OntologyBundleStore,
-    private val editorPreferences: MetadataEditorPreferences
+    private val editorPreferences: MetadataEditorPreferences,
+    private val metadataColumnRepository: MetadataColumnRepository
 ) : ViewModel() {
 
     @AssistedFactory
@@ -497,6 +499,8 @@ class MetadataTableEditorViewModel @AssistedInject constructor(
     var groupedColumnTemplates by mutableStateOf<List<GroupedColumnTemplateDto>>(emptyList())
         private set
     var schemaPickerGroup by mutableStateOf<GroupedColumnTemplateDto?>(null)
+        private set
+    var schemaPickerSchemas by mutableStateOf<List<String>>(emptyList())
         private set
     var isOfflineTemplateResults by mutableStateOf(false)
         private set
@@ -1104,11 +1108,16 @@ class MetadataTableEditorViewModel @AssistedInject constructor(
 
     fun selectColumnTemplateGroup(group: GroupedColumnTemplateDto) {
         viewModelScope.launch {
+            val instanceId = activeContext.value.instanceIdOrNull()
             val defaultSchema = ontologyPreferencesStore.effectiveSdrfSchema(activeContext.value).first()
-            when (val choice = resolveColumnTemplateChoice(group, defaultSchema)) {
+            val tableSchemas = metadataColumnRepository.tableSchemas(instanceId, metadataColumns)
+            when (val choice = resolveColumnTemplateChoice(group, defaultSchema, tableSchemas)) {
                 is ColumnTemplateChoice.UseTemplate -> addFieldFromTemplate(choice.template)
-                is ColumnTemplateChoice.UseSchema -> addFieldFromSchema(choice.columnName, choice.schema)
-                is ColumnTemplateChoice.AskForSchema -> schemaPickerGroup = choice.group
+                is ColumnTemplateChoice.UseSchema -> addFieldFromSchema(choice.group, choice.schema)
+                is ColumnTemplateChoice.AskForSchema -> {
+                    schemaPickerSchemas = choice.schemas
+                    schemaPickerGroup = choice.group
+                }
             }
         }
     }
@@ -1117,15 +1126,20 @@ class MetadataTableEditorViewModel @AssistedInject constructor(
         schemaPickerGroup = null
     }
 
+    fun showAllSchemas() {
+        schemaPickerSchemas = schemaPickerGroup?.schemas.orEmpty()
+    }
+
     fun chooseSchemaForGroup(schema: String) {
         val group = schemaPickerGroup ?: return
         schemaPickerGroup = null
-        viewModelScope.launch { addFieldFromSchema(group.columnName, schema) }
+        viewModelScope.launch { addFieldFromSchema(group, schema) }
     }
 
-    private suspend fun addFieldFromSchema(columnName: String, schema: String) {
+    private suspend fun addFieldFromSchema(group: GroupedColumnTemplateDto, schema: String) {
         val instanceId = activeContext.value.instanceIdOrNull()
-        jobRepository.columnTemplateInSchema(instanceId, columnName, schema).fold(
+        val columnName = group.columnName
+        metadataColumnRepository.columnTemplateInSchema(instanceId, columnName, group.columnType, schema).fold(
             onSuccess = { template ->
                 if (template == null) {
                     fieldDialogErrorMessage = "No template found for \"$columnName\" in schema \"$schema\"."
@@ -1145,7 +1159,7 @@ class MetadataTableEditorViewModel @AssistedInject constructor(
         fieldDialogErrorMessage = null
         val instanceId = activeContext.value.instanceIdOrNull()
         val result = jobRepository.addMetadataColumn(
-            instanceId, tableId, template.columnName, template.columnType, template.defaultValue
+            instanceId, tableId, template.columnName, template.columnType, template.defaultValue, templateId = template.id
         )
         isSavingField = false
         result.fold(
@@ -1169,7 +1183,7 @@ class MetadataTableEditorViewModel @AssistedInject constructor(
                 fieldDialogErrorMessage = null
                 val instanceId = activeContext.value.instanceIdOrNull()
                 val result = jobRepository.addMetadataColumn(
-                    instanceId, tableId, template.columnName, template.columnType, template.defaultValue
+                    instanceId, tableId, template.columnName, template.columnType, template.defaultValue, linkTemplate = true
                 )
                 isSavingField = false
                 result.fold(

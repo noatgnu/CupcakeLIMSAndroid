@@ -212,6 +212,10 @@ class StoredReagentDetailViewModel @AssistedInject constructor(
         private set
     var schemaPickerGroup by mutableStateOf<GroupedColumnTemplateDto?>(null)
         private set
+    var schemaPickerSchemas by mutableStateOf<List<String>>(emptyList())
+        private set
+    private var formTemplate: MetadataColumnTemplateDto? = null
+    private var formTemplateIsOffline = false
     var newFieldSuggestions by mutableStateOf<List<MetadataValueSuggestion>>(emptyList())
         private set
     var isLoadingNewFieldSuggestions by mutableStateOf(false)
@@ -428,6 +432,7 @@ class StoredReagentDetailViewModel @AssistedInject constructor(
         selectedColumnTemplateId = null
         isOfflineTemplateResults = false
         schemaPickerGroup = null
+        formTemplate = null
         newFieldSuggestions = emptyList()
         isLoadingNewFieldSuggestions = false
         fieldDialogErrorMessage = null
@@ -533,11 +538,16 @@ class StoredReagentDetailViewModel @AssistedInject constructor(
 
     fun selectColumnTemplateGroup(group: GroupedColumnTemplateDto) {
         viewModelScope.launch {
+            val instanceId = activeContext.value.instanceIdOrNull()
             val defaultSchema = ontologyPreferencesStore.effectiveSdrfSchema(activeContext.value).first()
-            when (val choice = resolveColumnTemplateChoice(group, defaultSchema)) {
+            val tableSchemas = metadataColumnRepository.tableSchemas(instanceId, metadataColumns)
+            when (val choice = resolveColumnTemplateChoice(group, defaultSchema, tableSchemas)) {
                 is ColumnTemplateChoice.UseTemplate -> applyTemplateToManualForm(choice.template)
-                is ColumnTemplateChoice.UseSchema -> loadAndApplyTemplateFromSchema(choice.columnName, choice.schema)
-                is ColumnTemplateChoice.AskForSchema -> schemaPickerGroup = choice.group
+                is ColumnTemplateChoice.UseSchema -> loadAndApplyTemplateFromSchema(choice.group, choice.schema)
+                is ColumnTemplateChoice.AskForSchema -> {
+                    schemaPickerSchemas = choice.schemas
+                    schemaPickerGroup = choice.group
+                }
             }
         }
     }
@@ -546,15 +556,20 @@ class StoredReagentDetailViewModel @AssistedInject constructor(
         schemaPickerGroup = null
     }
 
+    fun showAllSchemas() {
+        schemaPickerSchemas = schemaPickerGroup?.schemas.orEmpty()
+    }
+
     fun chooseSchemaForGroup(schema: String) {
         val group = schemaPickerGroup ?: return
         schemaPickerGroup = null
-        viewModelScope.launch { loadAndApplyTemplateFromSchema(group.columnName, schema) }
+        viewModelScope.launch { loadAndApplyTemplateFromSchema(group, schema) }
     }
 
-    private suspend fun loadAndApplyTemplateFromSchema(columnName: String, schema: String) {
+    private suspend fun loadAndApplyTemplateFromSchema(group: GroupedColumnTemplateDto, schema: String) {
         val instanceId = activeContext.value.instanceIdOrNull()
-        metadataColumnRepository.columnTemplateInSchema(instanceId, columnName, schema).fold(
+        val columnName = group.columnName
+        metadataColumnRepository.columnTemplateInSchema(instanceId, columnName, group.columnType, schema).fold(
             onSuccess = { template ->
                 if (template == null) {
                     fieldDialogErrorMessage = "No template found for \"$columnName\" in schema \"$schema\"."
@@ -571,10 +586,12 @@ class StoredReagentDetailViewModel @AssistedInject constructor(
     fun selectColumnTemplate(templateId: Long) {
         selectedColumnTemplateId = templateId
         val template = columnTemplates.find { it.id == templateId } ?: return
-        applyTemplateToManualForm(template)
+        applyTemplateToManualForm(template, offline = isOfflineTemplateResults)
     }
 
-    private fun applyTemplateToManualForm(template: MetadataColumnTemplateDto) {
+    private fun applyTemplateToManualForm(template: MetadataColumnTemplateDto, offline: Boolean = false) {
+        formTemplate = template
+        formTemplateIsOffline = offline
         newFieldName = template.columnName
         newFieldType = template.columnType
         newFieldOntologyType = template.ontologyType
@@ -584,6 +601,9 @@ class StoredReagentDetailViewModel @AssistedInject constructor(
         fieldDialogErrorMessage = null
         scheduleNewFieldSuggestions()
     }
+
+    private fun linkedFormTemplate(): MetadataColumnTemplateDto? =
+        formTemplate?.takeIf { it.columnName == newFieldName.trim() && it.columnType == newFieldType }
 
     fun saveNewField() {
         if (newFieldName.isBlank()) return
@@ -601,7 +621,9 @@ class StoredReagentDetailViewModel @AssistedInject constructor(
                 newFieldName.trim(),
                 newFieldType,
                 newFieldValue.trim().ifBlank { null },
-                resolvedOntology
+                resolvedOntology,
+                templateId = linkedFormTemplate()?.takeUnless { formTemplateIsOffline }?.id,
+                linkTemplate = formTemplateIsOffline && linkedFormTemplate() != null
             )
             isSavingField = false
             result.fold(
