@@ -4,3 +4,6 @@
 [submodule "cupcake-portable-format"]
 	path = cupcake-portable-format
 	url = https://github.com/noatgnu/cupcake-portable-format.git
+[submodule "cupcake-tutorials"]
+	path = cupcake-tutorials
+	url = https://github.com/noatgnu/cupcake-tutorials.git
