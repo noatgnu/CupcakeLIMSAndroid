@@ -505,7 +505,7 @@ internal object NotebookReconciliation {
         if (op.sourcePlatform != NotebookBackupPayload.Platform.Android) {
             return baseRow(
                 ReconciliationDisposition.UnsupportedCrossPlatform,
-                "Created on Apple. Review and re-apply manually or discard."
+                "Created on ${op.sourcePlatform.displayName}. Review and re-apply manually or discard."
             )
         }
         val opType = runCatching { OutboxOperationType.fromWireValue(op.operation) }.getOrNull()

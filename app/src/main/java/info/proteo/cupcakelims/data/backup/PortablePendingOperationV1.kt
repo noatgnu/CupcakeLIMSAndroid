@@ -39,7 +39,8 @@ internal data class PortablePendingOperationV1(
 
     fun requireAttachments(included: Set<String>) {
         val requiresBytes = when (sourcePlatform) {
-            NotebookBackupPayload.Platform.Apple -> operation in appleUploadOperations
+            NotebookBackupPayload.Platform.Apple,
+            NotebookBackupPayload.Platform.Windows -> operation in appleUploadOperations
             NotebookBackupPayload.Platform.Android -> operation in androidUploadOperations
         }
         require(!requiresBytes || targetKind == TargetKind.Local && relatedId in included) {

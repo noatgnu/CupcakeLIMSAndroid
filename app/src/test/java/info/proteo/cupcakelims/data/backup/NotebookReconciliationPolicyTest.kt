@@ -130,6 +130,12 @@ class NotebookReconciliationPolicyTest {
         val crossPlatformRow = NotebookReconciliation.classifyOperation(appleOp, ServerIdentityMatch.ExactMatch) { true }
         assertEquals(ReconciliationDisposition.UnsupportedCrossPlatform, crossPlatformRow.disposition)
         assertFalse(crossPlatformRow.isEligibleForReplay)
+        assertEquals("Created on Apple. Review and re-apply manually or discard.", crossPlatformRow.reason)
+
+        val windowsOp = appleOp.copy(id = UUID.randomUUID().toString(), sourcePlatform = NotebookBackupPayload.Platform.Windows)
+        val windowsRow = NotebookReconciliation.classifyOperation(windowsOp, ServerIdentityMatch.ExactMatch) { true }
+        assertEquals(ReconciliationDisposition.UnsupportedCrossPlatform, windowsRow.disposition)
+        assertEquals("Created on Windows. Review and re-apply manually or discard.", windowsRow.reason)
     }
 
     @Test

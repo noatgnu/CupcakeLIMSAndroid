@@ -38,6 +38,15 @@ class PortablePendingOperationV1Test {
     }
 
     @Test
+    fun readsAWindowsUploadWithTheAppleAttachmentRule() {
+        val windows = """{"id":"00000000-0000-0000-0000-000000000005","sourcePlatform":"windows","operation":"createStepAudioAnnotation","targetKind":"local","relatedId":"00000000-0000-0000-0000-000000000006","sourceState":"pending","dispatch":"paused","retryCount":0,"createdAtUnixMs":10,"sequence":"1"}"""
+        val record = PortablePendingOperationV1.decode(windows)
+        assertEquals(NotebookBackupPayload.Platform.Windows, record.sourcePlatform)
+        record.requireAttachments(setOf("00000000-0000-0000-0000-000000000006"))
+        assertThrows(IllegalArgumentException::class.java) { record.requireAttachments(emptySet()) }
+    }
+
+    @Test
     fun exportsARejectedEntryAsFailed() {
         val entry = OutboxEntity(
             id = "00000000-0000-0000-0000-000000000003",

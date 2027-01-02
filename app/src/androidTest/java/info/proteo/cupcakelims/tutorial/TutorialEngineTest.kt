@@ -2,12 +2,15 @@ package info.proteo.cupcakelims.tutorial
 
 import android.content.Context
 import android.content.ContextWrapper
+import android.graphics.Bitmap
 import androidx.room.Room
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import info.proteo.cupcakelims.auth.data.InstanceRepository
 import info.proteo.cupcakelims.bench.data.BenchChecklistStore
+import info.proteo.cupcakelims.bench.data.BenchOCRTextBox
 import info.proteo.cupcakelims.bench.data.BenchSessionChecklistProgress
+import info.proteo.cupcakelims.bench.data.OcrTextBackend
 import info.proteo.cupcakelims.core.network.ForceOfflineController
 import info.proteo.cupcakelims.core.storage.ActiveContext
 import info.proteo.cupcakelims.core.storage.KnownInstanceStore
@@ -27,6 +30,9 @@ import info.proteo.cupcakelims.session.data.StepAnnotationEntity
 import info.proteo.cupcakelims.session.data.TimeKeeperEntity
 import info.proteo.cupcakelims.storage.data.StorageLocationEntity
 import info.proteo.cupcakelims.storage.data.StoredReagentEntity
+import info.proteo.cupcakelims.transcription.data.Translator
+import info.proteo.cupcakelims.transcription.data.WhisperModelStore
+import info.proteo.cupcakelims.tutorial.data.AndroidTutorialCapabilityProvider
 import info.proteo.cupcakelims.tutorial.data.TutorialCatalog
 import info.proteo.cupcakelims.tutorial.data.TutorialCompletion
 import info.proteo.cupcakelims.tutorial.data.TutorialCompletionEvaluator
@@ -34,6 +40,9 @@ import info.proteo.cupcakelims.tutorial.data.TutorialEngine
 import info.proteo.cupcakelims.tutorial.data.TutorialFieldValue
 import info.proteo.cupcakelims.tutorial.data.TutorialPredicate
 import info.proteo.cupcakelims.tutorial.data.TutorialProgressStore
+import info.proteo.cupcakelims.wear.WatchSync
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
@@ -430,7 +439,8 @@ class TutorialEngineTest {
             context = context,
             instanceRepository = instanceRepository,
             databaseProvider = databaseProvider,
-            benchChecklistStore = BenchChecklistStore(context)
+            benchChecklistStore = BenchChecklistStore(context),
+            capabilityProvider = capabilityProvider()
         )
 
         engine.startOrResume("project-and-job")
@@ -497,7 +507,8 @@ class TutorialEngineTest {
             context = context,
             instanceRepository = instanceRepository,
             databaseProvider = databaseProvider,
-            benchChecklistStore = BenchChecklistStore(context)
+            benchChecklistStore = BenchChecklistStore(context),
+            capabilityProvider = capabilityProvider()
         )
         engine.startOrResume("project-and-job")
 
@@ -512,4 +523,25 @@ class TutorialEngineTest {
         assertEquals(0, engine.uiState.value.currentStepIndex)
         assertEquals(0, userDb.projectDao().all().size)
     }
+
+    private fun capabilityProvider() = AndroidTutorialCapabilityProvider(
+        context = context,
+        whisperModelStore = WhisperModelStore(context),
+        translator = object : Translator {
+            override val isAvailable = false
+            override suspend fun translateToEnglish(text: String, sourceLanguageCode: String): Result<String> =
+                Result.failure(UnsupportedOperationException())
+        },
+        ocrTextBackend = object : OcrTextBackend {
+            override val isAvailable = false
+            override suspend fun recognizeBoxes(bitmap: Bitmap): List<BenchOCRTextBox> = emptyList()
+        },
+        watchSync = object : WatchSync {
+            override val isAvailable = false
+            override val pinnedSessionIds: StateFlow<List<String>> = MutableStateFlow(emptyList())
+            override fun isPinned(sessionClientId: String) = false
+            override fun togglePinned(sessionClientId: String) = Unit
+            override fun requestSnapshotPush(activeSessionClientId: String?, activeStepIndex: Int?) = Unit
+        }
+    )
 }

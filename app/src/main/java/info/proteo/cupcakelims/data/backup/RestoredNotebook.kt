@@ -54,6 +54,7 @@ internal data class RestoredNotebookMetadata(
             sourcePlatform = when (sourcePlatform) {
                 NotebookBackupPayload.Platform.Apple -> "apple"
                 NotebookBackupPayload.Platform.Android -> "android"
+                NotebookBackupPayload.Platform.Windows -> "windows"
             },
             sourceAppVersion = sourceAppVersion,
             sourceBaseUrl = sourceBaseUrl,

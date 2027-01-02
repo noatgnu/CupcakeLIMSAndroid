@@ -30,9 +30,10 @@ internal object NotebookBackupPayload {
     ) : IOException(failure.name, cause)
 
     @Serializable
-    enum class Platform {
-        @SerialName("apple") Apple,
-        @SerialName("android") Android
+    enum class Platform(val displayName: String) {
+        @SerialName("apple") Apple("Apple"),
+        @SerialName("android") Android("Android"),
+        @SerialName("windows") Windows("Windows")
     }
 
     @Serializable
