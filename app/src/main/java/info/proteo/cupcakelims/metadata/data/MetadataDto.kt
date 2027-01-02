@@ -62,8 +62,11 @@ data class MetadataTableListItemDto(
     val isPublished: Boolean = false,
     val columnCount: Int = 0,
     val sampleRange: String? = null,
-    val canEdit: Boolean = false
-)
+    val canEdit: Boolean = false,
+    val canDelete: Boolean? = null
+) {
+    val isDeletable: Boolean get() = canDelete ?: canEdit
+}
 
 @Serializable
 data class UpdateMetadataTableRequest(

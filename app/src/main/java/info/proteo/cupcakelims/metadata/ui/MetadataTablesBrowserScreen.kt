@@ -338,7 +338,7 @@ private fun TableRow(
                 ).joinToString(" · ")
             )
         },
-        trailingContent = if (table.canEdit) {
+        trailingContent = if (table.canEdit || table.isDeletable) {
             {
                 var menuOpen by remember { mutableStateOf(false) }
                 Box {
@@ -346,16 +346,20 @@ private fun TableRow(
                         Icon(Icons.Outlined.MoreVert, contentDescription = "More options for $name")
                     }
                     DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
-                        DropdownMenuItem(
-                            text = { Text("Edit…") },
-                            onClick = { menuOpen = false; onEdit() },
-                            modifier = Modifier.testTag("editMetadataTableMenuButton_$name")
-                        )
-                        DropdownMenuItem(
-                            text = { Text("Delete", color = MaterialTheme.colorScheme.error) },
-                            onClick = { menuOpen = false; onDelete() },
-                            modifier = Modifier.testTag("deleteMetadataTableMenuButton_$name")
-                        )
+                        if (table.canEdit) {
+                            DropdownMenuItem(
+                                text = { Text("Edit…") },
+                                onClick = { menuOpen = false; onEdit() },
+                                modifier = Modifier.testTag("editMetadataTableMenuButton_$name")
+                            )
+                        }
+                        if (table.isDeletable) {
+                            DropdownMenuItem(
+                                text = { Text("Delete", color = MaterialTheme.colorScheme.error) },
+                                onClick = { menuOpen = false; onDelete() },
+                                modifier = Modifier.testTag("deleteMetadataTableMenuButton_$name")
+                            )
+                        }
                     }
                 }
             }
